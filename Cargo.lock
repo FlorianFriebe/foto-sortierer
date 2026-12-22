@@ -1872,6 +1872,7 @@ version = "0.1.0"
 dependencies = [
  "bild",
  "chrono",
+ "eframe",
  "egui",
  "egui_kittest",
  "image",

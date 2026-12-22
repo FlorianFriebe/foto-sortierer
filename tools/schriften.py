@@ -58,6 +58,9 @@ def phosphor(quelle, schnitt, namen):
         assert codes[name] == code, f"{name}: {codes[name]:x} statt {code:x}"
     schrift = TTFont(ordner / f"Phosphor-{schnitt}.ttf")
     sparen(schrift, list(namen.values()), [])
+    # In der Quelle steht der linke Rand überall auf 0, egui rückt die Symbole dadurch nach links
+    for name, (breite, _) in schrift["hmtx"].metrics.items():
+        schrift["hmtx"][name] = (breite, getattr(schrift["glyf"][name], "xMin", 0))
     schrift.save(ZIEL / f"Phosphor-{schnitt}.ttf")
 
 

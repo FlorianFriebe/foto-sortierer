@@ -4,6 +4,7 @@
 //! Vergleichsbilder liegen nach dem Lauf in `target/referenz`.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
+mod bauteile;
 mod beispiel;
 mod bilder;
 mod vergleich;
@@ -48,6 +49,7 @@ fn aussehen(art: &str) -> Aussehen {
     Aussehen {
         farben: Farben::neu(art == "dunkel", Default::default()),
         takt: Takt::neu(Default::default(), false),
+        ..Default::default()
     }
 }
 
