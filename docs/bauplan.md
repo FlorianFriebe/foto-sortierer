@@ -51,6 +51,8 @@ flowchart LR
   ablage --> kern
   oberflaeche --> kern
   app --> system --> kern
+  app --> bild
+  app --> kern
 ```
 
 Pfeile heißen „nutzt“. Andere Verbindungen sind verboten und werden geprüft. `oberflaeche` liest und schreibt **keine** Dateien. Sie bekommt Bilder und
@@ -179,7 +181,7 @@ Gemessen auf dem Windows-Rechner von GitHub, dazu einmal je Etappe auf dem PC de
 | Arbeitsspeicher bei 5000 Fotos | 800 MB |
 | Ruhezustand | 0 Bilder je Sekunde |
 
-Der Vorgänger wird in Paket [A1](https://github.com/FlorianFriebe/foto-sortierer/issues/2) mit denselben Fotos gemessen. Ist er irgendwo schneller, gilt sein Wert.
+Der Vorgänger wird in Paket [A1](https://github.com/FlorianFriebe/foto-sortierer/issues/2) mit denselben Fotos gemessen. Ist er irgendwo schneller, gilt sein Wert. Ergebnisse: [messwerte.md](messwerte.md).
 
 ## 6. So arbeitet die KI
 

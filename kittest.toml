@@ -1,0 +1,4 @@
+# Referenzbilder rechnet nur der Linux-Rechner mit Lavapipe, damit sie überall gleich sind.
+output_path = "tests/bilder"
+threshold = 0.6
+max_failed_pixels = 0

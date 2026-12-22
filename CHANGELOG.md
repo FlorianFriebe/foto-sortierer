@@ -10,6 +10,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Design festgelegt: 39 Zustände als Bild mit Maßen, bedienbarer Prototyp, Farben, Gesten, Tasten
 - Funktionsliste und Bauplan mit 50 Paketen
 - Projekt angelegt: Produktbeschreibung, Fahrplan, Entscheidungen und Bestandsaufnahme des Vorgängers
+- Projektgerüst mit sechs Paketen, leeres Fenster, Testbilder, Prüfungen auf Windows und Linux
 
 ### Entfallen
 
