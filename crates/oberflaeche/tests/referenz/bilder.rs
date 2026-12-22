@@ -27,8 +27,13 @@ fn unterschied(a: &RgbaImage, b: &RgbaImage) -> RgbaImage {
         "Vorlage und Nachbau sind verschieden groß"
     );
     let mut punkte = vec![255; a.as_raw().len()];
-    let paare = a.as_raw().chunks_exact(4).zip(b.as_raw().chunks_exact(4));
-    for (ziel, (soll, ist)) in punkte.chunks_exact_mut(4).zip(paare) {
+    let paare = a
+        .as_raw()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_raw().as_chunks::<4>().0);
+    for (ziel, (soll, ist)) in punkte.as_chunks_mut::<4>().0.iter_mut().zip(paare) {
         let weit = |i: usize| soll[i].abs_diff(ist[i]);
         let weit = weit(0).max(weit(1)).max(weit(2));
         let farbe = if weit > RAUSCHEN {
