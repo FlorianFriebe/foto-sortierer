@@ -3,9 +3,9 @@
 [![Prüfung](https://github.com/FlorianFriebe/foto-sortierer/actions/workflows/pruefung.yml/badge.svg)](https://github.com/FlorianFriebe/foto-sortierer/actions/workflows/pruefung.yml)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
 
-Windows-Programm, das aus vielen Fotos die besten für einen digitalen Bilderrahmen macht: aussuchen, zuschneiden, auf Stick oder SD-Karte bringen.
+Windows-Programm, das aus vielen Fotos die besten für einen digitalen Bilderrahmen macht: aussuchen, zuschneiden, als fertige Bilder ablegen.
 
-> **Stand: in Planung.** Es gibt noch keinen Download und keinen App-Code. Bis dahin ist der
+> **Stand: Design fertig, Bauplan liegt vor.** Es gibt noch keinen Download und keinen App-Code. Bis dahin ist der
 > [Bilderrahmen-Swiper](https://github.com/FlorianFriebe/bilderrahmen-swiper/releases/latest) die nutzbare Fassung.
 
 ## Wozu
@@ -18,12 +18,11 @@ drei getrennte Arbeiten mit mehreren Programmen.
 
 ## Was es können soll
 
-- Ordner mit Fotos durchgehen und je Foto entscheiden: Behalten oder Weg
+- Ordner mit Fotos durchgehen und je Foto entscheiden: Ja oder Nein
 - Serien vergleichen und doppelte Fotos erkennen
 - Zuschneiden, drehen, begradigen, Licht verbessern, Text aufs Bild
 - Fertige Bilder ansehen, nachbearbeiten, als Diashow zeigen
 - Mehrere Bilderrahmen mit eigenem Format und Zielordner
-- Mit Stick oder SD-Karte abgleichen
 - Unterbrechen und später genau dort weitermachen
 
 Originale werden nie verändert, und Fotos verlassen den PC nicht.
@@ -34,9 +33,9 @@ Originale werden nie verändert, und Fotos verlassen den PC nicht.
 - Fotos verwalten, verschlagworten oder in eine Cloud laden
 - Bildbearbeitung mit Ebenen, Pinseln oder Filtern
 
-So sieht das Aussuchen heute im Vorgänger aus. Das neue Aussehen wird erst entworfen.
+So wird das Aussuchen aussehen (Entwurf mit Beispielbildern):
 
-![Aussuchen im Vorgänger](docs/bilder/vorgaenger-aussuchen.png)
+![Entwurf: Aussuchen](docs/design/zustaende/aussuchen-hell.jpg)
 
 ## Woher es kommt
 
@@ -51,6 +50,9 @@ Der [Bilderrahmen-Swiper](https://github.com/FlorianFriebe/bilderrahmen-swiper) 
 
 - [Produkt](docs/produkt.md): Zielgruppe, Umfang, Grundsätze
 - [Fahrplan](docs/fahrplan.md): Stand und nächste Schritte
+- [Design](docs/design.md): Aussehen, Verhalten, Gesten, Tasten
+- [Funktionsliste](docs/funktionen.md): was das fertige Programm kann
+- [Bauplan](docs/bauplan.md): Technik, Aufbau, Reihenfolge, Prüfung
 - [Bestand](docs/bestand/funktionen.md): alle Funktionen und Einstellungen des Vorgängers
 - [Entscheidungen](docs/entscheidungen/README.md): was warum entschieden wurde
 
