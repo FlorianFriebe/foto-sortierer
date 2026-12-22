@@ -1,6 +1,8 @@
 //! Alles lässt sich mit Tastatur und Maus bedienen, und kein Text verschwindet ohne „…“.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
+mod grafik;
+
 use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::NodeT};
 use oberflaeche::{
@@ -85,7 +87,7 @@ fn fenster<'a, Z: 'a>(
             );
             aufzeichnen(ctx);
         })
-        .wgpu()
+        .renderer(grafik::rechner())
         .build_ui_state(zeichnen, zustand);
     fenster.run();
     fenster

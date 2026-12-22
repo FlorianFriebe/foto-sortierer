@@ -19,6 +19,7 @@ kern.workspace = true
 [dev-dependencies]
 chrono.workspace = true
 eframe.workspace = true
+egui-wgpu.workspace = true
 egui_kittest.workspace = true
 image.workspace = true
 serde.workspace = true
