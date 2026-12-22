@@ -1,6 +1,6 @@
 # 0003: Umgang mit gemeinsamem Code
 
-**Stand:** offen, Entscheidung in Etappe 3
+**Stand:** beantwortet durch [0007](0007-gemeinsamer-code-im-projekt.md)
 
 ## Ausgangslage
 

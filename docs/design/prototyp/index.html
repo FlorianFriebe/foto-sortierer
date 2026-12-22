@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Designfenster Foto-Sortierer</title>
+<meta name="claude:search" content="Bedienbarer Prototyp eines Windows-Programms zum Aussuchen von Fotos in Hell und Dunkel. Man startet eine Auswahl, wischt Fotos nach links oder rechts, schneidet zu, setzt Text aufs Bild und sieht die behaltenen Bilder an. Daneben stimmt man per Klick über Bedienung, Symbole und Regler ab. Deutsch, grüner Akzent, federnde Animationen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@600&family=Caveat:wght@700&family=Oswald:wght@500&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+<header id="top">
+<h1>Foto-Sortierer</h1>
+<div class="tabs" id="sicht" role="group" aria-label="Hell oder dunkel"></div>
+<button id="klein" class="tb" aria-pressed="false">Kleines Fenster</button>
+<label class="tb" for="eigene">Eigene Fotos<input id="eigene" type="file" accept="image/*" multiple></label>
+</header>
+<div id="stage"><div id="win" class="win"></div></div>
+<aside id="vote"><h2>Abstimmen</h2>
+<p>Klick eine Antwort an, die Vorschau zeigt sie sofort.</p>
+<div id="qs"></div>
+<div id="vs" hidden></div>
+<label class="nl" for="note">Was soll ich noch ändern?</label><textarea id="note" maxlength="4000"></textarea>
+<div class="send"><button id="alles">Alles so nehmen, wie es gerade zu sehen ist</button><button id="go">Abstimmung absenden</button><span id="st" role="status"></span></div>
+<p class="s">Die Bilder sind gezeichnete Beispiele. Eigene Fotos bleiben auf deinem PC und werden nicht gespeichert.</p>
+</aside>
+<script src="icons.js"></script>
+<script src="app.js"></script></body></html>

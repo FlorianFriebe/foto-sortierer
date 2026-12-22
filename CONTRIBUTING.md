@@ -1,8 +1,8 @@
 # Mitmachen
 
-Das Projekt ist in Planung. Am hilfreichsten sind gerade Rückmeldungen zu Umfang und Bedienung als
-[Issue](https://github.com/FlorianFriebe/foto-sortierer/issues/new/choose). App-Code wird erst nach der Freigabe des Designs angenommen, siehe
-[Fahrplan](docs/fahrplan.md).
+Das Projekt ist im Bau. Am hilfreichsten sind gerade Rückmeldungen zu Umfang und Bedienung als
+[Issue](https://github.com/FlorianFriebe/foto-sortierer/issues/new/choose). Gebaut wird nach dem
+[Bauplan](docs/bauplan.md).
 
 ## Ablauf einer Änderung
 

@@ -1,0 +1,20 @@
+{"zustand":"vollansicht-zuschnitt","fenster":[1280,800],"teile":[
+{"teil":"SPAN","lage":[14,6.6,1206,18.8],"text":"Foto-Sortierer – Wohnzimmer","schrift":"13px 400 Inter","farbe":"rgb(90, 90, 87)"},
+{"teil":"svg","lage":[1220,9,46,14]},
+{"teil":"heim","lage":[14,-42,44,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"pop:ordner","lage":[70,-42,44,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"bar nav","lage":[461.5,-42,357.1,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"go:ansehen","lage":[994.7,-42,159.3,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"voll","lage":[1166,-42,44,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"einst","lage":[1222,-42,44,44],"grund":"rgb(251, 251, 250)","ecken":"18px","schatten":"rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.05) 0px -1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 2px 0px, rgba(0, 0, 0, 0.17) 0px 10px 28px -6px"},
+{"teil":"f","lage":[45.3,19.5,1189.4,792.9]},
+{"teil":"crop","lage":[45.3,81.5,1189.4,669],"schatten":"rgba(0, 0, 0, 0) 0px 0px 0px 2000px"},
+{"teil":"karte auf","lage":[85,46,1110,740],"ecken":"4px","schatten":"rgba(0, 0, 0, 0.133) 0px 2px 4px 0px, rgba(0, 0, 0, 0.467) 0px 18px 40px -12px"},
+{"teil":"f","lage":[85,46,1110,740]},
+{"teil":"crop","lage":[85,103.8,1110,624.4],"schatten":"rgba(0, 0, 0, 0.62) 0px 0px 0px 2000px, rgba(255, 255, 255, 0.8) 0px 0px 0px 1.5px inset"},
+{"teil":"U","lage":[455,103.8,1,624.4],"grund":"rgba(255, 255, 255, 0.45)"},
+{"teil":"U","lage":[85,311.9,1110,1],"grund":"rgba(255, 255, 255, 0.45)"},
+{"teil":"U","lage":[825,103.8,1,624.4],"grund":"rgba(255, 255, 255, 0.45)"},
+{"teil":"U","lage":[85,520.1,1110,1],"grund":"rgba(255, 255, 255, 0.45)"},
+{"teil":"i","lage":[1236.5,58.5,17,17]}
+]}

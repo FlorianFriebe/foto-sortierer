@@ -7,4 +7,10 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ### Hinzugefügt
 
+- Design festgelegt: 39 Zustände als Bild mit Maßen, bedienbarer Prototyp, Farben, Gesten, Tasten
+- Funktionsliste und Bauplan mit 50 Paketen
 - Projekt angelegt: Produktbeschreibung, Fahrplan, Entscheidungen und Bestandsaufnahme des Vorgängers
+
+### Entfallen
+
+- Eigener Abgleich mit Stick oder SD-Karte
