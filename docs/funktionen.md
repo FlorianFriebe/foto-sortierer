@@ -135,7 +135,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | G11 | Hinweis nach einem Absturz | [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | |
 | G12 | Protokoll öffnen | [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | |
 | G13 | Einstellungen öffnen, Strg+Komma | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
-| G14 | JPG, PNG, WebP, BMP, TIFF, GIF lesen, HEIC und AVIF über Windows | [A6](https://github.com/FlorianFriebe/foto-sortierer/issues/7) | |
+| G14 | JPG, PNG, WebP, BMP, TIFF, GIF lesen, HEIC und AVIF über Windows | [A6](https://github.com/FlorianFriebe/foto-sortierer/issues/7) | ✓ |
 | G15 | Ausweichen auf OpenGL | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | |
 | N24 | Aussehen: Ecken, nächstes Foto, Farbschein, Vorschauleiste, Namen, Tasten auf Knöpfen, Übergänge | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | N25 | Bedienung: Wischweg, Ton, Doppeltippen, Zuschnitt offen lassen, Platz des Textes | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |

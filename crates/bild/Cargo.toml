@@ -12,4 +12,16 @@ publish = false
 workspace = true
 
 [dependencies]
+chrono.workspace = true
+fast_image_resize.workspace = true
+image.workspace = true
+kamadak-exif.workspace = true
 kern.workspace = true
+moxcms.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+zune-core.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+jpeg-encoder.workspace = true

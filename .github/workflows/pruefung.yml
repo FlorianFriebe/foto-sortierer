@@ -55,6 +55,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: Messwerte zeigen
+        run: |
+          cargo test --locked -p bild schnell -- --nocapture --test-threads=1
+          cargo test --locked -p system heic -- --nocapture
       - run: cargo build --release --locked -p app
       - name: Braucht keine Installation
         shell: bash
