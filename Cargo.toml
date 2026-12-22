@@ -25,6 +25,7 @@ jpeg-encoder = "0.7"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
+windows = "0.101"
 winit = { version = "0.30", default-features = false }
 
 [workspace.lints.rust]

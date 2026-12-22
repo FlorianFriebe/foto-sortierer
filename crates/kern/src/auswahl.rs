@@ -9,6 +9,7 @@ use std::sync::Arc;
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
+use crate::einstellungen::form_gueltig;
 use crate::verlauf::Schritt;
 
 /// Felder, die diese Fassung nicht kennt.
@@ -571,6 +572,24 @@ impl Default for Bearbeitung {
     }
 }
 
+impl Bearbeitung {
+    pub(crate) fn begrenzen(&mut self) {
+        self.drehung %= 4;
+        self.begradigen = begrenzt(self.begradigen, -45.0, 45.0, 0.0);
+        self.form = self.form.filter(|form| form_gueltig(*form));
+        self.zoom = begrenzt(self.zoom, 1.0, 8.0, 1.0);
+        self.mitte = self.mitte.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
+        self.textplatz = self
+            .textplatz
+            .map(|platz| platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5)));
+        self.licht.begrenzen();
+        self.hilfslinie.drehung %= 4;
+        if let Rand::Unscharf(staerke) = &mut self.rand {
+            *staerke = (*staerke).min(100);
+        }
+    }
+}
+
 /// Merkt sich zu einem Foto, was entschieden und bearbeitet ist.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -668,6 +687,25 @@ impl Auswahl {
             phase: Phase::default(),
             dauer_ms: 0,
             mehr: Mehr::new(),
+        }
+    }
+
+    /// Bringt Werte aus einer Datei in die Grenzen, die sonst jeder Befehl einhält.
+    pub fn begrenzen(&mut self) {
+        self.zeitraum.begrenzen();
+        self.rahmen.begrenzen();
+        self.ziel = self.ziel.map(|menge| menge.clamp(1, 9999));
+        self.ziel_zuletzt = self.ziel_zuletzt.clamp(1, 9999);
+        self.ablage.begrenzen();
+        self.text.platz = self.text.platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
+        self.text.stil.begrenzen();
+        for stil in self.ordner.iter_mut().filter_map(|o| o.stil.as_mut()) {
+            stil.begrenzen();
+        }
+        for foto in self.fotos.values_mut() {
+            if let Some(bearbeitung) = &mut foto.bearbeitung {
+                bearbeitung.begrenzen();
+            }
         }
     }
 
