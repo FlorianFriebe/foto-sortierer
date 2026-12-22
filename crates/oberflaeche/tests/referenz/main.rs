@@ -6,6 +6,8 @@
 
 mod beispiel;
 mod bilder;
+#[path = "../grafik/mod.rs"]
+mod grafik;
 mod vergleich;
 mod vorlage;
 
@@ -63,7 +65,7 @@ fn fenster<'a, Z: 'a>(
             oberflaeche::einrichten(ctx, aussehen(art));
             aufzeichnen(ctx);
         })
-        .wgpu()
+        .renderer(grafik::rechner())
         .build_ui_state(zeichnen, zustand)
 }
 

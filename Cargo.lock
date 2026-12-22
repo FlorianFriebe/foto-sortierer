@@ -1873,6 +1873,7 @@ dependencies = [
  "bild",
  "chrono",
  "egui",
+ "egui-wgpu",
  "egui_kittest",
  "image",
  "kern",
