@@ -1,0 +1,52 @@
+name: Messen
+
+# Misst den Vorgänger auf demselben Rechner, auf dem auch das neue Programm gemessen wird.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/messen/**
+      - .github/workflows/messen.yml
+
+permissions:
+  contents: read
+
+jobs:
+  vorgaenger:
+    name: Vorgänger 3.21.0
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      BRS_CONFIG: ${{ github.workspace }}\messen-einstellungen.ron
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: neu
+      - uses: actions/checkout@v4
+        with:
+          repository: FlorianFriebe/bilderrahmen-swiper
+          ref: f754f94fc807a7f01a96b88020aaad1940a17a6c
+          path: alt
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: alt
+      - name: Messungen einsetzen
+        run: |
+          cp neu/tools/messen/vorgaenger.rs alt/src/messwerte.rs
+          printf '\n#[cfg(test)]\nmod messwerte;\n' >> alt/src/main.rs
+      - name: Rechnen
+        working-directory: alt
+        run: cargo test --release --locked messwerte -- --nocapture | tee ../werte.txt
+      - name: Start
+        run: |
+          (cd alt && cargo build --release --locked)
+          pwsh neu/tools/messen/start.ps1 -Programm alt/target/release/bilderrahmen-swiper.exe -Titel "Bilderrahmen-Swiper" | tee -a werte.txt
+      - name: Ergebnis
+        run: |
+          grep -c MESSWERT werte.txt
+          { echo '```'; grep MESSWERT werte.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          pwsh -c '"MESSWERT Prozessor: " + (Get-CimInstance Win32_Processor).Name + ", " + $env:NUMBER_OF_PROCESSORS + " Kerne"'
