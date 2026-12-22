@@ -2,6 +2,7 @@
 
 pub mod bewegung;
 pub mod farben;
+pub mod kennung;
 pub mod schrift;
 pub mod symbole;
 

@@ -17,4 +17,9 @@ egui.workspace = true
 kern.workspace = true
 
 [dev-dependencies]
+chrono.workspace = true
 egui_kittest.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
