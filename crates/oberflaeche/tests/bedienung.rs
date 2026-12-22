@@ -29,6 +29,8 @@ struct Probe {
 const LISTE: [&str; 3] = ["Ohne", "Schatten", "Kasten"];
 
 fn seite(ui: &mut egui::Ui, p: &mut Probe) {
+    let grund = Aussehen::von(ui.ctx()).farben.flaeche;
+    ui.painter().rect_filled(ui.clip_rect(), 0.0, grund);
     ui.set_width(260.0);
     ui.spacing_mut().item_spacing.y = 12.0;
     if p.gesperrt {
@@ -83,6 +85,7 @@ fn fenster<'a, Z: 'a>(
             );
             aufzeichnen(ctx);
         })
+        .wgpu()
         .build_ui_state(zeichnen, zustand);
     fenster.run();
     fenster
@@ -332,6 +335,14 @@ fn auswahlliste_mit_tasten() {
 }
 
 #[test]
+fn offene_auswahlliste_als_bild() {
+    let mut f = probe();
+    hin(&mut f, "grund");
+    druecken(&mut f, Key::Enter);
+    f.snapshot("liste-offen");
+}
+
+#[test]
 fn auswahlliste_mit_der_maus() {
     let mut f = probe();
     let knopf = lage(&f, "grund").center();
@@ -351,6 +362,32 @@ fn auswahlliste_mit_der_maus() {
     assert!(!offen(&f), "Klick daneben");
 }
 
+/// Mit eingeschalteter Bewegung wächst die Liste auf ihre Größe und ist nach dem Schließen weg.
+#[test]
+fn auswahlliste_oeffnet_sich_mit_bewegung() {
+    let mut f = probe();
+    Aussehen::default().setzen(&f.ctx);
+    f.run_steps(60);
+    let breite = |f: &Harness<'_, Probe>| {
+        let alle = aufgezeichnet(&f.ctx);
+        let feld = alle.iter().find(|m| m.teil == "pop");
+        feld.map(|m| m.lage.width())
+    };
+    let knopf = lage(&f, "grund").center();
+    maus(&mut f, knopf, true);
+    maus(&mut f, knopf, false);
+    f.run_steps(3);
+    let anfangs = breite(&f).unwrap();
+    assert!(anfangs < 200.0, "wächst erst noch: {anfangs}");
+    f.run_steps(60);
+    assert_eq!(breite(&f), Some(210.0));
+    f.key_press(Key::Escape);
+    f.run_steps(2);
+    assert!(breite(&f).is_some(), "schließt mit Bewegung");
+    f.run_steps(60);
+    assert_eq!(breite(&f), None);
+}
+
 const LANG: &str = "Ein sehr langer Name, der in keine schmale Spalte passt";
 
 /// Jedes Bauteil in einer Breite, in die sein Text nicht passt.
@@ -359,7 +396,7 @@ fn eng(ui: &mut egui::Ui, welches: &mut usize) {
     match *welches {
         0 => drop(ui.add(Knopf::neu("eng", LANG))),
         1 => drop(ui.add(Knopf::neu("eng", LANG).art(Art::Haken).breite(110.0))),
-        2 => drop(Umschaltung::neu("eng", &[Teil::text(LANG).wert("a")], 0).zeige(ui)),
+        2 => _ = Umschaltung::neu("eng", &[Teil::text(LANG).wert("a")], 0).zeige(ui),
         3 => drop(ui.add(Schalter::neu("eng", LANG, &mut false))),
         4 => drop(ui.add(Regler::neu("eng", LANG, &mut 0.0, 0.0..=1.0))),
         5 => drop(ui.add(Textfeld::neu("eng", "Name", &mut LANG.to_owned()))),
@@ -370,7 +407,7 @@ fn eng(ui: &mut egui::Ui, welches: &mut usize) {
                 text: LANG,
                 erklaerung: None,
             };
-            drop(Auswahlliste::neu("eng", "Liste", &[eintrag], 0).zeige(ui));
+            _ = Auswahlliste::neu("eng", "Liste", &[eintrag], 0).zeige(ui);
         }
     }
 }
