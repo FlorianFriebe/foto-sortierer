@@ -372,7 +372,8 @@ fn heif(daten: &[u8]) -> Option<Heif> {
     }
     let ende = u32::from_be_bytes(daten.get(..4)?.try_into().ok()?) as usize;
     let arten = daten.get(8..ende.min(daten.len()).min(256))?;
-    let hat = |gesucht: &[&[u8]]| arten.chunks_exact(4).any(|a| gesucht.contains(&a));
+    let arten = arten.as_chunks::<4>().0;
+    let hat = |gesucht: &[&[u8; 4]]| arten.iter().any(|a| gesucht.contains(&a));
     if hat(&[b"avif", b"avis"]) {
         Some(Heif::Avif)
     } else if hat(&[
