@@ -617,6 +617,12 @@ impl Lauf<'_> {
                 self.z.vollbild = !self.z.vollbild;
                 self.auftrag(Auftrag::Vollbild(self.z.vollbild));
             }
+            Befehl::FensterMerken(groesse) => {
+                if self.z.einstellungen.fenster != groesse {
+                    self.z.einstellungen.fenster = groesse;
+                    self.einstellungen();
+                }
+            }
             Befehl::EinfuehrungZeigen(an) => {
                 self.z.einstellungen.einfuehrung_gesehen = !an;
                 self.einstellungen();

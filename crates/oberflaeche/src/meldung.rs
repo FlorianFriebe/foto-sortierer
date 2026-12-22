@@ -1,0 +1,324 @@
+//! Kurze Meldungen, immer nur eine zur Zeit. Wo es passt, mit „Rückgängig“.
+
+use egui::{
+    Align, Area, Context, Id, Order, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Live,
+    pos2, vec2,
+};
+use kern::{
+    befehl::{Befehl, Hinweis},
+    zustand::{Ansicht, Zustand},
+};
+
+use crate::{
+    Aussehen,
+    bewegung::{Takt, Uebergang},
+    farben::{Tiefe, durchsichtig, flaeche, rund},
+    kennung::{Merkmal, melden},
+    schrift::{GRUND, Schnitt},
+    symbole::Symbol,
+    teile::{Bild, Schrift, Stand, fokusring, gefaerbt, taster_mit, vergroessert},
+};
+
+/// So lange ist eine Meldung zu sehen (Sekunden).
+const SICHTBAR: f64 = 3.2;
+
+/// Was in einer Meldung steht.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inhalt {
+    pub bild: Bild,
+    pub text: String,
+    /// lässt sich gleich hier zurücknehmen
+    pub ruecknehmbar: bool,
+}
+
+fn anzahl(n: usize, eins: &str, viele: &str) -> String {
+    format!("{n} {}", if n == 1 { eins } else { viele })
+}
+
+impl From<Hinweis> for Inhalt {
+    fn from(hinweis: Hinweis) -> Self {
+        let haken = Bild::Voll(Symbol::Haken);
+        let ordner = Bild::Symbol(Symbol::OrdnerOffen);
+        let kopie = Bild::Voll(Symbol::Kopie);
+        let warnung = Bild::Voll(Symbol::Warnung);
+        let (bild, text, ruecknehmbar) = match hinweis {
+            Hinweis::Pausiert(name) => (
+                haken,
+                format!("„{name}“ ist gemerkt. Du kannst jederzeit weitermachen."),
+                false,
+            ),
+            Hinweis::OrdnerDabei { name, fotos } => {
+                let fotos = anzahl(fotos, "Foto", "Fotos");
+                (ordner, format!("„{name}“ ist dabei: {fotos}."), false)
+            }
+            Hinweis::OrdnerSchonDa(name) => {
+                (ordner, format!("„{name}“ ist schon in der Liste."), false)
+            }
+            Hinweis::OrdnerOhneFotos(name) => {
+                (ordner, format!("In „{name}“ sind keine Fotos."), false)
+            }
+            Hinweis::OrdnerAusListe(name) => (
+                ordner,
+                format!("„{name}“ ist aus der Liste. Die Fotos bleiben, wo sie sind."),
+                false,
+            ),
+            Hinweis::KeineFotos => (
+                Bild::Symbol(Symbol::Bild),
+                "Hier gibt es noch keine Fotos.".into(),
+                false,
+            ),
+            Hinweis::ZielErreicht(ziel) => (
+                haken,
+                format!(
+                    "Ziel erreicht: {}. Du kannst weiter aussuchen oder sie ansehen.",
+                    anzahl(ziel as usize, "Bild", "Bilder")
+                ),
+                false,
+            ),
+            Hinweis::WeiterMitOrdner(name) => (ordner, format!("Weiter mit „{name}“"), false),
+            Hinweis::NichtsRueckgaengig => (
+                Bild::Symbol(Symbol::Rueckgaengig),
+                "Es gibt nichts zurückzunehmen.".into(),
+                false,
+            ),
+            Hinweis::WiederDa(1) => (haken, "Wieder da.".into(), false),
+            Hinweis::WiederDa(n) => (
+                haken,
+                format!("{} wieder da.", anzahl(n, "Bild ist", "Bilder sind")),
+                false,
+            ),
+            Hinweis::WiederOffen(0) => {
+                (haken, "In diesem Ordner gibt es keine Neins.".into(), false)
+            }
+            Hinweis::WiederOffen(n) => {
+                let fotos = anzahl(n, "Foto ist", "Fotos sind");
+                (haken, format!("{fotos} wieder offen."), true)
+            }
+            Hinweis::VonVorn(name) => (haken, format!("„{name}“ beginnt von vorn."), true),
+            Hinweis::Entfernt(1) => (haken, "Entfernt.".into(), true),
+            Hinweis::Entfernt(n) => (haken, format!("{n} Bilder entfernt."), true),
+            Hinweis::Uebertragen(n) => {
+                let fotos = anzahl(n, "ähnliches Foto", "ähnliche Fotos");
+                (kopie, format!("Übertragen auf {fotos}."), true)
+            }
+            Hinweis::LichtFuerOrdner { fotos, ordner } => {
+                let fotos = anzahl(fotos, "weiteres Foto", "weitere Fotos");
+                let text = format!("Licht und Farbe gelten jetzt für {fotos} in „{ordner}“.");
+                (kopie, text, true)
+            }
+            Hinweis::KeineAehnlichen => (
+                Bild::Symbol(Symbol::Serie),
+                "Zu diesem Foto gibt es keine ähnlichen.".into(),
+                false,
+            ),
+            Hinweis::KeinHorizont => (
+                Bild::Symbol(Symbol::Linie),
+                "Kein Horizont gefunden. Mit X zeichnest du ihn selbst.".into(),
+                false,
+            ),
+            Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
+            Hinweis::FormUngueltig => (
+                Bild::Symbol(Symbol::Zuschnitt),
+                "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
+                false,
+            ),
+            Hinweis::Fehler(text) => (warnung, text, false),
+            Hinweis::NochNichtGebaut(was) => (
+                Bild::Symbol(Symbol::Info),
+                format!("{was}: kommt im fertigen Programm."),
+                false,
+            ),
+        };
+        Self {
+            bild,
+            text,
+            ruecknehmbar,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Gezeigt {
+    inhalt: Inhalt,
+    beginn: f64,
+    ende: f64,
+    /// Schritte im Verlauf, als sie kam. Danach nähme „Rückgängig“ etwas anderes zurück.
+    schritte: usize,
+}
+
+/// Die Meldung, die gerade zu sehen ist, und was im selben Augenblick noch dazukam.
+#[derive(Clone, Debug, Default)]
+pub struct Meldungen {
+    gezeigt: Option<Gezeigt>,
+    wartend: Vec<Inhalt>,
+}
+
+impl Meldungen {
+    /// Eine neue Meldung löst die alte ab. Mehrere aus demselben Handgriff kommen nacheinander.
+    pub fn neu(&mut self, hinweise: Vec<Hinweis>) {
+        if !hinweise.is_empty() {
+            self.gezeigt = None;
+            self.wartend = hinweise.into_iter().map(Inhalt::from).collect();
+        }
+    }
+
+    pub fn ist_leer(&self) -> bool {
+        self.gezeigt.is_none() && self.wartend.is_empty()
+    }
+
+    /// Zeichnet die Meldung über allem anderen.
+    pub(crate) fn zeigen(&mut self, ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
+        let jetzt = ctx.input(|i| i.time);
+        let takt = Aussehen::von(ctx).takt;
+        let aus = takt.dauer(Uebergang::MeldungAus);
+        let schritte = z.aktiv().map_or(0, |a| a.verlauf.len());
+        if self.gezeigt.as_ref().is_some_and(|g| jetzt >= g.ende + aus) {
+            self.gezeigt = None;
+        }
+        if self.gezeigt.is_none() && !self.wartend.is_empty() {
+            self.gezeigt = Some(Gezeigt {
+                inhalt: self.wartend.remove(0),
+                beginn: jetzt,
+                ende: jetzt + SICHTBAR,
+                schritte,
+            });
+        }
+        let Some(g) = &mut self.gezeigt else {
+            return;
+        };
+        let ruecknehmbar = g.inhalt.ruecknehmbar && g.schritte == schritte;
+        let (zeile, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
+        if zeile && jetzt < g.ende {
+            // Wer mit der Maus darauf steht, liest noch
+            g.ende = g.ende.max(jetzt + 1.0);
+        }
+        if zurueck {
+            befehle.push(Befehl::Rueckgaengig);
+            self.gezeigt = None;
+            ctx.request_repaint();
+            return;
+        }
+        let ein = takt.dauer(Uebergang::MeldungEin);
+        let ruht = jetzt >= g.beginn + ein && jetzt < g.ende;
+        if ruht {
+            ctx.request_repaint_after_secs((g.ende - jetzt) as f32);
+        } else {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Wo die Meldung liegt: Mitte und obere oder untere Kante.
+enum Ort {
+    Oben(f32, f32),
+    Unten(f32, f32),
+}
+
+/// Über dem Foto steht sie oben, sonst unten, wo sie nichts verdeckt.
+fn ort(ctx: &Context, z: &Zustand) -> Ort {
+    let fenster = ctx.content_rect();
+    let mitte = fenster.center().x;
+    match z.ansicht {
+        Ansicht::Aussuchen => Ort::Oben(mitte, fenster.top() + 70.0),
+        Ansicht::Ordner => Ort::Unten(mitte - 206.0, fenster.bottom() - 24.0),
+        Ansicht::Ansehen => Ort::Unten(mitte, fenster.bottom() - 98.0),
+        Ansicht::Start => Ort::Unten(mitte, fenster.bottom() - 24.0),
+    }
+}
+
+/// Gibt zurück, ob die Maus darauf steht und ob „Rückgängig“ gedrückt wurde.
+fn zeichnen(
+    ctx: &Context,
+    g: &Gezeigt,
+    ruecknehmbar: bool,
+    ort: Ort,
+    jetzt: f64,
+    takt: &Takt,
+) -> (bool, bool) {
+    const SYMBOL: f32 = 20.0;
+    const LUFT: f32 = 10.0;
+    const KNOPF: &str = "Rückgängig";
+    let anteil = |von: f64, dauer: f64| {
+        if dauer > 0.0 {
+            ((jetzt - von) / dauer).clamp(0.0, 1.0) as f32
+        } else if jetzt >= von {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    let ein = anteil(g.beginn, takt.dauer(Uebergang::MeldungEin));
+    let ein = Uebergang::MeldungEin.kurve(takt.feder).wert(ein);
+    let aus = anteil(g.ende, takt.dauer(Uebergang::MeldungAus));
+    let deckkraft = (ein * (1.0 - aus)).clamp(0.0, 1.0);
+
+    let fenster = ctx.content_rect();
+    let antwort = Area::new(Id::unique("meldung"))
+        .order(Order::Foreground)
+        .fixed_pos(fenster.min)
+        .constrain(false)
+        .interactable(false)
+        .show(ctx, |ui| {
+            let f = Aussehen::von(ctx).farben;
+            ui.set_opacity(deckkraft);
+            let schrift = Schrift::neu(GRUND, Schnitt::Mittel, f.grund);
+            let stark = Schrift::neu(GRUND, Schnitt::Halbfett, f.grund);
+            let knopf = if ruecknehmbar {
+                stark.breite(ui, KNOPF) + 24.0
+            } else {
+                0.0
+            };
+            let rand = if ruecknehmbar { 8.0 } else { 18.0 };
+            let neben = 14.0 + SYMBOL + LUFT + rand + if ruecknehmbar { knopf + LUFT } else { 0.0 };
+            let satz = schrift.zeilen(ui, &g.inhalt.text, fenster.width() - 40.0 - neben, 4);
+            let groesse = satz.size();
+            let ganz = vec2(neben + groesse.x, groesse.y + 22.0);
+            let ecke = match ort {
+                Ort::Oben(x, y) => pos2(x - ganz.x / 2.0, y),
+                Ort::Unten(x, y) => pos2(x - ganz.x / 2.0, y - ganz.y),
+            };
+            let ecke = pos2(ecke.x.max(fenster.left() + 20.0), ecke.y);
+            let lage = Rect::from_min_size(ecke, ganz);
+            let form = lage.translate(vec2(0.0, -24.0 * (1.0 - ein)));
+            let kind = &mut ui.new_child(UiBuilder::new().max_rect(form));
+            let ueber = ui.interact(lage, Id::unique("meldung::flaeche"), Sense::hover());
+            ueber.widget_info(|| WidgetInfo::labeled(Role::Status, true, &g.inhalt.text));
+            ctx.accesskit_node_builder(ueber.id, |knoten| knoten.set_live(Live::Polite));
+            let faktor = 0.8 + 0.2 * ein;
+            let gedrueckt = vergroessert(kind, form.center(), faktor, |ui: &mut Ui| {
+                let maler = ui.painter();
+                flaeche(maler, form, 18.0, f.text, Tiefe::Schwebend, &f);
+                melden(ctx, || {
+                    Merkmal::neu("toast bar", form).grund(f.text).ecken(18.0)
+                });
+                let bild = pos2(form.left() + 14.0 + SYMBOL / 2.0, form.center().y);
+                g.inhalt.bild.zeichnen(ui, maler, bild, SYMBOL, f.grund);
+                let text = pos2(bild.x + SYMBOL / 2.0 + LUFT, form.top() + 11.0);
+                schrift.setzen(ui, maler, text, satz, &g.inhalt.text);
+                if !ruecknehmbar {
+                    return false;
+                }
+                let platz = Rect::from_center_size(
+                    pos2(form.right() - rand - knopf / 2.0, form.center().y),
+                    vec2(knopf, 30.0),
+                );
+                let info = WidgetInfo::labeled(Role::Button, true, KNOPF);
+                let id = Id::unique("meldung::zurueck");
+                let antwort = taster_mit(ui, id, "meldung:undo", platz, Sense::click(), info);
+                let stand = Stand::von(ctx, &antwort);
+                let grund = if stand.ueberfahren { 0.3 } else { 0.18 };
+                let grund = gefaerbt(ctx, id, durchsichtig(f.grund, grund));
+                maler.rect_filled(platz, rund(10.0), grund);
+                stark.schreiben(ui, maler, platz, Align::Center, KNOPF);
+                if stand.tastatur {
+                    fokusring(ui, platz, 10.0, 2.0);
+                }
+                antwort.clicked()
+            });
+            let maus = ctx
+                .pointer_hover_pos()
+                .is_some_and(|ort| lage.contains(ort));
+            (maus, gedrueckt)
+        });
+    antwort.inner
+}

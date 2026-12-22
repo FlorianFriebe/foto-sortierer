@@ -212,6 +212,31 @@ pub struct Vorlage {
     pub vorgaben: Vorgaben,
 }
 
+/// Größe des Fensters beim letzten Mal, in Punkten bei 100 % Schriftgröße.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fenstergroesse {
+    pub breite: f32,
+    pub hoehe: f32,
+    /// füllte den ganzen Bildschirm, die Größe gilt danach
+    #[serde(default)]
+    pub maximiert: bool,
+}
+
+impl Fenstergroesse {
+    /// Kleiner lässt sich das Fenster nicht ziehen.
+    pub const KLEINSTE: [f32; 2] = [980.0, 620.0];
+}
+
+impl Default for Fenstergroesse {
+    fn default() -> Self {
+        Self {
+            breite: 1280.0,
+            hoehe: 820.0,
+            maximiert: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Einstellungen {
@@ -232,6 +257,7 @@ pub struct Einstellungen {
     /// Rand für neue Fotos (S33)
     pub rand: Rand,
     pub einfuehrung_gesehen: bool,
+    pub fenster: Fenstergroesse,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -252,6 +278,7 @@ impl Default for Einstellungen {
             farben_zuletzt: Vec::new(),
             rand: Rand::default(),
             einfuehrung_gesehen: false,
+            fenster: Fenstergroesse::default(),
             mehr: Mehr::new(),
         }
     }
@@ -271,6 +298,10 @@ impl Einstellungen {
             .iter_mut()
             .for_each(|v| v.vorgaben.ablage.begrenzen());
         self.tasten.values_mut().for_each(|t| t.truncate(2));
+        let [breite, hoehe] = Fenstergroesse::KLEINSTE;
+        let f = &mut self.fenster;
+        f.breite = begrenzt(f.breite, breite, 20_000.0, 1280.0);
+        f.hoehe = begrenzt(f.hoehe, hoehe, 20_000.0, 820.0);
     }
 }
 

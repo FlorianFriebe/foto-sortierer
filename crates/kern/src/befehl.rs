@@ -6,7 +6,7 @@ use crate::auswahl::{
     AblageEinst, Ablauf, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie, Lage,
     Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
-use crate::einstellungen::Einstellungen;
+use crate::einstellungen::{Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -209,6 +209,8 @@ pub enum Befehl {
     VorschauleisteUmschalten,
     /// (G4)
     VollbildUmschalten,
+    /// für den nächsten Start
+    FensterMerken(Fenstergroesse),
     /// (G7)
     EinfuehrungZeigen(bool),
     /// (G8)

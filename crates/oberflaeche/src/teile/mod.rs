@@ -2,7 +2,7 @@
 //!
 //! Jedes Bauteil bekommt die Kennung aus dem Prototyp (`data-a`). Sie muss im Fenster einmalig sein.
 
-mod anzeige;
+pub(crate) mod anzeige;
 mod feld;
 mod karte;
 mod knopf;
@@ -16,7 +16,7 @@ pub use feld::{Textfeld, Zahlenfeld};
 pub use karte::Auswahlkarte;
 pub use knopf::{Art, Knopf, Werkzeugknopf, taste};
 pub use leiste::Leiste;
-pub use liste::{Auswahlliste, Eintrag, aufklappfeld};
+pub use liste::{Auswahlliste, Eintrag};
 pub use regler::{Einheit, Regler, Reglerart};
 pub use umschaltung::{Schalter, Teil, Umschaltung};
 
@@ -64,7 +64,7 @@ pub struct Stand {
 }
 
 impl Stand {
-    fn von(ctx: &Context, antwort: &Response) -> Self {
+    pub(crate) fn von(ctx: &Context, antwort: &Response) -> Self {
         ctx.data(|daten| daten.get_temp(vorgabe()))
             .unwrap_or_else(|| Self {
                 ueberfahren: antwort.hovered(),
@@ -144,7 +144,14 @@ impl Bild {
         }
     }
 
-    fn zeichnen(self, ui: &Ui, maler: &Painter, mitte: Pos2, groesse: f32, farbe: Color32) {
+    pub(crate) fn zeichnen(
+        self,
+        ui: &Ui,
+        maler: &Painter,
+        mitte: Pos2,
+        groesse: f32,
+        farbe: Color32,
+    ) {
         let platz = Rect::from_center_size(mitte, self.platz(groesse));
         let umriss = |lage: Rect, ecken: f32, strich: f32| {
             let strich = Stroke::new(strich, farbe);
@@ -172,7 +179,7 @@ impl Bild {
 
 /// Eine Schriftart in Größe, Stärke und Farbe.
 #[derive(Clone, Copy)]
-struct Schrift {
+pub(crate) struct Schrift {
     groesse: f32,
     schnitt: Schnitt,
     farbe: Color32,
@@ -184,7 +191,7 @@ struct Schrift {
 const GRUNDLINIE: f32 = (0.96875 - 0.2412) / 2.0;
 
 impl Schrift {
-    fn neu(groesse: f32, schnitt: Schnitt, farbe: Color32) -> Self {
+    pub(crate) fn neu(groesse: f32, schnitt: Schnitt, farbe: Color32) -> Self {
         Self {
             groesse,
             schnitt,
@@ -214,7 +221,7 @@ impl Schrift {
         self.zeilen(ui, text, breite + 0.5, 1)
     }
 
-    fn zeilen(self, ui: &Ui, text: &str, breite: f32, hoechstens: usize) -> Arc<Galley> {
+    pub(crate) fn zeilen(self, ui: &Ui, text: &str, breite: f32, hoechstens: usize) -> Arc<Galley> {
         let mut satz = LayoutJob::single_section(text.to_owned(), self.format());
         satz.wrap = TextWrapping {
             max_width: breite.max(0.0),
@@ -225,12 +232,19 @@ impl Schrift {
         ui.fonts_mut(|f| f.layout_job(satz))
     }
 
-    fn breite(self, ui: &Ui, text: &str) -> f32 {
+    pub(crate) fn breite(self, ui: &Ui, text: &str) -> f32 {
         self.zeile(ui, text, f32::INFINITY).size().x
     }
 
     /// Setzt gesetzten Text an seine Stelle. `text` ist der ganze Wortlaut.
-    fn setzen(self, ui: &Ui, maler: &Painter, ecke: Pos2, satz: Arc<Galley>, text: &str) {
+    pub(crate) fn setzen(
+        self,
+        ui: &Ui,
+        maler: &Painter,
+        ecke: Pos2,
+        satz: Arc<Galley>,
+        text: &str,
+    ) {
         let lage = Rect::from_min_size(ecke, satz.size());
         self.malen(ui, maler, ecke, satz);
         melden(ui.ctx(), || {
@@ -258,7 +272,7 @@ impl Schrift {
     }
 
     /// Schreibt eine Zeile in einen Kasten, senkrecht mittig. Sagt, ob sie gekürzt ist.
-    fn schreiben(
+    pub(crate) fn schreiben(
         self,
         ui: &Ui,
         maler: &Painter,
@@ -276,7 +290,12 @@ impl Schrift {
 }
 
 /// Zeigt den ganzen Wortlaut beim Überfahren, wenn er gekürzt ist, sonst den Hinweis.
-fn mit_hinweis(antwort: Response, gekuerzt: bool, text: &str, hinweis: Option<&str>) -> Response {
+pub(crate) fn mit_hinweis(
+    antwort: Response,
+    gekuerzt: bool,
+    text: &str,
+    hinweis: Option<&str>,
+) -> Response {
     let zeigen = match (gekuerzt, hinweis) {
         (true, Some(hinweis)) => format!("{text}\n{hinweis}"),
         (true, None) => text.to_owned(),
@@ -288,7 +307,19 @@ fn mit_hinweis(antwort: Response, gekuerzt: bool, text: &str, hinweis: Option<&s
 
 /// Etwas zum Drücken: Fläche, Kennung, Tastatur.
 fn taster(ui: &Ui, teil: &str, lage: Rect, sinn: Sense, info: WidgetInfo) -> Response {
-    let antwort = ui.interact(lage, id(teil), sinn);
+    taster_mit(ui, id(teil), teil, lage, sinn, info)
+}
+
+/// Wie [`taster`], wenn dieselbe Kennung im Fenster zweimal vorkommt.
+pub(crate) fn taster_mit(
+    ui: &Ui,
+    id: Id,
+    teil: &str,
+    lage: Rect,
+    sinn: Sense,
+    info: WidgetInfo,
+) -> Response {
+    let antwort = ui.interact(lage, id, sinn);
     let name = info.label.clone().unwrap_or_default();
     antwort.widget_info(|| info.clone());
     kennung(ui.ctx(), &antwort, teil, &name);
@@ -303,7 +334,7 @@ fn id(teil: &str) -> Id {
 }
 
 /// Ring um das Bauteil, das mit der Tastatur gewählt ist.
-fn fokusring(ui: &Ui, lage: Rect, ecken: f32, abstand: f32) {
+pub(crate) fn fokusring(ui: &Ui, lage: Rect, ecken: f32, abstand: f32) {
     let ring = Stroke::new(2.0, Aussehen::von(ui.ctx()).farben.akz);
     let ecken = if ecken > 0.0 { ecken + abstand } else { 0.0 };
     let maler = ui.painter();
@@ -322,7 +353,7 @@ fn mit_druck(ui: &Ui, antwort: &Response, lage: Rect, faktor: f32, inhalt: impl 
 }
 
 /// Zeichnet um den Faktor größer oder kleiner, von `anker` aus. Eingaben bleiben, wo sie sind.
-fn vergroessert<U: Borrow<Ui>, R>(
+pub(crate) fn vergroessert<U: Borrow<Ui>, R>(
     ui: U,
     anker: Pos2,
     faktor: f32,
@@ -347,7 +378,7 @@ fn vergroessert<U: Borrow<Ui>, R>(
 }
 
 /// Farbe, die beim Überfahren weich wechselt.
-fn gefaerbt(ctx: &Context, id: Id, farbe: Color32) -> Color32 {
+pub(crate) fn gefaerbt(ctx: &Context, id: Id, farbe: Color32) -> Color32 {
     bewegt(ctx, id.with("farbe"), farbe, Uebergang::Faerben)
 }
 

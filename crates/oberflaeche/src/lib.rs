@@ -1,10 +1,16 @@
 //! Farben, Bauteile und Ansichten. Liest und schreibt keine Dateien.
 
+pub mod aufklapp;
 pub mod bewegung;
 pub mod farben;
+pub mod flug;
 pub mod kennung;
+pub mod meldung;
+pub mod rahmen;
 pub mod schrift;
+pub mod schritte;
 pub mod symbole;
+pub mod tasten;
 pub mod teile;
 
 use bewegung::Takt;
@@ -71,9 +77,4 @@ impl Aussehen {
 pub fn einrichten(ctx: &Context, aussehen: Aussehen) {
     ctx.set_fonts(schrift::schriften());
     aussehen.setzen(ctx);
-}
-
-/// Zeichnet das Fenster. Die Ansichten kommen mit den Paketen ab A18.
-pub fn zeichnen(ui: &mut egui::Ui) {
-    ui.centered_and_justified(|ui| ui.label(NAME));
 }
