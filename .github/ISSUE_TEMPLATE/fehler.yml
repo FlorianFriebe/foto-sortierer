@@ -1,0 +1,26 @@
+name: Fehler melden
+description: Etwas funktioniert nicht oder stimmt nicht
+labels: [bug]
+body:
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Und was hättest du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Wie lässt es sich nachstellen?
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Programmversion und Windows-Version, oder die Seite der Doku
+  - type: markdown
+    attributes:
+      value: Bitte keine privaten Fotos anhängen. Dieses Issue ist öffentlich.

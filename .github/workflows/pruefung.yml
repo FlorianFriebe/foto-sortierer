@@ -1,0 +1,40 @@
+name: Prüfung
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  doku:
+    name: Doku
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.code.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verweise prüfen
+        run: python3 tools/links.py
+      - name: Gibt es schon Code?
+        id: code
+        run: if [ -f Cargo.toml ]; then echo "code=true" >> "$GITHUB_OUTPUT"; fi
+
+  # läuft von selbst mit, sobald eine Cargo.toml da ist
+  rust:
+    name: Rust
+    needs: doku
+    if: needs.doku.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
