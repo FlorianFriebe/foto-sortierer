@@ -285,7 +285,7 @@ impl AblageEinst {
         self.qualitaet = self.qualitaet.clamp(40, 100);
         self.hoechstgroesse_mb = begrenzt(self.hoechstgroesse_mb, 0.1, 10.0, 2.0);
         self.name.stellen = self.name.stellen.clamp(1, 4);
-        self.name.start = self.name.start.min(9999);
+        self.name.start = self.name.start.min(99_999);
         let mut gesehen = Vec::new();
         self.name.teile.retain(|teil| {
             let neu = !gesehen.contains(teil);

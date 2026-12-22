@@ -25,3 +25,11 @@ serde_json.workspace = true
 [[bin]]
 name = "foto-sortierer"
 path = "src/main.rs"
+
+# Zeichnet Touchpad-Gesten auf, siehe Paket A5
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+
+[target.'cfg(windows)'.dependencies]
+winit.workspace = true

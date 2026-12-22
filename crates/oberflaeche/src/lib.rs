@@ -2,6 +2,7 @@
 
 pub mod aufklapp;
 pub mod bewegung;
+pub mod eingabe;
 pub mod farben;
 pub mod flug;
 pub mod kennung;

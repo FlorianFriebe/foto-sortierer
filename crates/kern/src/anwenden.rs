@@ -9,8 +9,9 @@ use crate::auswahl::{
 };
 use crate::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use crate::einstellungen::{BenannterStil, FORMATE, TextplatzFuer, Vorlage, form_gueltig};
+use crate::namen::natuerlich;
 use crate::verlauf::{self, Schritt, setzen};
-use crate::zustand::{Ansehen, Ansicht, Vergleich, Werkzeug, Zeit, Zustand, ist_offen};
+use crate::zustand::{Ansehen, Ansicht, FotoInfo, Vergleich, Werkzeug, Zeit, Zustand, ist_offen};
 
 /// Längere Pausen zählen nicht zur Dauer des Aussuchens.
 const PAUSE_MS: u64 = 60_000;
@@ -1341,7 +1342,18 @@ impl Lauf<'_> {
                     .flatten()
                     .find(|f| f.id == info.id)
                 {
+                    let umsortieren = foto.zeit != info.zeit;
+                    let id = info.id.clone();
                     *foto = info;
+                    if umsortieren
+                        && let Some(fotos) = self
+                            .z
+                            .bestand
+                            .values_mut()
+                            .find(|fotos| fotos.iter().any(|f| f.id == id))
+                    {
+                        sortieren(fotos);
+                    }
                 }
             }
             Meldung::HorizontGefunden { foto, grad: None } => {
@@ -1391,7 +1403,7 @@ impl Lauf<'_> {
     fn ordner_gelesen(
         &mut self,
         ordner: String,
-        fotos: Vec<crate::zustand::FotoInfo>,
+        mut fotos: Vec<FotoInfo>,
         neu_fuer: Option<AuswahlId>,
     ) {
         let name = OrdnerWahl::neu(ordner.as_str()).name().to_owned();
@@ -1400,6 +1412,7 @@ impl Lauf<'_> {
             return self.hinweis(Hinweis::OrdnerOhneFotos(name));
         }
         let anzahl = fotos.len();
+        sortieren(&mut fotos);
         self.z.bestand.insert(ordner.clone(), fotos);
         self.auftrag(Auftrag::Auswerten(ordner.clone()));
         if fuer_aktive {
@@ -1431,6 +1444,15 @@ impl Lauf<'_> {
             }
         }
     }
+}
+
+/// Fotos kommen nach Aufnahmezeit, bei gleicher Zeit nach dem Namen.
+fn sortieren(fotos: &mut [FotoInfo]) {
+    fotos.sort_by(|a, b| {
+        a.zeit
+            .cmp(&b.zeit)
+            .then_with(|| natuerlich(&a.name, &b.name))
+    });
 }
 
 fn lage_setzen(b: &mut Bearbeitung, lage: Lage) {
