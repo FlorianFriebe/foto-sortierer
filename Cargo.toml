@@ -22,9 +22,12 @@ egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
 egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jpeg-encoder = "0.7"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+tempfile = "3"
 toml = "1"
+winit = { version = "0.30", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -4,7 +4,13 @@ pub mod anwenden;
 pub mod auswahl;
 pub mod befehl;
 pub mod einstellungen;
+pub mod gesten;
+pub mod groesse;
+pub mod namen;
+pub mod rahmen;
 pub mod verlauf;
+pub mod zeitraum;
+pub mod zuschnitt;
 pub mod zustand;
 
 pub use anwenden::anwenden;
