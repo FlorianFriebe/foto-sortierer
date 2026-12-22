@@ -189,6 +189,7 @@ dependencies = [
  "oberflaeche",
  "serde_json",
  "system",
+ "winit",
 ]
 
 [[package]]
@@ -1444,6 +1445,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1558,6 +1561,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1573,6 +1582,8 @@ name = "kern"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "image",
+ "jpeg-encoder",
  "serde",
  "serde_json",
 ]
@@ -2921,6 +2932,7 @@ name = "system"
 version = "0.1.0"
 dependencies = [
  "kern",
+ "tempfile",
 ]
 
 [[package]]
