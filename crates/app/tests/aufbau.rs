@@ -1,4 +1,5 @@
 //! Hält den Aufbau aus dem Bauplan ein: wer wen nutzt und wer Dateien schreibt.
+#![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
