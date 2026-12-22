@@ -189,6 +189,7 @@ dependencies = [
  "oberflaeche",
  "serde_json",
  "system",
+ "winit",
 ]
 
 [[package]]
@@ -1512,6 +1513,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1666,6 +1669,8 @@ name = "kern"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "image",
+ "jpeg-encoder",
  "serde",
  "serde_json",
 ]
@@ -3020,6 +3025,7 @@ name = "system"
 version = "0.1.0"
 dependencies = [
  "kern",
+ "tempfile",
  "thiserror 2.0.21",
  "windows 0.101.0",
 ]

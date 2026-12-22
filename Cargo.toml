@@ -21,15 +21,17 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 egui = "0.38"
 egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
 fast_image_resize = { version = "6", features = ["rayon"] }
-image = { version = "0.25", default-features = false, features = ["bmp", "gif", "png", "tiff", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 jpeg-encoder = "0.7"
 kamadak-exif = "0.6"
 moxcms = "0.8"
 rayon = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+tempfile = "3"
 thiserror = "2"
 windows = "0.101"
+winit = { version = "0.30", default-features = false }
 zune-core = "0.5"
 zune-jpeg = "0.5"
 
