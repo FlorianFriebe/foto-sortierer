@@ -20,8 +20,8 @@ vor allem mit KI, also müssen Abläufe und Aussehen ohne Bildschirm prüfbar se
 | egui-Fläche ohne Bildschirm bedienen und als Bild rechnen (`egui_kittest`) | läuft, Bild in 245 ms |
 | Licht und Farbe auf 2048 × 1365 | 3,5 ms, also flüssig beim Ziehen eines Reglers |
 | 24 Megapixel JPEG lesen, verkleinern, schreiben | 110, 66, 120 ms (künstliches Testbild) |
-| Blocksatz mit Trennstellen in parley 0.14 | richtig umbrochen, unter 1 ms |
-| Prüfung für Windows aus Linux (`x86_64-pc-windows-gnu`) | alle verwendeten Pakete werden übersetzt |
+| Blocksatz mit Trennstellen in parley 0.14 | richtig umbrochen, unter 1 ms. Die Trennstellen waren gesetzt, hypher ist noch nicht erprobt. |
+| Prüfung für Windows aus Linux (`x86_64-pc-windows-gnu`) | Oberfläche, Bild- und Textpakete werden fehlerfrei geprüft |
 
 Verworfen: **slint** und **iced** (kein Vorwissen aus dem Vorgänger, weniger freie Zeichnung und Prüfung ohne Bildschirm), **eigene Shader** (Vorschau und Datei könnten auseinanderlaufen).
 
