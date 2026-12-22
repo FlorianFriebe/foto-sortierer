@@ -72,17 +72,22 @@ Eingabe → Befehl → kern::anwenden(&mut Zustand, Befehl) → Vec<Auftrag> →
 ### Datenmodell in `kern`
 
 ```rust
-struct Auswahl { id: Uuid, name: String, ordner: Vec<OrdnerWahl>, zeitraum: Zeitraum, sammeln: Sammeln,
+struct Auswahl { id: AuswahlId, name: String, ordner: Vec<OrdnerWahl>, zeitraum: Zeitraum, sammeln: Sammeln,
     rahmen: Rahmen, volle_aufloesung: bool, ablauf: Ablauf, ziel: Option<u32>, ablage: AblageEinst,
     text: TextEinst, fotos: BTreeMap<FotoId, FotoStand>, verlauf: Vec<Schritt>, aktuell: Option<FotoId>, phase: Phase }
-struct FotoStand { entscheidung: Option<Entscheidung>, zugeschnitten: bool, bearbeitung: Bearbeitung, datei: Option<PathBuf> }
-struct Bearbeitung { drehung: u8, begradigen: f32, lage: Lage /* Quer, Hochkant, Ganz */, form: Option<(f32, f32)>,
+struct FotoStand { entscheidung: Option<Entscheidung>, zugeschnitten: bool, bearbeitung: Option<Bearbeitung>, datei: Option<String> }
+struct Bearbeitung { drehung: u8, begradigen: f32, lage: Lage /* Quer, Hochkant, Ganz */, form: Option<[f32; 2]>,
     zoom: f32, mitte: [f32; 2], rand: Rand, licht: Licht, hilfslinie: Hilfslinie, notiz: String, textplatz: Option<[f32; 2]> }
 struct Licht { hell: i8, kontrast: i8, waerme: i8, saettigung: i8, automatisch: bool }
-enum Schritt { Entschieden { foto: FotoId, vorher: Option<Entscheidung> }, Gruppe(Vec<Schritt>), Entfernt { .. }, OrdnerZurueck { .. } }
+enum Schritt { Entschieden { vorher: Vorher, phase: Phase }, Gruppe(Vec<Schritt>), Entfernt { .. }, OrdnerZurueck { .. }, Uebertragen { .. } }
 ```
 
 `FotoId` ist der Pfad ohne Laufwerksbuchstaben plus Größe und Änderungszeit. So übersteht der Stand einen neuen Buchstaben (S59).
+`AuswahlId` entsteht aus dem Zeitpunkt des Anlegens und ist zugleich der Dateiname. `bearbeitung: None` heißt: Es gilt der Vorschlag für das Foto.
+Datum und Uhrzeit sind örtliche Zeiten ohne Zone (`chrono::NaiveDateTime`, ohne Uhr). Was Menschen lesen sollen, meldet `Auftrag::Hinweis`.
+
+**Rückgängig** betrifft Entscheidungen, Entferntes, Zurückgesetztes und Übertragenes. Jeder Schritt kommt ans Ende und merkt sich, was vorher galt, auch bei neu entschiedenen Fotos.
+Einzelne Regler nimmt es nicht zurück, dafür gibt es „Zurücksetzen“ (wie im Prototyp).
 
 ### Rechenwege
 
