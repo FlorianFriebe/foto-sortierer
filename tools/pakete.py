@@ -11,6 +11,7 @@ import itertools
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import urllib.request
@@ -124,8 +125,9 @@ def nehmen(alle, kurz):
     zweig = f"paket/{kurz.lower()}"
     git_muss("fetch", "origin", "bau")
     git_muss("switch", "--no-track", "-c", zweig, "origin/bau")
-    # der eigene Commit sorgt dafür, dass von zwei gleichzeitigen Versuchen nur einer ankommt
-    git_muss("commit", "--allow-empty", "-m", f"{kurz}: Paket begonnen")
+    # Die Kennung macht jeden Commit einmalig. Sonst wären zwei Versuche in derselben Sekunde
+    # gleich, und beide kämen an.
+    git_muss("commit", "--allow-empty", "-m", f"{kurz}: Paket begonnen ({secrets.token_hex(4)})")
     # leere Erwartung: nur anlegen, nie einen vorhandenen Zweig ändern
     lauf = git("push", f"--force-with-lease=refs/heads/{zweig}:", "-u", "origin", zweig)
     if lauf.returncode:
