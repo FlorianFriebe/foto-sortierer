@@ -12,7 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
-chrono.workspace = true
+chrono = { workspace = true, features = ["clock", "std"] }
 fast_image_resize.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true

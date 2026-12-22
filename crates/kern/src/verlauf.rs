@@ -1,0 +1,99 @@
+//! Rückgängig. Jeder Schritt merkt sich, was vorher galt.
+//!
+//! Neues kommt immer ans Ende, auch wenn ein Foto noch einmal entschieden wird. Rückwärts
+//! gelesen führt der Verlauf deshalb genau zum Anfang zurück.
+
+use serde::{Deserialize, Serialize};
+
+use crate::auswahl::{Auswahl, Bearbeitung, Entscheidung, FotoId, Phase};
+
+/// Entscheidung eines Fotos vor einem Schritt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Vorher {
+    pub foto: FotoId,
+    pub entscheidung: Option<Entscheidung>,
+    #[serde(default)]
+    pub zugeschnitten: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Schritt {
+    /// Ja oder Nein zu einem Foto
+    Entschieden { vorher: Vorher, phase: Phase },
+    /// Mehrere zusammen, etwa nach „Ähnliche vergleichen“
+    Gruppe(Vec<Schritt>),
+    /// In „Ansehen“ aus der Auswahl genommen
+    Entfernt { vorher: Vec<Vorher> },
+    /// „Neins noch einmal zeigen“ oder „Ganz von vorn“
+    OrdnerZurueck { ordner: String, vorher: Vec<Vorher> },
+    /// Bearbeitung auf andere Fotos übertragen
+    Uebertragen {
+        vorher: Vec<(FotoId, Option<Bearbeitung>)>,
+    },
+}
+
+/// Setzt eine Entscheidung und gibt zurück, was vorher galt.
+pub(crate) fn setzen(
+    auswahl: &mut Auswahl,
+    foto: &FotoId,
+    entscheidung: Option<Entscheidung>,
+    zugeschnitten: bool,
+) -> Vorher {
+    let stand = auswahl.fotos.entry(foto.clone()).or_default();
+    let vorher = Vorher {
+        foto: foto.clone(),
+        entscheidung: stand.entscheidung,
+        zugeschnitten: stand.zugeschnitten,
+    };
+    stand.entscheidung = entscheidung;
+    stand.zugeschnitten = zugeschnitten;
+    auswahl.aufraeumen(foto);
+    vorher
+}
+
+fn herstellen(auswahl: &mut Auswahl, vorher: Vorher) {
+    setzen(
+        auswahl,
+        &vorher.foto,
+        vorher.entscheidung,
+        vorher.zugeschnitten,
+    );
+}
+
+/// Nimmt einen Schritt zurück. Liefert das Foto, das danach zu zeigen ist.
+fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
+    match schritt {
+        Schritt::Entschieden { vorher, phase } => {
+            let foto = vorher.foto.clone();
+            herstellen(auswahl, vorher);
+            auswahl.phase = phase;
+            Some(foto)
+        }
+        // von hinten nach vorn, gezeigt wird das erste Foto der Gruppe
+        Schritt::Gruppe(schritte) => schritte
+            .into_iter()
+            .rev()
+            .filter_map(|schritt| zuruecknehmen(auswahl, schritt))
+            .last(),
+        Schritt::Entfernt { vorher } | Schritt::OrdnerZurueck { vorher, .. } => {
+            let erstes = vorher.first().map(|v| v.foto.clone());
+            for vorher in vorher.into_iter().rev() {
+                herstellen(auswahl, vorher);
+            }
+            erstes
+        }
+        Schritt::Uebertragen { vorher } => {
+            for (foto, bearbeitung) in vorher {
+                auswahl.fotos.entry(foto.clone()).or_default().bearbeitung = bearbeitung;
+                auswahl.aufraeumen(&foto);
+            }
+            None
+        }
+    }
+}
+
+/// Nimmt den letzten Schritt zurück. `None`, wenn es keinen gibt.
+pub(crate) fn rueckgaengig(auswahl: &mut Auswahl) -> Option<Option<FotoId>> {
+    let schritt = auswahl.verlauf.pop()?;
+    Some(zuruecknehmen(auswahl, schritt))
+}
