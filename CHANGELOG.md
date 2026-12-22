@@ -11,6 +11,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Funktionsliste und Bauplan mit 50 Paketen
 - Projekt angelegt: Produktbeschreibung, Fahrplan, Entscheidungen und Bestandsaufnahme des Vorgängers
 - Projektgerüst mit sechs Paketen, leeres Fenster, Testbilder, Prüfungen auf Windows und Linux
+- `probe.exe`: Touchpad-Probe in fünf Schritten, legt eine Textdatei mit den Fingerbewegungen neben sich ab
 
 ### Entfallen
 

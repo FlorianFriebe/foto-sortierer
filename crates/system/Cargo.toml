@@ -13,3 +13,6 @@ workspace = true
 
 [dependencies]
 kern.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

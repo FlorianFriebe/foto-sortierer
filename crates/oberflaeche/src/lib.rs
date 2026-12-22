@@ -1,5 +1,7 @@
 //! Farben, Bauteile und Ansichten. Liest und schreibt keine Dateien.
 
+pub mod eingabe;
+
 /// Name des Programms, wie er in der Titelleiste steht.
 pub const NAME: &str = "Foto-Sortierer";
 
