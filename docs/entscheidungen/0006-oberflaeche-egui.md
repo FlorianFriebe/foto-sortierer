@@ -1,6 +1,6 @@
 # 0006: Oberfläche mit egui, ein Rechenweg für Vorschau und Datei
 
-**Stand:** vorgeschlagen, gilt mit der Freigabe des [Bauplans](../bauplan.md)
+**Stand:** angenommen am 22.12.2026 mit dem [Bauplan](../bauplan.md)
 
 ## Ausgangslage
 

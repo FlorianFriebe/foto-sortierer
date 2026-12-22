@@ -1,6 +1,6 @@
 # Bauplan
 
-**Stand:** wartet auf die Freigabe durch den Besitzer. Vorher entsteht kein App-Code.
+**Stand:** vom Besitzer freigegeben am 22.12.2026.
 
 Der Bauplan sagt, **wie** gebaut wird. **Was** gebaut wird, steht im [Design](design.md) und in der [Funktionsliste](funktionen.md).
 Die einzelnen Arbeitspakete sind [Issues](https://github.com/FlorianFriebe/foto-sortierer/issues) und unten verlinkt.

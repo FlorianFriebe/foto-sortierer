@@ -2,8 +2,7 @@
 
 Windows-Programm, das aus vielen Fotos die besten für einen digitalen Bilderrahmen macht: aussuchen, zuschneiden, als fertige Bilder ablegen.
 
-**Stand: Etappe 3.** Das Design ist freigegeben, der Bauplan noch nicht. Es gibt bewusst noch keinen App-Code. Lege keinen an, bis der
-Besitzer den Bauplan freigegeben hat ([Fahrplan](docs/fahrplan.md)).
+**Stand: Etappe 4, Bauen.** Design und Bauplan sind freigegeben ([Fahrplan](docs/fahrplan.md)). Gebaut wird Paket für Paket nach den Issues.
 
 ## Zuerst lesen
 

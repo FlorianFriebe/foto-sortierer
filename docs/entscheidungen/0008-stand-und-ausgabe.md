@@ -1,6 +1,6 @@
 # 0008: Stand als Datei je Auswahl, Ausgabe durch Abgleich
 
-**Stand:** vorgeschlagen, gilt mit der Freigabe des [Bauplans](../bauplan.md)
+**Stand:** angenommen am 22.12.2026 mit dem [Bauplan](../bauplan.md)
 
 ## Ausgangslage
 

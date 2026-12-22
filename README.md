@@ -5,7 +5,7 @@
 
 Windows-Programm, das aus vielen Fotos die besten für einen digitalen Bilderrahmen macht: aussuchen, zuschneiden, als fertige Bilder ablegen.
 
-> **Stand: Design fertig, Bauplan liegt vor.** Es gibt noch keinen Download und keinen App-Code. Bis dahin ist der
+> **Stand: im Bau.** Es gibt noch keinen Download. Bis dahin ist der
 > [Bilderrahmen-Swiper](https://github.com/FlorianFriebe/bilderrahmen-swiper/releases/latest) die nutzbare Fassung.
 
 ## Wozu

@@ -1,6 +1,6 @@
 # 0007: Gemeinsame Bausteine liegen in diesem Projekt
 
-**Stand:** vorgeschlagen, gilt mit der Freigabe des [Bauplans](../bauplan.md). Beantwortet [0003](0003-gemeinsamer-code.md).
+**Stand:** angenommen am 22.12.2026 mit dem [Bauplan](../bauplan.md). Beantwortet [0003](0003-gemeinsamer-code.md).
 
 ## Ausgangslage
 
