@@ -32,9 +32,9 @@ todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
 
-# Abhängigkeiten auch beim Entwickeln schnell, sonst sind Bildtests zäh
+# Fremder Code schon beim Entwickeln etwas schneller. Bildpakete bekommen mit A6 mehr.
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 1
 
 [profile.release]
 codegen-units = 1
