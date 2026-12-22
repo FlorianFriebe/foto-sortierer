@@ -6,6 +6,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 fn fenster_zeigt_den_namen_und_laesst_sich_als_bild_rechnen() {
     let mut fenster = Harness::builder()
         .with_size([1280.0, 788.0])
+        .with_context_setup(|ctx| oberflaeche::einrichten(ctx, Default::default()))
         .wgpu()
         .build_ui(oberflaeche::zeichnen);
     fenster.run();
