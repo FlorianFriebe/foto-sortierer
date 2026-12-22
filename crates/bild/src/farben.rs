@@ -78,3 +78,22 @@ fn ist_srgb(weg: &Weg, grau: bool) -> bool {
             .zip(&ergebnis)
             .all(|(a, b)| a.abs_diff(*b) <= 1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eigenes_profil_gilt_als_srgb() {
+        let profil = ColorProfile::new_srgb().encode().unwrap();
+        let profil = ColorProfile::new_from_slice(&profil).unwrap();
+        let ziel = ColorProfile::new_srgb();
+        let uhr = std::time::Instant::now();
+        let weg = profil
+            .create_transform_8bit(Layout::Rgb, &ziel, Layout::Rgb, TransformOptions::default())
+            .unwrap();
+        println!("{:?}", uhr.elapsed());
+        assert!(ist_srgb(&*weg, false));
+        println!("{:?}", uhr.elapsed());
+    }
+}

@@ -4,8 +4,6 @@ use std::io::{Cursor, ErrorKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::error::ImageFormatHint;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, RgbImage};
@@ -18,6 +16,7 @@ use zune_jpeg::{JpegDecoder, JpegScale};
 
 use crate::aufnahme::{self, Angaben, Aufnahme};
 use crate::farben::{self, Quelle};
+use crate::groesse::verkleinert;
 
 /// So viel Speicher darf ein einzelnes Foto beim Lesen höchstens brauchen.
 pub const SPEICHERGRENZE: u64 = 512 * 1024 * 1024;
@@ -91,15 +90,37 @@ pub enum Fremdfehler {
 /// Liest HEIC und AVIF, unter Windows `system::wic::lesen`. Bekommt den Inhalt der Datei und die Speichergrenze.
 pub type Fremdleser<'a> = &'a (dyn Fn(&[u8], u64) -> Result<Fremdbild, Fremdfehler> + Sync);
 
-/// Liest ein Foto. Mit `seite` ist die längere Seite höchstens so lang, vergrößert wird nie.
-pub fn laden(pfad: &Path, seite: Option<u32>, fremd: Fremdleser) -> Result<Foto, Ladefehler> {
+/// Wie groß ein Foto gebraucht wird. Vergrößert wird nie.
+#[derive(Clone, Copy)]
+pub enum Bedarf<'a> {
+    Voll,
+    /// So viele Punkte darf die längere Seite höchstens haben.
+    Hoechstens(u32),
+    /// So viele Punkte muss die längere Seite mindestens haben, berechnet aus Breite und Höhe des
+    /// aufrechten Originals. Zum Weiterrechnen: Das Foto wird nur beim Entpacken verkleinert, wo
+    /// es nichts kostet, und nicht ein zweites Mal weichgezeichnet.
+    Mindestens(&'a (dyn Fn((u32, u32)) -> u32 + Sync)),
+}
+
+impl Bedarf<'_> {
+    fn seite(&self, aufrecht: (u32, u32)) -> u32 {
+        match self {
+            Self::Voll => u32::MAX,
+            Self::Hoechstens(seite) => (*seite).max(1),
+            Self::Mindestens(seite) => seite(aufrecht).max(1),
+        }
+    }
+}
+
+/// Liest ein Foto in der Größe, die gebraucht wird.
+pub fn laden(pfad: &Path, bedarf: Bedarf, fremd: Fremdleser) -> Result<Foto, Ladefehler> {
     let angaben = std::fs::metadata(pfad).map_err(dateifehler)?;
     if angaben.len() > SPEICHERGRENZE {
         return Err(Ladefehler::ZuGross);
     }
     let daten = std::fs::read(pfad).map_err(dateifehler)?;
     let geaendert = angaben.modified().map_err(dateifehler)?;
-    let (bild, groesse, angaben) = aus_daten(&daten, seite, fremd)?;
+    let (bild, groesse, angaben) = aus_daten(&daten, bedarf, fremd)?;
     Ok(Foto {
         bild,
         groesse,
@@ -123,22 +144,33 @@ struct Roh {
     aufrecht: bool,
 }
 
+/// Längere Seite, die gebraucht wird, aus Breite und Höhe in der Datei.
+type Seite<'a> = &'a dyn Fn((u32, u32)) -> u32;
+
 type Gelesen = (RgbImage, (u32, u32), Angaben);
 
-fn aus_daten(daten: &[u8], seite: Option<u32>, fremd: Fremdleser) -> Result<Gelesen, Ladefehler> {
+fn aus_daten(daten: &[u8], bedarf: Bedarf, fremd: Fremdleser) -> Result<Gelesen, Ladefehler> {
     // Kaputte Dateien können fremde Leser aus dem Tritt bringen. Das darf nur dieses Foto treffen.
     catch_unwind(AssertUnwindSafe(|| {
-        let seite = seite.unwrap_or(u32::MAX).max(1);
-        let roh = entpacken(daten, seite, fremd)?;
         let angaben = aufnahme::angaben(daten);
-        Ok(fertig(roh, seite, angaben))
+        let gekippt = angaben.ausrichtung.is_some_and(|a| a >= 5);
+        let seite = |(b, h)| bedarf.seite(if gekippt { (h, b) } else { (b, h) });
+        let roh = entpacken(daten, &seite, fremd)?;
+        let hoechstens = match bedarf {
+            Bedarf::Hoechstens(seite) => seite.max(1),
+            _ => u32::MAX,
+        };
+        Ok(fertig(roh, hoechstens, angaben))
     }))
     .unwrap_or(Err(Ladefehler::Beschaedigt))
 }
 
 fn fertig(roh: Roh, seite: u32, angaben: Angaben) -> Gelesen {
     let (mut breite, mut hoehe) = roh.groesse;
-    let mut bild = verkleinern(roh.bild, passend(roh.groesse, seite));
+    let mut bild = roh.bild;
+    if bild.width().max(bild.height()) > seite {
+        bild = verkleinert(&bild, passend(roh.groesse, seite));
+    }
     let quelle = match &roh.farbprofil {
         Some(profil) => Some(Quelle::Profil(profil)),
         None if angaben.adobe_rgb => Some(Quelle::AdobeRgb),
@@ -161,7 +193,7 @@ fn fertig(roh: Roh, seite: u32, angaben: Angaben) -> Gelesen {
 }
 
 /// Größe mit höchstens `seite` Punkten an der längeren Seite.
-fn passend((breite, hoehe): (u32, u32), seite: u32) -> (u32, u32) {
+pub(crate) fn passend((breite, hoehe): (u32, u32), seite: u32) -> (u32, u32) {
     let lang = breite.max(hoehe);
     if lang <= seite {
         return (breite, hoehe);
@@ -171,27 +203,8 @@ fn passend((breite, hoehe): (u32, u32), seite: u32) -> (u32, u32) {
     (kurz(breite), kurz(hoehe))
 }
 
-fn verkleinern(bild: RgbImage, ziel: (u32, u32)) -> RgbImage {
-    if bild.dimensions() == ziel {
-        return bild;
-    }
-    let mut neu = RgbImage::new(ziel.0, ziel.1);
-    let geklappt = (|| {
-        let von = ImageRef::new(bild.width(), bild.height(), &bild, PixelType::U8x3).ok()?;
-        let mut nach = Image::from_slice_u8(ziel.0, ziel.1, &mut neu, PixelType::U8x3).ok()?;
-        let art = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
-        Resizer::new().resize(&von, &mut nach, &art).ok()
-    })();
-    match geklappt {
-        Some(()) => neu,
-        None => {
-            image::imageops::resize(&bild, ziel.0, ziel.1, image::imageops::FilterType::Triangle)
-        }
-    }
-}
-
 /// Der Inhalt entscheidet, welcher Leser drankommt, nicht die Endung.
-fn entpacken(daten: &[u8], seite: u32, fremd: Fremdleser) -> Result<Roh, Ladefehler> {
+fn entpacken(daten: &[u8], seite: Seite, fremd: Fremdleser) -> Result<Roh, Ladefehler> {
     if daten.is_empty() {
         return Err(Ladefehler::Leer);
     }
@@ -210,7 +223,7 @@ fn entpacken(daten: &[u8], seite: u32, fremd: Fremdleser) -> Result<Roh, Ladefeh
     }
 }
 
-fn jpeg(daten: &[u8], seite: u32) -> Result<Roh, Ladefehler> {
+fn jpeg(daten: &[u8], seite: Seite) -> Result<Roh, Ladefehler> {
     match jpeg_entpacken(daten, seite, true) {
         Err(Ladefehler::Unvollstaendig) if fehlt_nur_das_ende(daten) => {
             jpeg_entpacken(daten, seite, false)
@@ -229,15 +242,18 @@ fn jpeg_leser(daten: &[u8]) -> JpegDecoder<ZCursor<&[u8]>> {
 }
 
 /// Mit `streng` melden sich abgebrochene Dateien, sonst wird der Rest grau aufgefüllt.
-fn jpeg_entpacken(daten: &[u8], seite: u32, streng: bool) -> Result<Roh, Ladefehler> {
+fn jpeg_entpacken(daten: &[u8], seite: Seite, streng: bool) -> Result<Roh, Ladefehler> {
     let mut leser = jpeg_leser(daten);
     leser.decode_headers().map_err(jpegfehler)?;
     let (breite, hoehe) = leser.dimensions().ok_or(Ladefehler::Beschaedigt)?;
     let farbprofil = leser.icc_profile();
     leser.set_incremental_mode(streng);
 
-    let stufe = stufe(breite.max(hoehe), seite as usize)
-        .filter(|s| leser.scaled_output_buffer_size(*s).is_some());
+    let stufe = stufe(
+        breite.max(hoehe),
+        seite((breite as u32, hoehe as u32)) as usize,
+    )
+    .filter(|s| leser.scaled_output_buffer_size(*s).is_some());
     let (b, h) = stufe
         .and_then(|s| leser.scaled_dimensions(s))
         .unwrap_or((breite, hoehe));

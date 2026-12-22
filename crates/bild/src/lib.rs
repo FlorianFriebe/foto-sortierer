@@ -2,4 +2,5 @@
 
 pub mod aufnahme;
 mod farben;
+mod groesse;
 pub mod laden;

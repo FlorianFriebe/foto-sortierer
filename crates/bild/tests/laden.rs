@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bild::aufnahme::aufnahme;
-use bild::laden::{Foto, Fremdbild, Fremdfehler, Ladefehler, laden};
+use bild::laden::{Bedarf, Foto, Fremdbild, Fremdfehler, Ladefehler, laden};
 use image::RgbImage;
 
 fn foto(name: &str) -> PathBuf {
@@ -18,8 +18,12 @@ fn ohne_windows(_: &[u8], _: u64) -> Result<Fremdbild, Fremdfehler> {
     Err(Fremdfehler::KeinLeser)
 }
 
+fn bedarf(seite: Option<u32>) -> Bedarf<'static> {
+    seite.map_or(Bedarf::Voll, Bedarf::Hoechstens)
+}
+
 fn lesen(name: &str, seite: Option<u32>) -> Result<Foto, Ladefehler> {
-    laden(&foto(name), seite, &ohne_windows)
+    laden(&foto(name), bedarf(seite), &ohne_windows)
 }
 
 /// Mitten in den vier Ecken: rot, hellgrün, blau, weiß.
@@ -166,7 +170,8 @@ fn fehler_sind_verstaendlich() {
 
 #[test]
 fn fehlende_erweiterung_wird_mit_link_erklaert() {
-    let fehler = |name, f| laden(&foto(name), None, &move |_: &[u8], _| Err(f)).unwrap_err();
+    let fehler =
+        |name, f| laden(&foto(name), Bedarf::Voll, &move |_: &[u8], _| Err(f)).unwrap_err();
     for (name, format) in [("bild.heic", "HEIC"), ("bild.avif", "AVIF")] {
         let f = fehler(name, Fremdfehler::KeinLeser);
         assert_eq!(
@@ -199,7 +204,7 @@ fn bild_von_windows() {
             farbprofil: Some(moxcms::ColorProfile::new_display_p3().encode().unwrap()),
         })
     };
-    let f = laden(&foto("bild.heic"), Some(100), &windows).unwrap();
+    let f = laden(&foto("bild.heic"), Bedarf::Hoechstens(100), &windows).unwrap();
     assert_eq!((f.groesse, f.bild.dimensions()), ((400, 200), (100, 50)));
     let [r, g, b] = f.bild.get_pixel(50, 25).0;
     assert!(r > 210 && g < 50 && b < 60, "{r} {g} {b}");
@@ -219,7 +224,7 @@ fn eigenwilliges_ende_stoert_nicht() {
             let pfad = ordner.join(name);
             std::fs::write(&pfad, daten).unwrap();
             for seite in [None, Some(120)] {
-                let f = laden(&pfad, seite, &ohne_windows).unwrap();
+                let f = laden(&pfad, bedarf(seite), &ohne_windows).unwrap();
                 pruefe_motiv(name, &f.bild, 10);
             }
         }
@@ -241,7 +246,7 @@ fn riesige_bilder_werden_abgelehnt() {
     for (name, daten) in [("a.jpg", jpg), ("a.bmp", bmp)] {
         let pfad = ordner.join(name);
         std::fs::write(&pfad, daten).unwrap();
-        let ergebnis = laden(&pfad, None, &ohne_windows);
+        let ergebnis = laden(&pfad, Bedarf::Voll, &ohne_windows);
         assert_eq!(ergebnis.unwrap_err(), Ladefehler::ZuGross, "{name}");
     }
     std::fs::remove_dir_all(&ordner).unwrap();
@@ -293,7 +298,7 @@ fn veraenderte_dateien_stuerzen_nicht_ab() {
         }
         let pfad = ordner.join(format!("{i}-{name}"));
         std::fs::write(&pfad, &daten).unwrap();
-        if let Ok(f) = laden(&pfad, [None, Some(100)][i / 10 % 2], &ohne_windows) {
+        if let Ok(f) = laden(&pfad, bedarf([None, Some(100)][i / 10 % 2]), &ohne_windows) {
             assert!(f.bild.width() > 0 && f.bild.height() > 0);
             bilder += 1;
         }
@@ -327,7 +332,7 @@ fn vierundzwanzig_megapixel_sind_schnell_gelesen() {
         let mut zeiten: Vec<_> = (0..5)
             .map(|_| {
                 let uhr = Instant::now();
-                let f = laden(&pfad, Some(seite), &ohne_windows).unwrap();
+                let f = laden(&pfad, Bedarf::Hoechstens(seite), &ohne_windows).unwrap();
                 assert_eq!(f.bild.width(), seite);
                 uhr.elapsed().as_millis()
             })
@@ -340,4 +345,30 @@ fn vierundzwanzig_megapixel_sind_schnell_gelesen() {
         assert!(zeiten[2] <= grenze, "{} ms", zeiten[2]);
     }
     std::fs::remove_dir_all(&ordner).unwrap();
+}
+
+/// Zum Weiterrechnen: aufrechte Maße hinein, mindestens so viele Punkte heraus.
+#[test]
+fn mindestens_so_gross_wie_noetig() {
+    let gefragt = std::sync::Mutex::new(Vec::new());
+    let seite = |groesse| {
+        gefragt.lock().unwrap().push(groesse);
+        100
+    };
+    let f = laden(
+        &foto("ausrichtung-6.jpg"),
+        Bedarf::Mindestens(&seite),
+        &ohne_windows,
+    )
+    .unwrap();
+    assert_eq!(*gefragt.lock().unwrap(), [(480, 320)]);
+    // 480 × 2/8
+    assert_eq!((f.groesse, f.bild.dimensions()), ((480, 320), (120, 80)));
+    let f = laden(
+        &foto("bild.webp"),
+        Bedarf::Mindestens(&|_| 100),
+        &ohne_windows,
+    )
+    .unwrap();
+    assert_eq!(f.bild.dimensions(), (480, 320));
 }

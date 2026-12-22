@@ -49,7 +49,7 @@ unwrap_used = "deny"
 opt-level = 1
 
 [profile.dev.package]
-bild = { opt-level = 3 }
+bild = { opt-level = 3, debug = "line-tables-only" }
 fast_image_resize = { opt-level = 3 }
 image = { opt-level = 3 }
 jpeg-encoder = { opt-level = 3 }

@@ -2,7 +2,8 @@ name: Prüfung
 
 on:
   push:
-    branches: [main]
+    # bau: legt den Zwischenspeicher für die Pull Requests dorthin ab
+    branches: [main, bau]
   pull_request:
   workflow_dispatch:
 
@@ -56,9 +57,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Messwerte zeigen
-        run: |
-          cargo test --locked -p bild schnell -- --nocapture --test-threads=1
-          cargo test --locked -p system heic -- --nocapture
+        run: cargo test --workspace --locked -- --nocapture --test-threads=1 schnell heic
       - run: cargo build --release --locked -p app
       - name: Braucht keine Installation
         shell: bash
@@ -70,8 +69,13 @@ jobs:
       - name: Fenster öffnet sich
         shell: pwsh
         run: ./tools/messen/start.ps1 -Programm target/release/foto-sortierer.exe -Titel "Foto-Sortierer" -Anzahl 3
+      - name: Touchpad-Probe öffnet sich
+        shell: pwsh
+        run: ./tools/messen/start.ps1 -Programm target/release/probe.exe -Titel "Touchpad-Probe" -Anzahl 1
       - uses: actions/upload-artifact@v4
         with:
           name: Foto-Sortierer-Windows
-          path: target/release/foto-sortierer.exe
+          path: |
+            target/release/foto-sortierer.exe
+            target/release/probe.exe
           if-no-files-found: error
