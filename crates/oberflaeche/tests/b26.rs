@@ -738,3 +738,38 @@ fn springen_laesst_den_knopf_nicht_aufblitzen() {
     }
     assert!(p.lage("foto:0").unwrap().left() > 190.0);
 }
+
+/// S20: Das große Bild lädt sich und seine Nachbarn, ohne am Stand etwas zu ändern. Neins sind
+/// in der Leiste grau.
+#[test]
+fn grosses_bild_laedt_nach_und_neins_sind_grau() {
+    use kern::befehl::{Auftrag, Befehl};
+
+    let mut p = Programm::neu("aussuchen");
+    p.ruhen();
+    let fotos: Vec<_> = p.z.fotos(p.auswahl());
+    let fotos: Vec<_> = fotos.into_iter().map(|f| f.id.clone()).collect();
+    let _ = p.bilder.gebraucht();
+    p.bild(16.0, vec![]);
+    let gebraucht = p.bilder.gebraucht();
+    let grau: Vec<_> = gebraucht
+        .iter()
+        .filter(|(_, art)| *art == Fassung::KleinGrau)
+        .map(|(f, _)| f.clone())
+        .collect();
+    assert_eq!(grau, [fotos[6].clone()]);
+
+    let vorher = (p.z.auswahlen.clone(), p.z.einstellungen.clone());
+    let (aktuell, zeit) = (p.aktuell(), p.z.jetzt);
+    let letztes = fotos.len() - 1;
+    let auftraege = kern::anwenden(
+        &mut p.z,
+        Befehl::VorschauFotoZeigen(Some(fotos[letztes].clone())),
+        zeit,
+    );
+    let geladen = [&fotos[letztes], &fotos[0], &fotos[letztes - 1], &aktuell];
+    assert_eq!(auftraege, geladen.map(|f| Auftrag::Laden(f.clone())));
+    let auftraege = kern::anwenden(&mut p.z, Befehl::VorschauFotoZeigen(None), zeit);
+    assert_eq!(auftraege, [Auftrag::Laden(aktuell)]);
+    assert_eq!((p.z.auswahlen.clone(), p.z.einstellungen.clone()), vorher);
+}

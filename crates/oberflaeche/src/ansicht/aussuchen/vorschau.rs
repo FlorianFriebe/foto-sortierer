@@ -966,7 +966,11 @@ impl Bild {
                 pos2(links, lage.top() + TRENNER_OBEN),
                 pos2(links + TRENNER_BREITE, lage.bottom() - TRENNER_OBEN),
             );
-            maler.rect_filled(strich, rund(2.0), durchsichtig(farben.leise, 0.6));
+            maler.rect_filled(
+                strich,
+                rund(2.0),
+                durchsichtig(farben.leise, 0.6 * deckkraft),
+            );
         }
 
         let ecken = if self.aktuell { 10.0 } else { 8.0 };
