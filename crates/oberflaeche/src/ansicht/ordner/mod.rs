@@ -9,31 +9,113 @@ pub mod rahmen;
 pub mod vorlage;
 pub mod zeitraum;
 
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Align, Rect, ScrollArea, Ui, pos2, vec2};
+use kern::{
+    auswahl::{Sammeln, ZeitraumArt},
+    befehl::Befehl,
+};
 
-use crate::ansicht::{Blatt, an};
+use crate::{
+    Aussehen,
+    ansicht::{Blatt, an},
+    schrift::Schnitt,
+    teile::{Art, Knopf, Schrift},
+};
 
 const OBEN: f32 = 76.0;
 const LINKS: f32 = 32.0;
 const RECHTS: f32 = 20.0;
 const LUECKE: f32 = 34.0;
-/// Breite der Karte
 const KARTE: f32 = 392.0;
+const SUMME: f32 = 12.0 + 20.3 + 8.0 + 56.0;
 
-/// Platz: das ganze Fenster. Rollen und die Lage untereinander kommen mit B20.
+/// Platz: das ganze Fenster. Nur die linke Seite rollt bis unter die Kopfzeile.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let ganz = ui.max_rect();
     let karte = Rect::from_min_max(
         pos2(ganz.right() - RECHTS - KARTE, ganz.top() + OBEN),
-        ganz.max,
+        ganz.max - vec2(RECHTS, 16.0 + SUMME),
     );
     let links = Rect::from_min_max(
-        ganz.min + vec2(LINKS, OBEN),
+        ganz.min + vec2(LINKS, 0.0),
         pos2(karte.left() - LUECKE, ganz.bottom()),
     );
     an(ui, links, blatt, |ui, blatt| {
-        kacheln::zeichnen(ui, blatt);
-        zeitraum::zeichnen(ui, blatt);
+        // Auch beim automatischen Rollen bis zur neuen Kachel zählt nur der Kachelrand.
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ScrollArea::vertical()
+            .id_salt("ordnerliste")
+            .show(ui, |ui| {
+                ui.add_space(OBEN);
+                kacheln::zeichnen(ui, blatt);
+                ui.add_space(26.0);
+                let platz = ui.available_rect_before_wrap();
+                an(ui, platz, blatt, zeitraum::zeichnen);
+                ui.add_space(28.0);
+            });
     });
     an(ui, karte, blatt, karte::zeichnen);
+    let belegt = karte;
+    let fuss = Rect::from_min_size(
+        pos2(karte.left(), belegt.bottom() + 12.0),
+        vec2(KARTE, SUMME - 12.0),
+    );
+    an(ui, fuss, blatt, summe);
+    kacheln::ablegen(ui, blatt);
+}
+
+fn fotozahl(n: usize) -> String {
+    if n == 1 {
+        "1 Foto".into()
+    } else {
+        format!("{n} Fotos")
+    }
+}
+
+fn summe(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    let Some(a) = blatt.z.aktiv() else { return };
+    let anzahl = a.ordner.iter().filter(|o| o.gewaehlt).count();
+    let fotos = blatt.z.fotos(a).len();
+    if fotos == 0 && ui.memory(|m| m.focused().is_none()) {
+        // Auch das globale Kürzel des Startknopfs ist dann gesperrt.
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    }
+    let text = if anzahl == 0 {
+        "Noch kein Ordner".into()
+    } else {
+        let zeit = if a.zeitraum.art == ZeitraumArt::Alle {
+            ""
+        } else {
+            " im Zeitraum"
+        };
+        let lage = match a.sammeln {
+            Sammeln::Beides => "",
+            Sammeln::Quer => ", nur quer",
+            Sammeln::Hochkant => ", nur hochkant",
+        };
+        format!("{anzahl} Ordner, {}{zeit}{lage}", fotozahl(fotos))
+    };
+    let f = Aussehen::von(ui.ctx()).farben;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    let (_, feld) = ui.allocate_space(vec2(KARTE, 20.3));
+    Schrift::neu(14.0, Schnitt::Mittel, f.leise).schreiben(
+        ui,
+        ui.painter(),
+        feld,
+        Align::Center,
+        &text,
+    );
+    let titel = if blatt.z.entwurf.is_some() {
+        "Aussuchen starten"
+    } else {
+        "Weiter aussuchen"
+    };
+    let los = Knopf::neu("los", titel)
+        .art(Art::Gross)
+        .hoehe(56.0)
+        .breite(KARTE)
+        .taste("↵");
+    if ui.add_enabled(fotos > 0, los).clicked() {
+        blatt.befehl(Befehl::Starten);
+    }
 }
