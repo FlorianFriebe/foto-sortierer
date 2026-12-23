@@ -91,6 +91,8 @@ pub struct Knopf<'a> {
     bild: Option<Bild>,
     taste: Option<&'a str>,
     an: bool,
+    /// lässt sich ein- und ausschalten, statt nur einmal zu wirken
+    schaltet: bool,
     gezeigt: bool,
     auf: Untergrund,
     breite: Option<f32>,
@@ -109,6 +111,7 @@ impl<'a> Knopf<'a> {
             bild: None,
             taste: None,
             an: false,
+            schaltet: false,
             gezeigt: false,
             auf: Untergrund::Karte,
             breite: None,
@@ -152,6 +155,7 @@ impl<'a> Knopf<'a> {
     /// Eingeschaltet. Gilt für `Feld` und `Haken`.
     pub fn an(mut self, an: bool) -> Self {
         self.an = an;
+        self.schaltet = true;
         self
     }
 
@@ -263,11 +267,10 @@ impl Widget for Knopf<'_> {
 
         let hoehe = self.hoehe.unwrap_or(masse.hoehe);
         let (_, lage) = ui.allocate_space(vec2(breite, hoehe));
-        let info = match self.art {
-            Art::Feld | Art::Haken => {
-                WidgetInfo::selected(Role::Button, ui.is_enabled(), self.an, self.name)
-            }
-            _ => WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.name),
+        let info = if self.schaltet {
+            WidgetInfo::selected(Role::Button, ui.is_enabled(), self.an, self.name)
+        } else {
+            WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.name)
         };
         let antwort = taster(ui, self.teil, lage, Sense::click(), info);
         let stand = Stand::von(ui.ctx(), &antwort);
