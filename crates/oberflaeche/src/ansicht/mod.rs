@@ -53,17 +53,19 @@ impl<'a> Blatt<'a> {
     }
 }
 
-/// Zeichnet einen Teil an seinen Platz.
+/// Zeichnet einen Teil an seinen Platz. Zurück kommt die Fläche, die er wirklich belegt hat.
 pub fn an(
     ui: &mut Ui,
     lage: Rect,
     blatt: &mut Blatt<'_>,
     teil: impl FnOnce(&mut Ui, &mut Blatt<'_>),
-) {
+) -> Rect {
     let platz = UiBuilder::new()
         .max_rect(lage)
         .layout(Layout::top_down(egui::Align::Min));
-    teil(&mut ui.new_child(platz), blatt);
+    let mut kind = ui.new_child(platz);
+    teil(&mut kind, blatt);
+    kind.min_rect()
 }
 
 /// Der Inhalt unter der Kopfzeile.
