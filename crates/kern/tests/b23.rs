@@ -134,7 +134,7 @@ fn neuer_zielordner_wird_schon_vor_dem_ersten_bild_geprueft() {
         auswahl: auswahl.clone(),
         ort: ZIEL.into(),
     };
-    assert_eq!(t.ziel(), [pruefen.clone()]);
+    assert_eq!(t.ziel(), std::slice::from_ref(&pruefen));
     t.los(Befehl::Gemeldet(Meldung::ZielGestoert {
         auswahl,
         ort: ZIEL.into(),

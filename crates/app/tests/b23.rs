@@ -1,6 +1,7 @@
 //! Der ganze Weg durchs Fenster mit echten Dateien: Fotos und Zielordner wählen, aussuchen, die
 //! fertigen Bilder liegen im Zielordner. Nur die beiden Dialoge von Windows beantwortet der Test.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
+#![allow(clippy::disallowed_methods)] // schreibt nur in einen Ordner, der danach verschwindet
 
 use std::{
     collections::BTreeMap,
