@@ -7,7 +7,6 @@ pub mod export;
 pub mod foto;
 pub mod ordner;
 pub mod programm;
-pub mod start;
 pub mod stil;
 pub mod text;
 pub mod toene;
@@ -78,9 +77,6 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         Auftrag::Hinweis(hinweis) => w.hinweise.push(hinweis),
         Auftrag::Vollbild(an) => w.ctx.send_viewport_cmd(ViewportCommand::Fullscreen(an)),
         Auftrag::OrdnerSuchen => ordner::suchen(w),
-        Auftrag::OrdnerErsetzenSuchen { auswahl, alt } => {
-            start::ordner_ersetzen_suchen(auswahl, alt, w);
-        }
         Auftrag::ZielordnerSuchen => ordner::ziel_suchen(w),
         Auftrag::OrdnerOeffnen(pfad) => ordner::oeffnen(&pfad, w),
         Auftrag::Exportieren(fotos) => export::exportieren(&fotos, w),
@@ -96,7 +92,6 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         | Auftrag::StandAblegen(_)
         | Auftrag::EinstellungenSichern
         | Auftrag::OrdnerLesen { .. }
-        | Auftrag::OrdnerErsetzenLesen { .. }
         | Auftrag::Auswerten(_)
         | Auftrag::HorizontSuchen(_) => {}
     }

@@ -1,14 +1,12 @@
 //! Was die Arbeiter melden.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use super::Lauf;
 use super::ordner::sortieren;
-use super::start::{foto_id_teile, ohne_laufwerk, pfad_vergleichbar, relativ_zu};
-use crate::auswahl::{AuswahlId, Entscheidung};
+use super::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
+use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Hinweis, Meldung};
-use crate::verlauf::Schritt;
 use crate::zustand::{Ansicht, FotoInfo, OrdnerFehler};
 
 impl Lauf<'_> {
@@ -49,17 +47,6 @@ impl Lauf<'_> {
                     self.hinweis(Hinweis::Fehler(grund));
                 }
             }
-            Meldung::OrdnerFuerErsatzGelesen {
-                auswahl,
-                alt,
-                ordner,
-                fotos,
-            } => self.ordner_ersetzen(auswahl, alt, ordner, fotos),
-            Meldung::LaufwerkeAngepasst {
-                auswahl,
-                ordner,
-                ziel,
-            } => self.laufwerke_angepasst(auswahl, ordner, ziel),
             Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
             Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {
@@ -109,80 +96,6 @@ impl Lauf<'_> {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
-        }
-    }
-
-    fn laufwerke_angepasst(
-        &mut self,
-        auswahl_id: AuswahlId,
-        ordner: Vec<(String, String)>,
-        ziel: Option<(String, String)>,
-    ) {
-        let Some(nr) = self.z.auswahlen.iter().position(|a| a.id == auswahl_id) else {
-            return;
-        };
-        let mut ersetzt_alt = Vec::new();
-        let mut neu_lesen = Vec::new();
-        let mut ziel_geaendert = false;
-        {
-            let a = &mut self.z.auswahlen[nr];
-            for (alt, neu) in ordner {
-                let neu_norm = pfad_vergleichbar(&neu);
-                let Some(pos) = a.ordner.iter().position(|o| o.pfad == alt) else {
-                    continue;
-                };
-                if a.ordner
-                    .iter()
-                    .enumerate()
-                    .any(|(i, o)| i != pos && pfad_vergleichbar(&o.pfad) == neu_norm)
-                {
-                    continue;
-                }
-                for schritt in &mut a.verlauf {
-                    if let Schritt::OrdnerZurueck { ordner, .. } = schritt
-                        && *ordner == alt
-                    {
-                        ordner.clone_from(&neu);
-                    }
-                }
-                a.ordner[pos].pfad = neu.clone();
-                ersetzt_alt.push(alt);
-                neu_lesen.push(neu);
-            }
-            if let Some((alt_ziel, neu_ziel)) = ziel
-                && a.ablage.ort == alt_ziel
-            {
-                a.ablage.ort = neu_ziel;
-                ziel_geaendert = true;
-            }
-        }
-        for alt in ersetzt_alt {
-            let noch_genutzt = self
-                .z
-                .auswahlen
-                .iter()
-                .any(|a| a.ordner.iter().any(|o| o.pfad == alt));
-            if !noch_genutzt {
-                self.z.nicht_erreichbar.remove(&alt);
-            }
-        }
-        for pfad in neu_lesen {
-            self.z.nicht_erreichbar.remove(&pfad);
-            if !self.z.bestand.contains_key(&pfad) {
-                self.auftrag(Auftrag::OrdnerLesen {
-                    pfad: PathBuf::from(pfad),
-                    neu_fuer: None,
-                });
-            }
-        }
-        if ziel_geaendert {
-            let hat_fertige = self.z.auswahlen[nr]
-                .fotos
-                .values()
-                .any(|f| f.datei.is_some() || f.entscheidung == Some(Entscheidung::Ja));
-            if hat_fertige {
-                self.auftrag(Auftrag::Abgleichen(auswahl_id));
-            }
         }
     }
 

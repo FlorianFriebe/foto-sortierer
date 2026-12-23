@@ -112,79 +112,68 @@ fn umbenennen_und_entfernen_lassen_sich_per_meldung_und_taste_zuruecknehmen() {
 }
 
 #[test]
-fn ordner_ersetzen_meldung_nennt_fehlende_und_laesst_sich_zuruecknehmen() {
-    use kern::befehl::Meldung;
+fn befund_6_rueckgaengig_knopf_verschwindet_nach_ansichtswechsel() {
+    let meldung_texte = |p: &Programm| -> Vec<String> {
+        let meldung = p.lage("toast bar").expect("Meldung noch sichtbar");
+        aufgezeichnet(&p.ctx)
+            .into_iter()
+            .filter(|m| meldung.contains_rect(m.lage))
+            .filter_map(|m| Some(m.text?.text))
+            .collect()
+    };
 
     let mut p = Programm::neu("start");
     let id = p.z.auswahlen[0].id.clone();
-    let alt = p.z.auswahlen[0].ordner[0].pfad.clone();
-    let mut neue_fotos = p.z.bestand[&alt].clone();
-    let neu = "E:\\Ersatz\\Sommer";
-    // Nur ein Foto im neuen Ordner, mit neuem Pfad
-    neue_fotos.truncate(1);
-    let alt_pfad = neue_fotos[0].pfad.to_string_lossy();
-    let relativ = alt_pfad
-        .strip_prefix(&alt)
-        .and_then(|rest| rest.strip_prefix(['\\', '/']))
-        .unwrap()
-        .to_owned();
-    let alt_id = neue_fotos[0].id.als_text().to_owned();
-    let (_, abdruck) = alt_id
-        .rsplit_once('|')
-        .and_then(|(vor, _)| {
-            let (pfad, _) = vor.rsplit_once('|')?;
-            Some((pfad, &alt_id[pfad.len() + 1..]))
-        })
-        .unwrap();
-    let (groesse, geaendert) = abdruck.split_once('|').unwrap();
-    let neu_pfad = format!("{neu}\\{relativ}");
-    neue_fotos[0].pfad = neu_pfad.clone().into();
-    neue_fotos[0].id = kern::auswahl::FotoId::neu(
-        &neu_pfad,
-        groesse.parse().unwrap(),
-        geaendert.parse().unwrap(),
-    );
+    let foto = p.z.bestand[&p.z.auswahlen[0].ordner[0].pfad][0].id.clone();
+    // Auswahl hat bereits 1 Verlaufsschritt (gleiche Länge wie start_verlauf nach Umbenennen/Entfernen)
+    p.z.auswahlen[0]
+        .verlauf
+        .push(kern::verlauf::Schritt::Entschieden {
+            vorher: kern::verlauf::Vorher {
+                foto,
+                entscheidung: None,
+                zugeschnitten: false,
+                bleibt: false,
+            },
+            phase: kern::auswahl::Phase::Aussuchen,
+        });
 
-    // Zwei entschiedene Fotos im alten Ordner, eines fehlt im neuen
-    let fehlend_alt = p.z.bestand[&alt][1].id.clone();
-    let da_alt = p.z.bestand[&alt][0].id.clone();
-    p.z.auswahlen[0].fotos.clear();
-    p.z.auswahlen[0].fotos.insert(
-        da_alt,
-        kern::auswahl::FotoStand {
-            entscheidung: Some(kern::auswahl::Entscheidung::Ja),
-            ..Default::default()
-        },
-    );
-    p.z.auswahlen[0].fotos.insert(
-        fehlend_alt,
-        kern::auswahl::FotoStand {
-            entscheidung: Some(kern::auswahl::Entscheidung::Nein),
-            ..Default::default()
-        },
-    );
-    p.z.bestand.remove(&alt);
-
-    mit_hinweisen(
-        &mut p,
-        Befehl::Gemeldet(Meldung::OrdnerFuerErsatzGelesen {
-            auswahl: id,
-            alt: alt.clone(),
-            ordner: neu.into(),
-            fotos: neue_fotos,
-        }),
-    );
+    // 1. Umbenennen: auf Startseite sichtbar, nach Wechsel nach Aussuchen weg
+    mit_hinweisen(&mut p, Befehl::Umbenennen(id.clone(), "Flur".into()));
     p.ruhen();
-    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, neu);
-    assert!(
-        texte(&p).contains(&"„Sommer“ ist wieder da. 1 Foto wurde dort nicht gefunden.".into()),
-        "{:?}",
-        texte(&p)
-    );
-    let knopf_ort = rueckgaengig_ort(&p);
-    p.bild(16.0, vec![Event::PointerMoved(knopf_ort)]);
-    p.bild(16.0, vec![knopf(knopf_ort, true)]);
-    p.bild(16.0, vec![knopf(knopf_ort, false)]);
+    assert!(meldung_texte(&p).contains(&"Rückgängig".into()));
+    p.z.offen = Some(id.clone());
+    p.z.ansicht = kern::zustand::Ansicht::Aussuchen;
     p.bild(16.0, vec![]);
-    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, alt);
+    assert!(
+        !meldung_texte(&p).contains(&"Rückgängig".into()),
+        "in Aussuchen darf der Rückgängig-Knopf von Umbenennen nicht erscheinen"
+    );
+
+    // 2. Entfernen: auf Startseite sichtbar, nach Wechsel in andere Auswahl in Aussuchen weg
+    p.z.ansicht = kern::zustand::Ansicht::Start;
+    let zweite = p.z.auswahlen[1].id.clone();
+    let foto2 = p.z.bestand[&p.z.auswahlen[1].ordner[0].pfad][0].id.clone();
+    p.z.auswahlen[1]
+        .verlauf
+        .push(kern::verlauf::Schritt::Entschieden {
+            vorher: kern::verlauf::Vorher {
+                foto: foto2,
+                entscheidung: None,
+                zugeschnitten: false,
+                bleibt: false,
+            },
+            phase: kern::auswahl::Phase::Aussuchen,
+        });
+    p.z.start_verlauf.clear();
+    mit_hinweisen(&mut p, Befehl::AuswahlEntfernen(id));
+    p.ruhen();
+    assert!(meldung_texte(&p).contains(&"Rückgängig".into()));
+    p.z.offen = Some(zweite);
+    p.z.ansicht = kern::zustand::Ansicht::Aussuchen;
+    p.bild(16.0, vec![]);
+    assert!(
+        !meldung_texte(&p).contains(&"Rückgängig".into()),
+        "in Aussuchen darf der Rückgängig-Knopf von Entfernen nicht erscheinen"
+    );
 }

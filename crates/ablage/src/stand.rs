@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::einstellungen;
-use crate::orte::Orte;
+use crate::orte::{Orte, laufwerke_anpassen};
 use datei::{Fehler, Gelesen};
 
 /// Alles, was beim Start gelesen wird.
@@ -165,53 +165,74 @@ impl Ablage {
             Ok(gelesen) => gelesen,
             Err(e) => return self.nicht_anfassen(pfad, &e, &mut geladen.meldungen),
         };
+        let ziel = Path::new(&geladen.einstellungen.zielordner);
         let mut auswahl = match gelesen {
             Gelesen::Nichts => {
-                let ziel = Path::new(&geladen.einstellungen.zielordner);
-                let Some(a) = aus_kopie(ziel, &id).or_else(|| self.aus_abgelegt(&id)) else {
+                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
                     return;
                 };
                 geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war unvollständig und kommt jetzt aus der Sicherung.",
+                    "Der Stand von „{}“ war unvollständig und kommt jetzt aus {woher}.",
                     a.name
                 ));
                 a
             }
             Gelesen::Da(a) => a,
             Gelesen::Vorige(a) => {
-                geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
-                    a.name
-                ));
-                a
+                if let Some((neuer, woher)) = self
+                    .aus_sicherung(ziel, &id)
+                    .filter(|(s, _)| s.geaendert > a.geaendert)
+                {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
+                        neuer.name
+                    ));
+                    neuer
+                } else {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
+                        a.name
+                    ));
+                    a
+                }
             }
             Gelesen::Verloren => {
-                let ziel = Path::new(&geladen.einstellungen.zielordner);
-                if let Some(a) = aus_kopie(ziel, &id) {
-                    geladen.meldungen.push(format!(
-                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus der Kopie im Zielordner.",
-                        a.name
-                    ));
-                    a
-                } else if let Some(a) = self.aus_abgelegt(&id) {
-                    geladen.meldungen.push(format!(
-                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus dem Papierkorb.",
-                        a.name
-                    ));
-                    a
-                } else {
+                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
                     geladen.meldungen.push(format!(
                         "Der Stand einer Auswahl war nicht mehr lesbar. Er liegt noch in {}.",
                         self.orte.auswahlen().display()
                     ));
                     return;
-                }
+                };
+                geladen.meldungen.push(format!(
+                    "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
+                    a.name
+                ));
+                a
             }
         };
         // der Dateiname gilt, auch bei einer von Hand kopierten Datei
         auswahl.id = id;
         auswahl.begrenzen();
+        laufwerke_anpassen(
+            &mut auswahl,
+            |ordner| Path::new(ordner).is_dir(),
+            |ziel, id| aus_kopie(Path::new(ziel), id).is_some(),
+        );
         geladen.auswahlen.push(auswahl);
+    }
+
+    /// Vergleicht Kopie im Zielordner und eigenen Papierkorb und nimmt den Stand mit neuerem
+    /// `geaendert`.
+    fn aus_sicherung(&self, ziel: &Path, id: &AuswahlId) -> Option<(Auswahl, &'static str)> {
+        let kopie = aus_kopie(ziel, id);
+        let abgelegt = self.aus_abgelegt(id);
+        match (kopie, abgelegt) {
+            (Some(k), Some(a)) if a.geaendert > k.geaendert => Some((a, "dem Papierkorb")),
+            (Some(k), _) => Some((k, "der Kopie im Zielordner")),
+            (None, Some(a)) => Some((a, "dem Papierkorb")),
+            (None, None) => None,
+        }
     }
 
     /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
@@ -278,11 +299,6 @@ impl Ablage {
     pub fn auswahl_ablegen(&self, id: &AuswahlId) -> io::Result<()> {
         datei::verschieben(&self.orte.auswahl(id), &self.orte.abgelegt())
     }
-}
-
-/// Liegt in `ziel` eine Kopie des Stands dieser Auswahl?
-pub fn ist_zielkopie(ziel: &Path, id: &AuswahlId) -> bool {
-    aus_kopie(ziel, id).is_some()
 }
 
 /// Stand einer Auswahl aus der Kopie im Zielordner.

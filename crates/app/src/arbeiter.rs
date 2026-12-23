@@ -20,7 +20,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use ablage::ausgabe::{self, Bild};
-use ablage::orte::{Orte, laufwerke_anpassen};
+use ablage::orte::Orte;
 use ablage::stand::{Ablage, Takt, Was};
 use ablage::suche::Fund;
 use ablage::zwischen::{GRENZE, Gemerkt, Merkmal, Vorschau, Zwischen};
@@ -33,7 +33,7 @@ use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
-use schlange::{Arbeit, Faeden, OrdnerZweck, Schlange, Stufe, kopf};
+use schlange::{Arbeit, Faeden, Schlange, Stufe, kopf};
 use schreiber::{Abgleich, Post, Schreiber};
 use werkstatt::Werkstatt;
 
@@ -56,13 +56,8 @@ enum Ergebnis {
     Horizont(FotoId, Option<f32>),
     Ordner {
         pfad: PathBuf,
-        zweck: OrdnerZweck,
+        neu_fuer: Option<AuswahlId>,
         fund: io::Result<Fund>,
-    },
-    LaufwerkeAngepasst {
-        auswahl: AuswahlId,
-        ordner: Vec<(String, String)>,
-        ziel: Option<(String, String)>,
     },
     Angaben(Vec<(FotoId, Gemerkt)>),
     /// Zu allen Fotos des Ordners sind die Angaben da, dazu was zum Vergleichen schon bekannt ist.
@@ -235,11 +230,10 @@ impl Arbeiter {
                         if !schlange.weiter() {
                             break;
                         }
-                        let zweck = OrdnerZweck::Lesen(None);
                         let kennung = Arbeit::Ordner {
                             pfad: pfad.clone(),
                             ziele: Vec::new(),
-                            zweck: zweck.clone(),
+                            neu_fuer: None,
                         }
                         .kennung();
                         if !schlange.starten(kennung.clone()) {
@@ -252,75 +246,14 @@ impl Arbeiter {
                             Err(io::Error::other("Unerwarteter Fehler beim Lesen."))
                         });
                         schlange.fertig(&kennung);
-                        bote.senden(Ergebnis::Ordner { pfad, zweck, fund });
+                        bote.senden(Ergebnis::Ordner {
+                            pfad,
+                            neu_fuer: None,
+                            fund,
+                        });
                     }
                 });
         }
-        self.start_laufwerke_pruefen(z);
-    }
-
-    /// Passt geänderte Laufwerksbuchstaben (S59) im Hintergrund an, ohne Fenster oder lokale
-    /// Ordner aufzuhalten.
-    fn start_laufwerke_pruefen(&self, z: &Zustand) {
-        let auswahlen: Vec<Auswahl> = z
-            .auswahlen
-            .iter()
-            .filter(|a| {
-                a.ordner.iter().any(|o| hat_laufwerksbuchstabe(&o.pfad))
-                    || hat_laufwerksbuchstabe(&a.ablage.ort)
-            })
-            .cloned()
-            .collect();
-        if auswahlen.is_empty() {
-            return;
-        }
-        let schlange = self.schlange.clone();
-        let werkstatt = self.werkstatt.clone();
-        let bote = self.bote.clone();
-        let _ = std::thread::Builder::new()
-            .name("start-laufwerke".into())
-            .spawn(move || {
-                for mut kopie in auswahlen {
-                    if !schlange.weiter() {
-                        break;
-                    }
-                    let vorher_ordner: Vec<String> =
-                        kopie.ordner.iter().map(|o| o.pfad.clone()).collect();
-                    let vorher_ziel = kopie.ablage.ort.clone();
-                    let geaendert = catch_unwind(AssertUnwindSafe(|| {
-                        laufwerke_anpassen(
-                            &mut kopie,
-                            |pfad| {
-                                schlange.weiter() && werkstatt.ordner_da(std::path::Path::new(pfad))
-                            },
-                            |ziel, id| {
-                                schlange.weiter()
-                                    && werkstatt.ist_zielkopie(std::path::Path::new(ziel), id)
-                            },
-                        )
-                    }))
-                    .unwrap_or(false);
-                    if !schlange.weiter() {
-                        break;
-                    }
-                    if geaendert {
-                        let ordner: Vec<(String, String)> = vorher_ordner
-                            .into_iter()
-                            .zip(kopie.ordner.into_iter().map(|o| o.pfad))
-                            .filter(|(alt, neu)| alt != neu)
-                            .collect();
-                        let ziel = (vorher_ziel != kopie.ablage.ort)
-                            .then_some((vorher_ziel, kopie.ablage.ort));
-                        if !ordner.is_empty() || ziel.is_some() {
-                            bote.senden(Ergebnis::LaufwerkeAngepasst {
-                                auswahl: kopie.id,
-                                ordner,
-                                ziel,
-                            });
-                        }
-                    }
-                }
-            });
     }
 
     /// Holt ab, was inzwischen fertig ist, und sichert, was fällig ist.
@@ -563,16 +496,7 @@ impl Arbeiter {
                     let arbeit = Arbeit::Ordner {
                         pfad,
                         ziele: ziele.filter(|o| !o.is_empty()).map(PathBuf::from).collect(),
-                        zweck: OrdnerZweck::Lesen(neu_fuer),
-                    };
-                    self.schlange.einreihen(Stufe::Gleich, arbeit);
-                }
-                Auftrag::OrdnerErsetzenLesen { pfad, auswahl, alt } => {
-                    let ziele = z.auswahlen.iter().map(|a| &a.ablage.ort);
-                    let arbeit = Arbeit::Ordner {
-                        pfad,
-                        ziele: ziele.filter(|o| !o.is_empty()).map(PathBuf::from).collect(),
-                        zweck: OrdnerZweck::Ersetzen { auswahl, alt },
+                        neu_fuer,
                     };
                     self.schlange.einreihen(Stufe::Gleich, arbeit);
                 }
@@ -746,16 +670,11 @@ impl Arbeiter {
                 meldungen
             }
             Ergebnis::Horizont(foto, grad) => vec![Meldung::HorizontGefunden { foto, grad }],
-            Ergebnis::Ordner { pfad, zweck, fund } => ordner_meldungen(&pfad, zweck, fund),
-            Ergebnis::LaufwerkeAngepasst {
-                auswahl,
-                ordner,
-                ziel,
-            } => vec![Meldung::LaufwerkeAngepasst {
-                auswahl,
-                ordner,
-                ziel,
-            }],
+            Ergebnis::Ordner {
+                pfad,
+                neu_fuer,
+                fund,
+            } => ordner_meldungen(&pfad, neu_fuer, fund),
             Ergebnis::Angaben(angaben) => {
                 let angaben: HashMap<_, _> = angaben.into_iter().collect();
                 let mut gesehen = HashSet::new();
@@ -908,11 +827,6 @@ fn masse_melden(z: &Zustand, foto: &FotoId, kopf: Kopf) -> Option<Meldung> {
     (neu != *info).then_some(Meldung::FotoAusgewertet(neu))
 }
 
-/// Hat der Pfad einen Windows-Laufwerksbuchstaben wie `E:\Fotos`?
-fn hat_laufwerksbuchstabe(pfad: &str) -> bool {
-    matches!(pfad.as_bytes(), [b, b':', b'\\' | b'/', _, ..] if b.is_ascii_alphabetic())
-}
-
 /// Datenträger oder Netzwerkfreigabe eines Pfads, damit getrennte Ziele sich nicht aufhalten.
 fn ordner_wurzel(pfad: &str) -> String {
     let norm = pfad.replace('/', "\\");
@@ -935,7 +849,7 @@ fn ordner_wurzel(pfad: &str) -> String {
 
 fn ordner_meldungen(
     pfad: &std::path::Path,
-    zweck: OrdnerZweck,
+    neu_fuer: Option<AuswahlId>,
     fund: io::Result<Fund>,
 ) -> Vec<Meldung> {
     let fund = match fund {
@@ -949,29 +863,18 @@ fn ordner_meldungen(
             } else {
                 format!("{}: {e}", pfad.display())
             };
-            return match zweck {
-                OrdnerZweck::Lesen(_) => vec![Meldung::OrdnerNichtErreichbar {
-                    ordner: pfad.to_string_lossy().into_owned(),
-                    fehlt,
-                    grund,
-                }],
-                OrdnerZweck::Ersetzen { .. } => vec![Meldung::Fehler(grund)],
-            };
+            return vec![Meldung::OrdnerNichtErreichbar {
+                ordner: pfad.to_string_lossy().into_owned(),
+                fehlt,
+                grund,
+            }];
         }
     };
     let ordner = fund.ordner.to_string_lossy().into_owned();
-    let mut meldungen = vec![match zweck {
-        OrdnerZweck::Lesen(neu_fuer) => Meldung::OrdnerGelesen {
-            ordner,
-            fotos: fund.fotos,
-            neu_fuer,
-        },
-        OrdnerZweck::Ersetzen { auswahl, alt } => Meldung::OrdnerFuerErsatzGelesen {
-            auswahl,
-            alt,
-            ordner,
-            fotos: fund.fotos,
-        },
+    let mut meldungen = vec![Meldung::OrdnerGelesen {
+        ordner,
+        fotos: fund.fotos,
+        neu_fuer,
     }];
     if let Some(erster) = fund.verschlossen.first() {
         let text = match fund.verschlossen.len() {

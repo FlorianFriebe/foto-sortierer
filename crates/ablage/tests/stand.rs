@@ -226,33 +226,51 @@ fn neuer_laufwerksbuchstabe_behaelt_alle_entscheidungen() {
 }
 
 #[test]
-fn laden_prueft_laufwerke_nicht_synchron() {
+fn befund_4_neuerer_stand_im_papierkorb_gewinnt_gegen_aeltere_kopie_im_zielordner() {
     let ordner = tempfile::tempdir().unwrap();
-    let echt = ordner.path().join("Rom");
-    fs::create_dir(&echt).unwrap();
-    let echt_text = echt.to_string_lossy().into_owned();
-    let Some(rest) = echt_text.get(2..) else {
-        return;
-    };
-    if !matches!(echt_text.as_bytes(), [b, b':', ..] if b.is_ascii_alphabetic()) {
-        return;
-    }
-    let anderer_buchstabe = if echt_text.starts_with(['Q', 'q']) {
-        'R'
-    } else {
-        'Q'
-    };
-    let fremd_pfad = format!("{anderer_buchstabe}:{rest}");
-
     let orte = Orte::in_ordner(ordner.path().join("eigen"));
-    let (ablage, _) = Ablage::laden(orte.clone());
-    let mut a = auswahl("a", 1);
-    a.ordner = vec![OrdnerWahl::neu(&fremd_pfad)];
-    ablage.auswahl_sichern(&a).unwrap();
+    let ziel = ordner.path().join("Rahmen");
+    fs::create_dir(&ziel).unwrap();
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    geladen.einstellungen.zielordner = ziel.to_string_lossy().into();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
 
-    // Ablage::laden darf beim Fensterstart keine Laufwerksbuchstaben synchron abfragen
+    // Älterer Stand mit 0 Entscheidungen in der Zielordner-Kopie (Minute 1)
+    let mut alt = Auswahl::neu(AuswahlId("a".into()), uhr(1));
+    alt.name = "Auswahl a".into();
+    alt.ablage.ort = geladen.einstellungen.zielordner.clone();
+    ablage.kopie_sichern(&alt).unwrap();
+
+    // Neuerer Stand mit 5 Entscheidungen im Papierkorb (Minute 5)
+    let mut neu = auswahl("a", 5);
+    neu.ablage.ort = geladen.einstellungen.zielordner.clone();
+    ablage.auswahl_sichern(&neu).unwrap();
+    ablage.auswahl_ablegen(&neu.id).unwrap();
+
+    // Beschädigte Datei im Auswahlen-Ordner erzwingt Wiederherstellung
+    fs::write(orte.auswahl(&neu.id), "kaputt").unwrap();
+
+    let (_, wieder) = Ablage::laden(orte.clone());
+    assert_eq!(wieder.auswahlen.len(), 1);
+    assert_eq!(
+        wieder.auswahlen[0].fotos.len(),
+        5,
+        "neuerer Stand aus dem Papierkorb muss gegen ältere Kopie im Zielordner gewinnen"
+    );
+    assert_eq!(wieder.auswahlen[0].geaendert, uhr(5));
+
+    // Umgekehrt: ist die Zielordner-Kopie neuer (Minute 9), gewinnt sie gegen den Papierkorb
+    let mut noch_neuer = auswahl("a", 9);
+    noch_neuer.name = "Neuer aus Ziel".into();
+    noch_neuer.ablage.ort = geladen.einstellungen.zielordner;
+    ablage.kopie_sichern(&noch_neuer).unwrap();
+    fs::write(orte.auswahl(&neu.id), "kaputt").unwrap();
+
     let (_, wieder) = Ablage::laden(orte);
-    assert_eq!(wieder.auswahlen[0].ordner[0].pfad, fremd_pfad);
+    assert_eq!(wieder.auswahlen[0].name, "Neuer aus Ziel");
+    assert_eq!(wieder.auswahlen[0].geaendert, uhr(9));
 }
 
 #[test]

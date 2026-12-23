@@ -57,6 +57,8 @@ struct Fach {
     /// laufenden Abgleich nach den Bildern in Arbeit beenden
     abbrechen: bool,
     ende: bool,
+    #[cfg(test)]
+    beendet: bool,
 }
 
 impl Fach {
@@ -68,7 +70,11 @@ impl Fach {
         if let Some((_, a)) = self.auswahlen.pop_first() {
             return Ok(Posten::Auswahl(a));
         }
-        if let Some(id) = self.ablegen.pop_first() {
+        // Erst beim Beenden wandern entfernte Auswahlen in den Papierkorb, damit Zurückholen
+        // den Stand auf der Platte nie verliert, selbst wenn kein Schreiben möglich ist.
+        if self.eilig
+            && let Some(id) = self.ablegen.pop_first()
+        {
             return Ok(Posten::Ablegen(id));
         }
         let mut wann = None;
@@ -177,7 +183,7 @@ impl Post {
         !f.arbeitet
             && f.einstellungen.is_none()
             && f.auswahlen.is_empty()
-            && f.ablegen.is_empty()
+            && (!f.eilig || f.ablegen.is_empty())
             && (f.abbrechen || f.abgleiche.is_empty())
             && f.kopien.is_empty()
     }
@@ -185,7 +191,18 @@ impl Post {
     #[cfg(test)]
     pub fn stand_leer(&self) -> bool {
         let f = self.fach();
-        !f.arbeitet && f.auswahlen.is_empty() && f.ablegen.is_empty()
+        !f.arbeitet && f.auswahlen.is_empty() && (!f.eilig || f.ablegen.is_empty())
+    }
+
+    #[cfg(test)]
+    pub fn warte_ende(&self) {
+        let mut fach = self.fach();
+        while !fach.beendet {
+            fach = self
+                .neues
+                .wait(fach)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     fn weiter(&self, id: &AuswahlId) -> bool {
@@ -253,6 +270,8 @@ impl<W: Werkstatt> Schreiber<W> {
                         self.bote.senden(ergebnis);
                     }
                 }
+                #[cfg(test)]
+                self.post.mit(|f| f.beendet = true);
             })?;
         Ok(())
     }

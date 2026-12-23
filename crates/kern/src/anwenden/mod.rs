@@ -300,9 +300,7 @@ impl Lauf<'_> {
             | Befehl::Startseite
             | Befehl::Weitermachen(..)
             | Befehl::Umbenennen(..)
-            | Befehl::AuswahlEntfernen(..)
-            | Befehl::OrdnerErsetzenSuchen { .. }
-            | Befehl::OrdnerErsetzen { .. } => self.befehl_start(befehl),
+            | Befehl::AuswahlEntfernen(..) => self.befehl_start(befehl),
             Befehl::VorgaengerUebernehmen => self.befehl_uebernahme(befehl),
             Befehl::OrdnerSuchen
             | Befehl::OrdnerHinzufuegen(..)

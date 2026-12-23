@@ -24,17 +24,6 @@ pub enum Befehl {
     Umbenennen(AuswahlId, String),
     /// Aus der Liste nehmen, fertige Bilder bleiben (S13)
     AuswahlEntfernen(AuswahlId),
-    /// Windows-Dialog, um einen fehlenden Quellordner einer Auswahl zu ersetzen
-    OrdnerErsetzenSuchen {
-        auswahl: AuswahlId,
-        alt: String,
-    },
-    /// Ersetzt einen fehlenden Quellordner einer Auswahl durch den gewählten
-    OrdnerErsetzen {
-        auswahl: AuswahlId,
-        alt: String,
-        neu: PathBuf,
-    },
     /// Einen der drei Schritte oben öffnen (S46)
     AnsichtOeffnen(Ansicht),
     /// Stand des Bilderrahmen-Swipers (N10)
@@ -255,19 +244,6 @@ pub enum Meldung {
         fehlt: bool,
         grund: String,
     },
-    /// Gewählter Ersatz für einen fehlenden Quellordner wurde eingelesen
-    OrdnerFuerErsatzGelesen {
-        auswahl: AuswahlId,
-        alt: String,
-        ordner: String,
-        fotos: Vec<FotoInfo>,
-    },
-    /// Nach einem Wechsel des Laufwerksbuchstabens angepasst (S59)
-    LaufwerkeAngepasst {
-        auswahl: AuswahlId,
-        ordner: Vec<(String, String)>,
-        ziel: Option<(String, String)>,
-    },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
     /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
@@ -313,19 +289,8 @@ pub enum Auftrag {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
     },
-    /// Liest einen gewählten Ordner ein, bevor er einen fehlenden in einer Auswahl ersetzt
-    OrdnerErsetzenLesen {
-        pfad: PathBuf,
-        auswahl: AuswahlId,
-        alt: String,
-    },
     /// Windows-Dialog für einen Fotoordner
     OrdnerSuchen,
-    /// Windows-Dialog, um einen fehlenden Quellordner einer Auswahl zu ersetzen
-    OrdnerErsetzenSuchen {
-        auswahl: AuswahlId,
-        alt: String,
-    },
     /// Windows-Dialog für den Zielordner
     ZielordnerSuchen,
     /// Aufnahmedaten, Ähnlichkeit, Vorschläge
@@ -350,16 +315,11 @@ pub enum Hinweis {
         name: String,
         fotos: usize,
     },
-    OrdnerErsetzt {
-        name: String,
-        fotos: usize,
-        fehlend: usize,
-    },
     OrdnerSchonDa(String),
     OrdnerOhneFotos(String),
-    OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    FotoNichtDa,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
     NichtsRueckgaengig,

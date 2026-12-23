@@ -28,13 +28,6 @@ pub(super) enum Stufe {
     Nebenbei,
 }
 
-/// Wofür ein Ordner gelesen wird.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum OrdnerZweck {
-    Lesen(Option<AuswahlId>),
-    Ersetzen { auswahl: AuswahlId, alt: String },
-}
-
 #[derive(Clone, Debug)]
 pub(super) enum Arbeit {
     /// `rahmen` ist gesetzt, wenn ein Ausschnitt vorgeschlagen werden soll.
@@ -46,7 +39,7 @@ pub(super) enum Arbeit {
     Ordner {
         pfad: PathBuf,
         ziele: Vec<PathBuf>,
-        zweck: OrdnerZweck,
+        neu_fuer: Option<AuswahlId>,
     },
     Angaben {
         ordner: String,
@@ -71,7 +64,7 @@ impl Arbeit {
         match self {
             Self::Zeigen { info, .. } => (0, foto(info)),
             Self::Horizont(info) => (1, foto(info)),
-            Self::Ordner { pfad, zweck, .. } => (2, format!("{}|{zweck:?}", pfad.display())),
+            Self::Ordner { pfad, neu_fuer, .. } => (2, format!("{}|{neu_fuer:?}", pfad.display())),
             Self::Angaben { ordner, .. } => (3, ordner.clone()),
             Self::Vorschaubild(info) => (4, foto(info)),
             Self::Masse(info) => (5, foto(info)),
@@ -328,9 +321,9 @@ impl<W: Werkstatt> Faeden<W> {
                 bild: Err(Ladefehler::Beschaedigt),
                 kopf: None,
             }),
-            Arbeit::Ordner { pfad, zweck, .. } => Some(Ergebnis::Ordner {
+            Arbeit::Ordner { pfad, neu_fuer, .. } => Some(Ergebnis::Ordner {
                 pfad: pfad.clone(),
-                zweck: zweck.clone(),
+                neu_fuer: neu_fuer.clone(),
                 fund: Err(io::Error::other("Unerwarteter Fehler beim Lesen.")),
             }),
             Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
@@ -354,11 +347,19 @@ impl<W: Werkstatt> Faeden<W> {
                 let grad = foto.and_then(|f| self.werkstatt.horizont(&f.bild));
                 Ergebnis::Horizont(info.id, grad)
             }
-            Arbeit::Ordner { pfad, ziele, zweck } => {
+            Arbeit::Ordner {
+                pfad,
+                ziele,
+                neu_fuer,
+            } => {
                 let fund: io::Result<Fund> =
                     self.werkstatt
                         .ordner_lesen(&pfad, &ziele, &mut || self.schlange.weiter());
-                Ergebnis::Ordner { pfad, zweck, fund }
+                Ergebnis::Ordner {
+                    pfad,
+                    neu_fuer,
+                    fund,
+                }
             }
             Arbeit::Angaben { ordner, fotos } => return self.angaben(ordner, fotos),
             Arbeit::Vorschaubild(info) => {
