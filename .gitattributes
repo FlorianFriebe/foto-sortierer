@@ -4,3 +4,9 @@
 *.jpg binary
 *.ico binary
 *.ttf binary
+*.heic binary
+*.avif binary
+*.webp binary
+*.gif binary
+*.bmp binary
+*.tiff binary

@@ -1,7 +1,9 @@
 //! Farben, Bauteile und Ansichten. Liest und schreibt keine Dateien.
 
 pub mod bewegung;
+pub mod eingabe;
 pub mod farben;
+pub mod kennung;
 pub mod schrift;
 pub mod symbole;
 

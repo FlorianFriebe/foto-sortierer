@@ -1,6 +1,8 @@
 //! Zeichnet Farben, Schrift, Symbole und Kanten in hell und dunkel.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
+mod grafik;
+
 use egui::{Align2, Rect, pos2, vec2};
 use egui_kittest::Harness;
 use oberflaeche::{
@@ -108,7 +110,7 @@ fn fenster(dunkel: bool) -> Harness<'static> {
     Harness::builder()
         .with_size([612.0, 524.0])
         .with_context_setup(move |ctx| oberflaeche::einrichten(ctx, aussehen(dunkel)))
-        .wgpu()
+        .renderer(grafik::rechner())
         .build_ui(tafel)
 }
 

@@ -70,7 +70,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | S29 | Ausschnitt verschieben, auch Doppeltippen und halten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
 | S30 | Ausschnitt vergrößern: Ecke, Rad, zwei Finger, + und −, Regler, 1- bis 8-fach | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
 | S31 | Zurücksetzen mit 0 und Knopf | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| S32 | Schlauer Ausschnitt für neue Fotos, abschaltbar | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | |
+| S32 | Schlauer Ausschnitt für neue Fotos, abschaltbar | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | ✓ |
 | S33 | Rand bei Ganz: Unscharf mit Stärke, Fotofarbe, Schwarz, Weiß, „Für alle neuen nehmen“ | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
 | S34 | Begradigen mit Regler, jetzt ±45° in Zehnteln | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
 | S35 | Horizont von allein, Umschalt+X | [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | |
@@ -82,7 +82,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | N16 | Wärme und Sättigung | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
 | N17 | Vorher und Nachher, O | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
 | N18 | Bearbeitung auf ähnliche Fotos übertragen, Licht auf den ganzen Ordner, beides rückgängig zu machen | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
-| N19 | Gesichter schützen: der vorgeschlagene Ausschnitt schneidet kein Gesicht an | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | |
+| N19 | Gesichter schützen: der vorgeschlagene Ausschnitt schneidet kein Gesicht an | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | ✓ |
 
 ## Text aufs Bild
 
@@ -135,7 +135,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | G11 | Hinweis nach einem Absturz | [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | |
 | G12 | Protokoll öffnen | [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | |
 | G13 | Einstellungen öffnen, Strg+Komma | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
-| G14 | JPG, PNG, WebP, BMP, TIFF, GIF lesen, HEIC und AVIF über Windows | [A6](https://github.com/FlorianFriebe/foto-sortierer/issues/7) | |
+| G14 | JPG, PNG, WebP, BMP, TIFF, GIF lesen, HEIC und AVIF über Windows | [A6](https://github.com/FlorianFriebe/foto-sortierer/issues/7) | ✓ |
 | G15 | Ausweichen auf OpenGL | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | |
 | N24 | Aussehen: Ecken, nächstes Foto, Farbschein, Vorschauleiste, Namen, Tasten auf Knöpfen, Übergänge | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | N25 | Bedienung: Wischweg, Ton, Doppeltippen, Zuschnitt offen lassen, Platz des Textes | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
