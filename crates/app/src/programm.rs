@@ -16,7 +16,9 @@ use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
-use crate::auftraege::{self, Rueckweg, Werkzeug, foto::Anzeige, toene::Horcher};
+use crate::auftraege::{
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, toene::Horcher,
+};
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
 const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
@@ -28,6 +30,7 @@ pub struct Programm {
     fenster: Fenster,
     bilder: Bilder,
     anzeige: Anzeige,
+    gleiches: Gleiches,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
@@ -70,6 +73,7 @@ impl Programm {
             fenster,
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
+            gleiches: Gleiches::default(),
             arbeiter: Some(arbeiter),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
@@ -133,6 +137,9 @@ impl Programm {
         if let Some(arbeiter) = &self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
+            let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
+            self.gleiches
+                .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
         }
     }
 }
