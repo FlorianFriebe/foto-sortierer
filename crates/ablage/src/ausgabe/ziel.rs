@@ -157,6 +157,10 @@ impl<'a> Ziel<'a> {
             Gelesen::Vorige(stand) => (stand, false),
             Gelesen::Nichts | Gelesen::Verloren => (Zielstand::default(), false),
         };
+        // Vor jeder Bewegung, sonst kämen Bilder in den Papierkorb, die nur der andere Stand kennt.
+        if let Some(fremd) = stand.fremder(auswahl) {
+            return Err(Fehler::Fremd(fremd));
+        }
         let vorher = stand.dateien.len();
         stand.dateien.retain(|pfad, d| {
             erlaubt(pfad)

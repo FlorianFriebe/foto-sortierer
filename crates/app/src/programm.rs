@@ -351,7 +351,7 @@ mod tests {
         assert!(
             auftraege
                 .iter()
-                .any(|a| matches!(a, Auftrag::OrdnerLesen { pfad, .. } if *pfad == ordner))
+                .any(|a| matches!(a, Auftrag::OrdnerKlaeren(pfade) if *pfade == [ordner.clone()]))
         );
         let mut auswahl = z.entwurf.clone().expect("Entwurf");
         let ziel = Path::new("Fotos").join("Urlaub für den Bilderrahmen");

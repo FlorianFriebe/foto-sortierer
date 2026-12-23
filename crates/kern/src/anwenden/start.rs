@@ -213,7 +213,7 @@ fn neue_kennung(jetzt: Zeit) -> AuswahlId {
 }
 
 /// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.
-pub(super) fn ohne_laufwerk(pfad: &str) -> String {
+pub(crate) fn ohne_laufwerk(pfad: &str) -> String {
     let ohne = match pfad.as_bytes() {
         [b, b':', ..] if b.is_ascii_alphabetic() => &pfad[2..],
         _ => pfad,
@@ -224,13 +224,13 @@ pub(super) fn ohne_laufwerk(pfad: &str) -> String {
 }
 
 /// Zerlegt eine `FotoId` in den normalisierten Pfadteil und den Abdruck `groesse|geaendert`.
-pub(super) fn foto_id_teile(id: &FotoId) -> Option<(&str, &str)> {
+pub(crate) fn foto_id_teile(id: &FotoId) -> Option<(&str, &str)> {
     let text = id.als_text();
     let (vor, _) = text.rsplit_once('|')?;
     let (pfad, _) = vor.rsplit_once('|')?;
     Some((pfad, &text[pfad.len() + 1..]))
 }
 
-pub(super) fn relativ_zu<'a>(foto_pfad: &'a str, ordner_norm: &str) -> Option<&'a str> {
+pub(crate) fn relativ_zu<'a>(foto_pfad: &'a str, ordner_norm: &str) -> Option<&'a str> {
     foto_pfad.strip_prefix(ordner_norm)?.strip_prefix('\\')
 }

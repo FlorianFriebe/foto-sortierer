@@ -87,6 +87,14 @@ impl Default for Zielstand {
     }
 }
 
+impl Zielstand {
+    /// Liegt hier ein Stand dieser Auswahl, von dem der eigene nichts weiß?
+    pub fn fremder(&self, auswahl: &Auswahl) -> Option<Fremd> {
+        let dort = serde_json::from_value(self.auswahlen.get(&auswahl.id)?.clone());
+        dort.ok().and_then(|dort| vergleichen(auswahl, dort))
+    }
+}
+
 /// So lange darf der Start insgesamt auf Netzwerkordner warten, wenn der eigene Stand gut ist.
 const NETZ_FRIST: Duration = Duration::from_millis(750);
 
@@ -169,8 +177,6 @@ pub enum Fremd {
     Neuer(Box<Auswahl>),
     /// Beide haben etwas, was dem anderen fehlt.
     Anders(Box<Auswahl>),
-    /// Der Eintrag war nicht zu lesen. Er liegt jetzt hier und ist schon ersetzt.
-    Unlesbar(PathBuf),
 }
 
 /// Zugriff auf die gesicherten Dateien.
@@ -400,21 +406,15 @@ impl Ablage {
             Gelesen::Da(stand) | Gelesen::Vorige(stand) => stand,
             Gelesen::Nichts | Gelesen::Verloren => Zielstand::default(),
         };
-        let mut unlesbar = None;
-        if let Some(wert) = stand.auswahlen.get(&auswahl.id) {
-            match serde_json::from_value(wert.clone()) {
-                Ok(dort) => {
-                    if let Some(fremd) = vergleichen(auswahl, dort) {
-                        return Ok(Some(fremd));
-                    }
-                }
-                Err(_) => {
-                    let ort = self.orte.auswahl(&auswahl.id);
-                    let gesichert = datei::daneben(&ort, "sicherung", wert.to_string().as_bytes());
-                    let gesichert = gesichert.map_err(|e| Fehler::Datei(ort, e))?;
-                    unlesbar = Some(Fremd::Unlesbar(gesichert));
-                }
-            }
+        if let Some(fremd) = stand.fremder(auswahl) {
+            return Ok(Some(fremd));
+        }
+        if let Some(wert) = stand.auswahlen.get(&auswahl.id)
+            && serde_json::from_value::<Auswahl>(wert.clone()).is_err()
+        {
+            let ort = self.orte.auswahl(&auswahl.id);
+            datei::daneben(&ort, "sicherung", wert.to_string().as_bytes())
+                .map_err(|e| Fehler::Datei(ort, e))?;
         }
         let mut schreiben = || {
             let wert = serde_json::to_value(auswahl)?;
@@ -422,20 +422,7 @@ impl Ablage {
             datei::schreiben(&pfad, &serde_json::to_vec(&stand)?)
         };
         schreiben().map_err(|e| Fehler::Datei(pfad.clone(), e))?;
-        Ok(unlesbar)
-    }
-
-    /// Liegt im Zielordner ein fremder Stand dieser Auswahl? Ohne etwas zu ändern.
-    pub fn fremder_stand(&self, auswahl: &Auswahl) -> Result<Option<Fremd>, Fehler> {
-        let pfad = Orte::kopie(Path::new(&auswahl.ablage.ort));
-        match fs::read(&pfad) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Fehler::Datei(pfad, e)),
-            _ => {}
-        }
-        let dort = datei::ansehen::<Zielstand>(&pfad)
-            .and_then(|mut stand| stand.auswahlen.remove(&auswahl.id))
-            .and_then(|wert| serde_json::from_value(wert).ok());
-        Ok(dort.and_then(|dort| vergleichen(auswahl, dort)))
+        Ok(None)
     }
 
     /// Nimmt eine Auswahl aus der Liste. Ihr Stand kommt in den eigenen Papierkorb.

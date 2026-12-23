@@ -379,20 +379,15 @@ impl<W: Werkstatt> Schreiber<W> {
                 let id = a.id.clone();
                 if !Path::new(&a.ablage.ort).is_dir() {
                     merker.ohne_ziel.insert(id.clone(), a);
-                    return Some(Ergebnis::Kopie(id, Ok(None)));
+                    return Some(Ergebnis::Kopie(id, Ok(())));
                 }
                 merker.ohne_ziel.remove(&id);
                 let ergebnis = match self.ablage.kopie_sichern(&a) {
-                    Ok(None) => Ok(None),
-                    Ok(Some(Fremd::Unlesbar(ort))) => Ok(Some(ort)),
-                    Ok(Some(Fremd::Neuer(dort))) => match self.neuer(merker, &a, dort) {
-                        Ok(ergebnis) => return Some(ergebnis),
+                    Ok(Some(fremd)) => match self.klaeren(merker, &a, fremd) {
+                        Ok(frage) => return Some(frage),
                         Err(e) => Err(e),
                     },
-                    Ok(Some(Fremd::Anders(dort))) => match self.anders(merker, dort) {
-                        Ok(ergebnis) => return Some(ergebnis),
-                        Err(e) => Err(e),
-                    },
+                    Ok(None) => Ok(()),
                     Err(e) => Err(e),
                 };
                 let wiederholen = matches!(ergebnis, Err(Fehler::Datei(..)));
@@ -416,25 +411,6 @@ impl<W: Werkstatt> Schreiber<W> {
                 if neu_zaehlen {
                     merker.nachzaehlen.insert(id.clone());
                 }
-                // Erst klären, welcher Stand gilt. Sonst kämen Bilder in den Papierkorb, die nur
-                // der andere kennt.
-                let geklaert = match self.ablage.fremder_stand(&auswahl) {
-                    Ok(Some(Fremd::Neuer(dort))) => self.neuer(merker, &auswahl, dort).map(Some),
-                    Ok(Some(Fremd::Anders(dort))) => self.anders(merker, dort).map(Some),
-                    Ok(_) => Ok(None),
-                    Err(e) => Err(e),
-                };
-                match geklaert {
-                    Ok(None) => {}
-                    Ok(ergebnis) => return ergebnis,
-                    Err(e) => {
-                        let ergebnis = ausgabe::Ergebnis {
-                            fehler: Some(ausgabe::Fehler::Stand(e)),
-                            ..Default::default()
-                        };
-                        return Some(Ergebnis::Abgeglichen(id, ergebnis));
-                    }
-                }
                 let jetzt = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs().cast_signed());
@@ -449,13 +425,20 @@ impl<W: Werkstatt> Schreiber<W> {
                     gleichzeitig: self.gleichzeitig,
                 };
                 let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
-                let ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                let mut ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                if let Some(ausgabe::Fehler::Fremd(fremd)) = ergebnis.fehler {
+                    match self.klaeren(merker, &auswahl, fremd) {
+                        Ok(frage) => return Some(frage),
+                        Err(e) => ergebnis.fehler = Some(ausgabe::Fehler::Stand(e)),
+                    }
+                }
                 if zaehlen && ergebnis.fehler.is_none() {
                     // Umbenannt wird vor dem Rechnen, das gilt also auch nach einem Abbruch.
                     merker.nachzaehlen.remove(&id);
                 }
                 if Path::new(&auswahl.ablage.ort).is_dir()
                     && let Some(a) = merker.ohne_ziel.remove(&id)
+                    && a.ablage.ort == auswahl.ablage.ort
                 {
                     self.post.mit(|f| {
                         if !f.ablegen.contains(&id) {
@@ -468,28 +451,25 @@ impl<W: Werkstatt> Schreiber<W> {
         }
     }
 
-    /// Dort ist mehr entschieden als hier. Hebt den eigenen Stand auf und fragt nach.
-    fn neuer(
+    /// Hebt auf, was nicht weiter gilt, und fragt nach. Bis zur Antwort bleibt im Zielordner alles,
+    /// wie es ist.
+    fn klaeren(
         &self,
         merker: &mut Merker,
         hier: &Auswahl,
-        dort: Box<Auswahl>,
+        fremd: Fremd,
     ) -> Result<Ergebnis, Fehler> {
-        let sicherung = self.aufheben(merker, hier)?;
+        let (stand, sicherung, abweichend) = match fremd {
+            Fremd::Neuer(dort) => (dort, self.aufheben(merker, hier)?, false),
+            Fremd::Anders(dort) => {
+                let sicherung = self.aufheben(merker, &dort)?;
+                (dort, sicherung, true)
+            }
+        };
         Ok(Ergebnis::Fremd {
-            stand: dort,
+            stand,
             sicherung,
-            abweichend: false,
-        })
-    }
-
-    /// Beide haben etwas Eigenes. Hebt den anderen Stand auf und fragt nach.
-    fn anders(&self, merker: &mut Merker, dort: Box<Auswahl>) -> Result<Ergebnis, Fehler> {
-        let sicherung = self.aufheben(merker, &dort)?;
-        Ok(Ergebnis::Fremd {
-            stand: dort,
-            sicherung,
-            abweichend: true,
+            abweichend,
         })
     }
 

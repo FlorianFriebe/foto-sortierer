@@ -25,6 +25,16 @@ pub struct Fund {
     pub verschlossen: Vec<PathBuf>,
 }
 
+/// Der Ordner, den jemand mit `pfad` meint: er selbst, bei einer Datei der darum. Am Namen ist das
+/// nicht zu erkennen, deshalb sieht das am Datenträger nach und kann dauern.
+pub fn gemeinter_ordner(pfad: &Path) -> &Path {
+    if pfad.is_file() {
+        pfad.parent().unwrap_or(pfad)
+    } else {
+        pfad
+    }
+}
+
 /// Durchsucht `pfad` samt Unterordnern. Versteckte Ordner und `ziele` bleiben außen vor,
 /// ebenso jeder Unterordner, der Ziel einer anderen Auswahl war.
 ///
@@ -34,11 +44,7 @@ pub fn ordner_lesen(
     ziele: &[PathBuf],
     weiter: &mut dyn FnMut() -> bool,
 ) -> io::Result<Fund> {
-    let ordner = if pfad.is_file() {
-        pfad.parent().unwrap_or(pfad)
-    } else {
-        pfad
-    };
+    let ordner = gemeinter_ordner(pfad);
     let mut suche = Suche {
         ziele: ziele.iter().map(|z| vergleichbar(z)).collect(),
         wurzeln: vec![ordner.canonicalize()?],
@@ -184,6 +190,7 @@ fn info(pfad: PathBuf, daten: &Metadata) -> FotoInfo {
         breite: 0,
         hoehe: 0,
         zeit: zeit.naive_local(),
+        geaendert: zeit.timestamp_nanos_opt().unwrap_or_default(),
         aufnahme_bekannt: false,
         aehnlich: None,
         verwackelt: false,

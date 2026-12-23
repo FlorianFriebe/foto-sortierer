@@ -88,7 +88,14 @@ impl Probe {
     fn befehl(&mut self, b: Befehl) {
         let jetzt = self.z.jetzt;
         for auftrag in anwenden(&mut self.z, b, jetzt) {
-            if let Auftrag::OrdnerLesen { pfad, neu_fuer } = auftrag {
+            if let Auftrag::OrdnerKlaeren(pfade) = auftrag {
+                let klaeren = |pfad: PathBuf| {
+                    let ordner = ablage::suche::gemeinter_ordner(&pfad).to_owned();
+                    (pfad, ordner)
+                };
+                let geklaert = pfade.into_iter().map(klaeren).collect();
+                self.befehl(Befehl::Gemeldet(Meldung::OrdnerGeklaert(geklaert)));
+            } else if let Auftrag::OrdnerLesen { pfad, neu_fuer } = auftrag {
                 let fund = ablage::suche::ordner_lesen(&pfad, &[], &mut || true).unwrap();
                 self.befehl(Befehl::Gemeldet(Meldung::OrdnerGelesen {
                     ordner: fund.ordner.to_string_lossy().into_owned(),

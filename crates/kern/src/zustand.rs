@@ -6,8 +6,10 @@ use std::path::PathBuf;
 
 use chrono::NaiveDateTime;
 
+use crate::anwenden::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::{
     Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Sammeln, TextTeil,
+    ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
 
@@ -32,6 +34,8 @@ pub struct FotoInfo {
     pub hoehe: u32,
     /// Aufnahmezeit, sonst die Zeit der Datei
     pub zeit: NaiveDateTime,
+    /// Änderungszeit der Datei in Nanosekunden. Die Kennung kennt nur ganze Sekunden.
+    pub geaendert: i64,
     /// die Zeit stammt aus dem Foto
     pub aufnahme_bekannt: bool,
     /// ähnliche Fotos eines Ordners haben dieselbe Nummer
@@ -57,7 +61,12 @@ impl FotoInfo {
         }
     }
 
-    /// Übernimmt, was über dasselbe Foto schon ermittelt ist. Ort und Name bleiben die neuen.
+    /// Steht `zeit` fest? Bis die Aufnahmezeit gelesen ist, steht dort die Zeit der Datei.
+    fn zeit_steht_fest(&self) -> bool {
+        self.aufnahme_bekannt || self.lage().is_some()
+    }
+
+    /// Übernimmt, was über dasselbe Foto schon ermittelt ist. Ort und Name bleiben die eigenen.
     pub(crate) fn angaben_von(&mut self, bekannt: &Self) {
         *self = Self {
             pfad: std::mem::take(&mut self.pfad),
@@ -65,6 +74,15 @@ impl FotoInfo {
             ..bekannt.clone()
         };
     }
+}
+
+/// Gehört ein Foto zur Auswahl? Das Strengste zählt, deshalb steht es zuletzt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Dabei {
+    Ja,
+    /// Maße, Aufnahmezeit oder das Foto selbst sind noch nicht gelesen.
+    Unklar,
+    Nein,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,6 +185,8 @@ pub struct Ersetzung {
 pub struct Anforderung {
     pub auswahl: AuswahlId,
     pub pfad: String,
+    /// `pfad` ist sicher ein Ordner. Vorher kann es auch ein gezogenes Foto sein.
+    pub geklaert: bool,
     pub stand: AnforderungStand,
 }
 
@@ -178,6 +198,8 @@ pub enum AnforderungStand {
     Da,
     /// steht schon in der Liste, weil die Auswahl vorher verlassen wurde
     Uebernommen,
+    /// stand schon vor der Wahl in der Liste, zählt nicht für die Reihenfolge
+    Erneut,
 }
 
 /// Warum ein Quellordner zuletzt nicht erreichbar war.
@@ -298,28 +320,70 @@ impl Zustand {
             .filter(|o| o.gewaehlt)
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
-            .filter(|f| self.passt(auswahl, f) && gesehen.insert(&f.id))
+            .filter(|f| {
+                // Eine Aufnahmezeit, die noch fehlt, wird nach der Zeit der Datei geschätzt.
+                self.im_zeitraum(auswahl, f)
+                    && self.passt(auswahl, f) != Dabei::Nein
+                    && gesehen.insert(&f.id)
+            })
             .collect()
     }
 
-    /// Passt das Foto zu Zeitraum und Lage?
-    fn passt(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+    fn im_zeitraum(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
         let heute = self.jetzt.uhr.date();
         auswahl.zeitraum.enthaelt(foto.zeit.date(), heute)
-            && match auswahl.sammeln {
-                Sammeln::Beides => true,
-                Sammeln::Quer => foto.lage() != Some(Lage::Hochkant),
-                Sammeln::Hochkant => foto.lage() != Some(Lage::Quer),
-            }
     }
 
-    /// Ist das Foto eines aus [`Self::fotos`]?
-    pub(crate) fn gehoert_dazu(&self, auswahl: &Auswahl, id: &FotoId) -> bool {
-        let gewaehlte = auswahl.ordner.iter().filter(|o| o.gewaehlt);
-        gewaehlte
-            .filter_map(|o| self.bestand.get(&o.pfad))
-            .flatten()
-            .any(|f| f.id == *id && self.passt(auswahl, f))
+    /// Passt das Foto zu Zeitraum und Lage? Was davon schon feststeht, schließt es auch dann aus,
+    /// wenn das andere noch fehlt.
+    fn passt(&self, auswahl: &Auswahl, foto: &FotoInfo) -> Dabei {
+        let zeit = if auswahl.zeitraum.art == ZeitraumArt::Alle {
+            Dabei::Ja
+        } else if !foto.zeit_steht_fest() {
+            Dabei::Unklar
+        } else if self.im_zeitraum(auswahl, foto) {
+            Dabei::Ja
+        } else {
+            Dabei::Nein
+        };
+        let lage = match (auswahl.sammeln, foto.lage()) {
+            (Sammeln::Beides, _)
+            | (Sammeln::Quer, Some(Lage::Quer))
+            | (Sammeln::Hochkant, Some(Lage::Hochkant)) => Dabei::Ja,
+            (_, None) => Dabei::Unklar,
+            _ => Dabei::Nein,
+        };
+        zeit.max(lage)
+    }
+
+    /// Gehört das Foto zur Auswahl? Nur diese Stelle entscheidet das, und jedes Ja fragt sie.
+    pub fn dabei(&self, auswahl: &Auswahl, id: &FotoId) -> Dabei {
+        let mut gelesen = auswahl
+            .ordner
+            .iter()
+            .filter(|o| o.gewaehlt)
+            .filter_map(|o| self.bestand.get(&o.pfad));
+        let foto = self.foto(id);
+        // Aus einem anderen Ordner kann das Foto schon bekannt sein.
+        let im_ordner = foto.is_some() && gelesen.any(|fotos| fotos.iter().any(|f| f.id == *id))
+            || self.ordner_noch_offen(auswahl, id);
+        match foto {
+            _ if !im_ordner => Dabei::Nein,
+            Some(foto) => self.passt(auswahl, foto),
+            None => Dabei::Unklar,
+        }
+    }
+
+    /// Liegt `id` in einem gewählten Ordner der Auswahl, der noch nicht eingelesen ist?
+    fn ordner_noch_offen(&self, auswahl: &Auswahl, id: &FotoId) -> bool {
+        let Some((foto_pfad, _)) = foto_id_teile(id) else {
+            return false;
+        };
+        let mut offene = auswahl
+            .ordner
+            .iter()
+            .filter(|o| o.gewaehlt && !self.bestand.contains_key(&o.pfad));
+        offene.any(|o| relativ_zu(foto_pfad, &ohne_laufwerk(&o.pfad)).is_some())
     }
 
     /// Nächstes offenes Foto nach `von`: vorwärts, am Ende von vorn.

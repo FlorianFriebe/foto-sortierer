@@ -80,6 +80,7 @@ fn foto(ordner: &str, nr: u32) -> FotoInfo {
         hoehe: 2000,
         zeit: am(2025, 7, 12, 10, nr % 60),
         aufnahme_bekannt: true,
+        geaendert: 0,
         aehnlich: None,
         verwackelt: false,
         vorschlag: None,

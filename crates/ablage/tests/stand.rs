@@ -391,12 +391,10 @@ fn neuerer_stand_im_ziel_wird_nie_still_ersetzt() {
     ablage.kopie_sichern(&dort).unwrap();
     let vorher = fs::read(Orte::kopie(&ziel)).unwrap();
     for _ in 0..2 {
-        for fremd in [ablage.kopie_sichern(&a), ablage.fremder_stand(&a)] {
-            let Some(Fremd::Neuer(neuer)) = fremd.unwrap() else {
-                panic!("nicht als neuer erkannt");
-            };
-            assert_eq!((neuer.name.as_str(), neuer.folge), ("Flur", 9));
-        }
+        let Some(Fremd::Neuer(neuer)) = ablage.kopie_sichern(&a).unwrap() else {
+            panic!("nicht als neuer erkannt");
+        };
+        assert_eq!((neuer.name.as_str(), neuer.folge), ("Flur", 9));
     }
     assert_eq!(fs::read(Orte::kopie(&ziel)).unwrap(), vorher);
 }
