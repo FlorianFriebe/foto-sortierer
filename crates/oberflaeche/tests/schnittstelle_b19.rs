@@ -185,8 +185,10 @@ fn ersetzter_ordner_wird_gemeldet_und_nur_auf_der_startseite_zurueckgenommen() {
     let alt = p.z.auswahlen[0].ordner[0].pfad.clone();
     let mut fotos = p.z.bestand.remove(&alt).unwrap();
     let neu = format!("{alt} neu");
-    let mut stand = kern::auswahl::FotoStand::default();
-    stand.entscheidung = Some(kern::auswahl::Entscheidung::Ja);
+    let stand = kern::auswahl::FotoStand {
+        entscheidung: Some(kern::auswahl::Entscheidung::Ja),
+        ..Default::default()
+    };
     p.z.auswahlen[0].fotos.clear();
     for f in &mut fotos {
         let pfad = |ordner: &str| format!("{ordner}\\{}.jpg", f.name);

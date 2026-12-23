@@ -91,11 +91,11 @@ impl Test {
     }
 
     fn hinweise(&self) -> Vec<&Hinweis> {
-        let hinweis = |a| match a {
-            &Auftrag::Hinweis(ref h) => Some(h),
+        let hinweise = self.rest.iter().filter_map(|a| match a {
+            Auftrag::Hinweis(h) => Some(h),
             _ => None,
-        };
-        self.rest.iter().filter_map(hinweis).collect()
+        });
+        hinweise.collect()
     }
 
     /// Ersetzt „fotos“ in der ersten Auswahl und wartet auf die Antwort.

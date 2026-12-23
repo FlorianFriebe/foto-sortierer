@@ -298,3 +298,34 @@ fn ruecknahme_ohne_den_ordner_aendert_nichts() {
     assert_eq!(*hinweis(&auftraege), Hinweis::NichtsRueckgaengig);
     assert_eq!(t.a().fotos, vorher);
 }
+
+/// Eine andere Auswahl liest den neuen Ordner schon. Verlöre er dabei Maße und Aufnahmezeit, hießen
+/// ihre fertigen Bilder beim nächsten Abgleich anders.
+#[test]
+fn schon_gelesener_ordner_behaelt_seine_angaben() {
+    let mut t = Test::neu(&["D:\\alt"], &[("D:\\alt", "a.jpg", Ja)]);
+    let mut andere = Auswahl::neu(AuswahlId("b".into()), uhr());
+    andere.ordner = vec![OrdnerWahl::neu("D:\\neu")];
+    t.z.auswahlen.push(andere);
+    t.fehlt("D:\\alt");
+    t.gelesen("D:\\neu", &["a.jpg", "b.jpg"]);
+    let vorher = t.z.bestand["D:\\neu"].clone();
+
+    // Frisch gelesen ist nur bekannt, was im Verzeichnis steht.
+    let mut frisch = fotos("D:\\neu", &["a.jpg", "b.jpg", "c.jpg"]);
+    for f in &mut frisch {
+        (f.breite, f.hoehe, f.aufnahme_bekannt) = (0, 0, false);
+    }
+    let dazu = frisch[2].clone();
+    let auftraege = t.los(Befehl::Gemeldet(Meldung::ErsatzGelesen {
+        auswahl: AuswahlId("a".into()),
+        alt: "D:\\alt".into(),
+        ordner: "D:\\neu".into(),
+        fotos: frisch,
+    }));
+    assert_eq!(*hinweis(&auftraege), ersetzt("neu", 0, 0));
+    let jetzt = &t.z.bestand["D:\\neu"];
+    assert_eq!(jetzt.len(), 3);
+    assert!(vorher.iter().all(|f| jetzt.contains(f)));
+    assert!(jetzt.contains(&dazu));
+}
