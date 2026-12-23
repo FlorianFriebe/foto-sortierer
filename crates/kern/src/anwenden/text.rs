@@ -79,8 +79,7 @@ impl Lauf<'_> {
                     }
                 });
             }
-            Befehl::StilAusgeben(_) => self.fehlt("Textstil ausgeben"),
-            Befehl::StilEinlesen => self.fehlt("Textstil einlesen"),
+            Befehl::StilAusgeben(_) | Befehl::StilEinlesen => self.aussen(befehl),
             Befehl::TextplatzSetzen(platz) => self.textplatz(platz),
             Befehl::FarbeMerken(farbe) => {
                 let farben = &mut self.z.einstellungen.farben_zuletzt;

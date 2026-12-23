@@ -26,19 +26,6 @@ pub fn ordner() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/zustaende")
 }
 
-/// Alle Zustände in fester Reihenfolge.
-pub fn zustaende() -> Vec<String> {
-    let mut namen: Vec<String> = std::fs::read_dir(ordner())
-        .unwrap()
-        .filter_map(|e| {
-            let name = e.unwrap().file_name().into_string().unwrap();
-            name.strip_suffix("-hell.json").map(str::to_owned)
-        })
-        .collect();
-    namen.sort();
-    namen
-}
-
 /// `art` ist `hell` oder `klein`. Für dunkel gibt es nur Bilder, die Lage ist dieselbe wie bei hell.
 pub fn lesen(zustand: &str, art: &str) -> Option<Vorlage> {
     aus_datei(&ordner().join(format!("{zustand}-{art}.json")), TITELLEISTE)

@@ -15,10 +15,8 @@ impl Lauf<'_> {
                     self.auswahl_und_bilder(|a| a.uebernehmen(vorgaben));
                 }
             }
-            Befehl::VorlageEntfernen(nr) => {
-                if entfernen(&mut self.z.einstellungen.vorlagen, nr) {
-                    self.einstellungen();
-                }
+            Befehl::VorlageEntfernen(nr) if entfernen(&mut self.z.einstellungen.vorlagen, nr) => {
+                self.einstellungen();
             }
             _ => {}
         }

@@ -22,10 +22,10 @@ impl Lauf<'_> {
                 }
             }
             Befehl::ZuOrdnerSpringen(pfad) => self.zu_ordner(&pfad),
-            Befehl::Vollansicht(an) => {
-                if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) {
-                    self.z.vollansicht = an;
-                }
+            Befehl::Vollansicht(an)
+                if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
+            {
+                self.z.vollansicht = an;
             }
             _ => {}
         }

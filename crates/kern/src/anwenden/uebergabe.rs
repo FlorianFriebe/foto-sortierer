@@ -5,9 +5,8 @@ use crate::befehl::Befehl;
 
 impl Lauf<'_> {
     pub(super) fn befehl_uebergabe(&mut self, befehl: Befehl) {
-        match befehl {
-            Befehl::AnCollageGeben => self.fehlt("Übergabe an Foto-Collage"),
-            _ => {}
+        if befehl == Befehl::AnCollageGeben {
+            self.aussen(befehl);
         }
     }
 }

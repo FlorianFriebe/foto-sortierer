@@ -1,11 +1,17 @@
 //! Alles, was nur Windows kann, hinter Schnittstellen.
 #![allow(unsafe_code)] // Aufrufe von Windows gehen nicht ohne
 
+pub mod absturz;
 pub mod aufzeichnung;
 pub mod fenster;
 pub mod gesichter;
+pub mod melden;
+pub mod oeffnen;
 pub mod platz;
 pub mod radmeldung;
+pub mod ton;
+pub mod update;
+pub mod verknuepfung;
 pub mod wic;
 
 /// Beim Suchen nach Ordnern fragt Windows sonst nach einem Datenträger für leere Kartenleser.

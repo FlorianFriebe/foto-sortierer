@@ -38,10 +38,11 @@ impl Lauf<'_> {
                 self.z.einstellungen.einfuehrung_gesehen = !an;
                 self.einstellungen();
             }
-            Befehl::VerknuepfungAnlegen => self.fehlt("Verknüpfung anlegen"),
-            Befehl::UpdateSuchen | Befehl::UpdateLaden => self.fehlt("Updates"),
-            Befehl::ProblemMelden => self.fehlt("Problem melden"),
-            Befehl::ProtokollOeffnen => self.fehlt("Protokoll öffnen"),
+            Befehl::VerknuepfungAnlegen
+            | Befehl::UpdateSuchen
+            | Befehl::UpdateLaden
+            | Befehl::ProblemMelden
+            | Befehl::ProtokollOeffnen => self.aussen(befehl),
             _ => {}
         }
     }

@@ -184,8 +184,9 @@ impl Lauf<'_> {
         self.z.horizont = false;
     }
 
-    fn fehlt(&mut self, was: &'static str) {
-        self.hinweis(Hinweis::NochNichtGebaut(was));
+    /// Gibt eine Handlung weiter, die nur außerhalb von `kern` möglich ist.
+    fn aussen(&mut self, befehl: Befehl) {
+        self.auftrag(Auftrag::Aussen(Box::new(befehl)));
     }
 
     fn nach_vorn(&mut self) {

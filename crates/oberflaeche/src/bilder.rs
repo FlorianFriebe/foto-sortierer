@@ -1,5 +1,6 @@
 //! Alle Bilder, die gerade auf der Grafikkarte liegen. Geladen werden sie von den Arbeitern.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::{Context, ImageData, TextureHandle, TextureOptions, load::SizedTexture};
@@ -28,11 +29,20 @@ struct Eintrag {
 #[derive(Default)]
 pub struct Bilder {
     fotos: HashMap<FotoId, Eintrag>,
+    /// Vorschaubilder, die beim letzten Zeichnen gebraucht wurden, auch noch fehlende
+    gebraucht: RefCell<Vec<FotoId>>,
 }
 
 impl Bilder {
-    /// `None`, solange das Bild noch geladen wird oder nicht lesbar ist.
+    /// `None`, solange das Bild noch geladen wird oder nicht lesbar ist. Ein fehlendes
+    /// Vorschaubild wird dadurch angefordert, ein eigener Befehl ist nicht nötig.
     pub fn holen(&self, foto: &FotoId, fassung: Fassung) -> Option<SizedTexture> {
+        if fassung == Fassung::Klein {
+            let mut gebraucht = self.gebraucht.borrow_mut();
+            if !gebraucht.contains(foto) {
+                gebraucht.push(foto.clone());
+            }
+        }
         let bild = self.fotos.get(foto)?.bilder.get(&fassung)?;
         Some(SizedTexture::from_handle(bild))
     }
@@ -42,6 +52,16 @@ impl Bilder {
         [Fassung::Bearbeitet, Fassung::Original, Fassung::Klein]
             .into_iter()
             .find_map(|fassung| self.holen(foto, fassung))
+    }
+
+    /// Welche Vorschaubilder seit der letzten Frage zu sehen waren, in dieser Reihenfolge.
+    pub fn gebraucht(&self) -> Vec<FotoId> {
+        self.gebraucht.take()
+    }
+
+    pub fn da(&self, foto: &FotoId, fassung: Fassung) -> bool {
+        let eintrag = self.fotos.get(foto);
+        eintrag.is_some_and(|e| e.bilder.contains_key(&fassung))
     }
 
     /// Warum sich ein Foto nicht lesen lässt.
@@ -108,6 +128,8 @@ mod tests {
         bilder.aufraeumen(Fassung::Bearbeitet, |_| false);
         bilder.aufraeumen(Fassung::Original, |f| *f == foto);
         assert_eq!(bilder.bestes(&foto).map(|b| b.size.x), Some(6.0));
+        assert_eq!(bilder.gebraucht(), std::slice::from_ref(&foto));
+        assert!(bilder.gebraucht().is_empty());
         bilder.fehler_setzen(&foto, "Datei fehlt".into());
         assert_eq!(bilder.fehler(&foto), Some("Datei fehlt"));
     }

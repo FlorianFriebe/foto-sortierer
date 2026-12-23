@@ -1,5 +1,7 @@
 //! Beispieldaten des Prototyps: 14 Fotos, 4 Ordner, zwei Auswahlen. Und der Weg zu jedem Zustand.
 
+#![allow(clippy::unwrap_used)] // auch im Beispiel
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -51,6 +53,20 @@ pub enum Handgriff {
     Zeigen(&'static str),
     /// drücken, ziehen und gedrückt lassen
     Ziehen(&'static str, [f32; 2]),
+}
+
+/// Alle Zustände, die es als Vorlage gibt.
+pub fn namen() -> Vec<String> {
+    let ordner = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/zustaende");
+    let mut namen: Vec<_> = std::fs::read_dir(ordner)
+        .unwrap()
+        .filter_map(|datei| {
+            let name = datei.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix("-hell.json").map(str::to_owned)
+        })
+        .collect();
+    namen.sort();
+    namen
 }
 
 /// Ausgangslage eines Zustands: was `kern` weiß und was danach noch in der Oberfläche passiert.

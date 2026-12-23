@@ -205,7 +205,7 @@ fn pruefe_zustand(
 
 #[test]
 fn jedes_teil_gehoert_zu_einem_paket() {
-    let alle = vorlage::zustaende();
+    let alle = beispiel::namen();
     assert_eq!(alle.len(), 39);
     let bereiche = Bereiche::laden();
     let mut fehler = Vec::new();
@@ -259,7 +259,7 @@ fn gebaute_teile_entsprechen_der_vorlage() {
 
 #[test]
 fn jede_ausnahme_hat_einen_grund() {
-    let alle = vorlage::zustaende();
+    let alle = beispiel::namen();
     for a in Ausnahmen::laden().ausnahme {
         assert!(a.grund.ends_with('.'), "{}: Grund fehlt", a.teil);
         assert!(
@@ -275,7 +275,7 @@ fn jede_ausnahme_hat_einen_grund() {
 fn beispieldaten_fuehren_zu_jedem_zustand() {
     use kern::zustand::{Ansicht, Werkzeug};
 
-    for name in vorlage::zustaende() {
+    for name in beispiel::namen() {
         let z = beispiel::ausgang(&name)
             .unwrap_or_else(|| panic!("{name} fehlt"))
             .zustand;
@@ -342,7 +342,7 @@ fn abpausen(ui: &mut egui::Ui, teile: &mut Vec<Merkmal>) {
 /// Zustand und Fassung, zum Beispiel `("start", "klein")`.
 fn fassungen() -> Vec<(String, &'static str)> {
     let mut alle = Vec::new();
-    for name in vorlage::zustaende() {
+    for name in beispiel::namen() {
         for art in ["hell", "dunkel", "klein"] {
             if art != "klein" || vorlage::lesen(&name, art).is_some() {
                 alle.push((name.clone(), art));

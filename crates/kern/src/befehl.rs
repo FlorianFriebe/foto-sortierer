@@ -292,6 +292,8 @@ pub enum Auftrag {
     /// im Explorer zeigen
     OrdnerOeffnen(String),
     Vollbild(bool),
+    /// Handlung, die nur außerhalb von `kern` möglich ist, etwa ein Update. Unverändert weitergereicht
+    Aussen(Box<Befehl>),
     Hinweis(Hinweis),
 }
 
