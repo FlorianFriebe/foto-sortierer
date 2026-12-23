@@ -231,8 +231,8 @@ fn eigene_entscheidungen_im_neuen_ordner_bleiben() {
     assert_eq!(t.z.auswahlen[0].fotos, stand);
 }
 
-/// Regel 1: Der neue Stand lässt sich nicht sichern, und das Programm endet so. Dann gilt der alte,
-/// und der Zielordner passt noch dazu.
+/// Regel 1: Der neue Stand lässt sich weder im eigenen Ordner noch als Kopie sichern, und das
+/// Programm endet so. Dann gilt der alte, und der Zielordner passt noch dazu.
 #[test]
 fn scheiterndes_sichern_verliert_weder_entscheidungen_noch_bilder() {
     let mut t = Test::neu(&namen(4));
@@ -260,6 +260,11 @@ fn scheiterndes_sichern_verliert_weder_entscheidungen_noch_bilder() {
     t.beenden(Duration::from_millis(100));
     t.post.warte_ende();
     drop(sperre);
+    // Kam die Kopie an, gilt sie, siehe `nach_trotzdem_schliessen_gilt_die_neuere_kopie`.
+    let kopie = Orte::kopie(&t.ziel());
+    let mut stand: serde_json::Value = serde_json::from_slice(&fs::read(&kopie).unwrap()).unwrap();
+    stand["auswahlen"][&vorher.id.0] = serde_json::to_value(&vorher).unwrap();
+    fs::write(&kopie, stand.to_string()).unwrap();
 
     let mut t = Test::wieder(t.ordner);
     assert_eq!(t.z.auswahlen[0].ordner, vorher.ordner);

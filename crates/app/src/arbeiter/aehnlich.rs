@@ -37,7 +37,7 @@ pub(super) struct Aehnlich {
 pub(super) struct Sicherung {
     wartend: Mutex<HashMap<String, Merkmale>>,
     /// Hält, wer gerade schreibt. Getrennt, damit die Oberfläche beim Vormerken nie wartet.
-    schreibt: Mutex<()>,
+    pub schreibt: Mutex<()>,
 }
 
 impl Sicherung {
@@ -182,8 +182,8 @@ impl Aehnlich {
         meldungen
     }
 
-    /// Sichert beim Beenden, was noch nicht gesichert ist.
-    pub fn sichern(&mut self, z: &Zustand, zwischen: &Zwischen) {
+    /// Merkt beim Beenden zum Sichern vor, was noch nicht gesichert ist.
+    pub fn vormerken(&mut self, z: &Zustand) {
         for (ordner, stand) in &mut self.ordner {
             if let Some(fotos) = z.bestand.get(ordner)
                 && std::mem::take(&mut stand.ungesichert) > 0
@@ -192,7 +192,6 @@ impl Aehnlich {
                     .vormerken(ordner, auszug(&self.merkmale, fotos));
             }
         }
-        self.sicherung.schreiben(zwischen);
     }
 
     pub fn urteile(&self, fotos: &[FotoId]) -> Vec<Urteil> {
