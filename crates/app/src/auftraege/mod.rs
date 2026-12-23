@@ -93,6 +93,7 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         | Auftrag::StandSofortSichern(_)
         | Auftrag::StandAblegen(_)
         | Auftrag::EinstellungenSichern
+        | Auftrag::OrdnerKlaeren(_)
         | Auftrag::OrdnerLesen { .. }
         | Auftrag::OrdnerErsetzenLesen { .. }
         | Auftrag::Auswerten(_)

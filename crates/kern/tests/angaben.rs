@@ -26,6 +26,7 @@ fn foto(name: &str, datum: bool) -> FotoInfo {
         hoehe: 2000,
         zeit: tag(2025, 7, 2).and_hms_opt(9, 5, 7).unwrap(),
         aufnahme_bekannt: datum,
+        geaendert: 0,
         aehnlich: None,
         verwackelt: false,
         vorschlag: None,

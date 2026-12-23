@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
+mod einlesen;
 mod ersetzen;
 mod vorbereitet;
 
@@ -27,6 +28,16 @@ struct Probe {
     speicherzeit_ms: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
+    /// `kopf` wartet bei dem Foto mit diesem Namen
+    haengt_bei: Mutex<Option<String>>,
+    /// so oft wurde ein Ordner durchsucht
+    gelesene_ordner: AtomicUsize,
+    /// `ordner_lesen` wartet nach dem Durchsuchen, solange das gesetzt ist
+    lesen_haengt: AtomicBool,
+    /// `gemeinter_ordner` wartet, solange das gesetzt ist
+    klaeren_haengt: AtomicBool,
+    /// Maße, die ein Foto statt der üblichen hat, nach Namen
+    masse: Mutex<HashMap<String, (u32, u32)>>,
     /// `kopf` meldet einen Fehler, solange das gesetzt ist
     kopf_scheitert: AtomicBool,
     /// `ordner_lesen` für `\\offline-nas` wartet, solange das gesetzt ist
@@ -36,6 +47,13 @@ struct Probe {
     vorschaubilder: AtomicUsize,
     abdruecke: AtomicUsize,
     schaerfen: AtomicUsize,
+}
+
+impl Probe {
+    fn masse(&self, pfad: &Path) -> (u32, u32) {
+        let masse = self.masse.lock().unwrap();
+        masse.get(&name(pfad)).copied().unwrap_or((300, 200))
+    }
 }
 
 struct Attrappe(Arc<Probe>);
@@ -76,13 +94,16 @@ impl Werkstatt for Attrappe {
         }
         Ok(Foto {
             bild: RgbImage::new(3, 2),
-            groesse: (300, 200),
+            groesse: self.0.masse(pfad),
             aufnahme: aufnahme(pfad),
         })
     }
 
     fn kopf(&self, pfad: &Path) -> io::Result<Kopf> {
-        while self.0.laufwerk_haengt.load(Ordering::SeqCst) {
+        let hier = Some(name(pfad));
+        while self.0.laufwerk_haengt.load(Ordering::SeqCst)
+            || *self.0.haengt_bei.lock().unwrap() == hier
+        {
             std::thread::sleep(Duration::from_millis(5));
         }
         if self.0.kopf_scheitert.load(Ordering::SeqCst) {
@@ -91,7 +112,7 @@ impl Werkstatt for Attrappe {
         let heic = name(pfad).contains("heic");
         Ok(Kopf {
             aufnahme: aufnahme(pfad),
-            groesse: (!heic).then_some((300, 200)),
+            groesse: (!heic).then(|| self.0.masse(pfad)),
         })
     }
 
@@ -165,7 +186,19 @@ impl Werkstatt for Attrappe {
                 "Zugriff verweigert",
             ));
         }
-        ablage::suche::ordner_lesen(pfad, ziele, weiter)
+        self.0.gelesene_ordner.fetch_add(1, Ordering::SeqCst);
+        let fund = ablage::suche::ordner_lesen(pfad, ziele, weiter);
+        while self.0.lesen_haengt.load(Ordering::SeqCst) && weiter() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        fund
+    }
+
+    fn gemeinter_ordner(&self, pfad: &Path) -> PathBuf {
+        while self.0.klaeren_haengt.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ablage::suche::gemeinter_ordner(pfad).to_owned()
     }
 }
 
