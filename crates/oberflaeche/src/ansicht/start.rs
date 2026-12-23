@@ -67,6 +67,7 @@ const STRICH_HOEHE: f32 = 6.0;
 const ZEILE_ZAHLEN: f32 = 20.3;
 const WARN_LUECKE: f32 = 10.0;
 const ZEILE_WARN: f32 = 20.3;
+const SUCHEN_HOEHE: f32 = 40.0;
 
 const EINS: Rect = Rect {
     min: Pos2::ZERO,
@@ -427,7 +428,7 @@ fn weitermachen_bereich(
         let reihe_hat_warnung = (reihe_start..reihe_ende)
             .any(|i| !fehlende_ordner(blatt.z, &blatt.z.auswahlen[i]).is_empty());
         let karten_hoehe = if reihe_hat_warnung {
-            grund_hoehe + WARN_LUECKE + ZEILE_WARN
+            grund_hoehe + WARN_LUECKE + ZEILE_WARN + KARTE_ZEILE + SUCHEN_HOEHE
         } else {
             grund_hoehe
         };
@@ -498,12 +499,17 @@ fn auswahl_karte(
     let name = auswahl.name.clone();
     let teil = format!("weiter:{idx}");
     let karten_id = id(&teil);
+    let suchen_teil = format!("{teil}:suchen");
     let gesperrt = z.einstellungen_offen.is_some();
 
     let stand_vorher = ctx
         .read_response(karten_id)
         .map_or(Stand::default(), |r| Stand::von(&ctx, &r));
-    let ueber = !gesperrt && stand_vorher.ueberfahren;
+    // Auch über dem Knopf bleibt die Karte angehoben, sonst rutschte er unter der Maus weg.
+    let ueber_suchen = ctx
+        .read_response(id(&suchen_teil))
+        .is_some_and(|r| Stand::von(&ctx, &r).ueberfahren);
+    let ueber = !gesperrt && (stand_vorher.ueberfahren || ueber_suchen);
     let gedrueckt = !gesperrt && stand_vorher.gedrueckt;
 
     let ecken_ziel = if gedrueckt { 32.0 } else { 22.0 };
@@ -614,8 +620,7 @@ fn auswahl_karte(
         );
         rechts_schrift.schreiben(ui, ui.painter(), rechts_kasten, Align::Max, &rechts_text);
 
-        // Zeile 5: Hinweis auf nicht erreichbare Quellordner
-        // Platz für den Knopf „Ordner suchen“ (kommt als eigener Pull Request).
+        // Zeile 5: Hinweis auf nicht erreichbare Quellordner, darunter kommt „Ordner suchen“
         if !fehlende.is_empty() {
             y += ZEILE_ZAHLEN + WARN_LUECKE;
             let warn_text = warnung_text(&fehlende);
@@ -658,13 +663,40 @@ fn auswahl_karte(
     let hinweis = (!fehlende.is_empty()).then(|| warnung_hinweis(&fehlende));
     let antwort = mit_hinweis(antwort, name_gekuerzt, &name, hinweis.as_deref());
 
+    // Erst nach der Karte, damit der Knopf über ihr liegt und nicht „Weitermachen“ auslöst.
+    let suchen = fehlende.first().map(|(pfad, _)| {
+        let innen = zeichen_lage.shrink2(vec2(KARTE_SEITE, KARTE_UNTEN));
+        let knopf_lage = innen.with_min_y(innen.bottom() - SUCHEN_HOEHE);
+        let frage = format!("Wo liegt jetzt {pfad}?");
+        let knopf = Knopf::neu(&suchen_teil, "Ordner suchen")
+            .art(Art::Normal)
+            .breite(knopf_lage.width())
+            .hoehe(SUCHEN_HOEHE)
+            .hinweis(&frage);
+        let antwort = vergroessert(&mut *ui, zeichen_lage.center(), faktor, |ui| {
+            ui.new_child(UiBuilder::new().max_rect(knopf_lage))
+                .add_enabled(!gesperrt, knopf)
+        });
+        (antwort, *pfad)
+    });
+
     if gesperrt {
         return None;
+    }
+    if let Some((knopf, alt)) = &suchen
+        && knopf.clicked()
+    {
+        return Some(Befehl::OrdnerErsetzenSuchen {
+            auswahl: auswahl_id,
+            alt: (*alt).to_owned(),
+        });
     }
 
     let menue_taste =
         antwort.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10));
-    if antwort.secondary_clicked() || menue_taste {
+    let rechts =
+        antwort.secondary_clicked() || suchen.is_some_and(|(knopf, _)| knopf.secondary_clicked());
+    if rechts || menue_taste {
         if let Some(alt) = ui.data(|d| d.get_temp::<Menue>(menue_daten_id())) {
             Popup::close_id(&ctx, menue_popup_id(alt.auswahl_id()));
         }
