@@ -62,28 +62,16 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked --no-fail-fast
-      - name: Messwerte zeigen
-        run: cargo test --workspace --locked -- --nocapture --test-threads=1 schnell heic gesicht
-      - run: cargo build --release --locked -p app
-      - name: Braucht keine Installation
+      - name: Messen
         shell: bash
         run: |
-          if grep -aiqE 'vcruntime[0-9_]*\.dll|msvcp[0-9_]*\.dll' target/release/foto-sortierer.exe; then
-            echo "::error::Die .exe braucht die Laufzeit von Visual C++."
-            exit 1
-          fi
-      - name: Fenster öffnet sich
-        shell: pwsh
-        run: ./tools/messen/start.ps1 -Programm target/release/foto-sortierer.exe -Titel "Foto-Sortierer" -Anzahl 3
-      - name: Touchpad-Probe öffnet sich
-        shell: pwsh
-        run: ./tools/messen/start.ps1 -Programm target/release/probe.exe -Titel "Touchpad-Probe" -Anzahl 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Foto-Sortierer-Windows
-          path: |
-            target/release/foto-sortierer.exe
-            target/release/probe.exe
-          if-no-files-found: error
+          export MESS=1
+          cargo test --locked -p oberflaeche --test referenz --no-run
+          lauf() { echo "=== $1"; date +%T; timeout 150 cargo test --locked -p oberflaeche --test referenz "${2:-gebaute}" -- --nocapture 2>&1 | grep -E "MESS|test result|panicked|Err" || true; date +%T; }
+          MESS_GETRENNT=1 lauf "getrennt"
+          lauf "allein"
+          MESS_FREI=1 lauf "gleichzeitig"
+          MESS_OHNE=1 MESS_GETRENNT=1 lauf "ohne Fotos"
+          lauf "abgepaust" abgepauste
+          RAYON_NUM_THREADS=1 MESS_FREI=1 MESS_GETRENNT=1 lauf "gleichzeitig getrennt"
+          exit 1 # nur Messung, gilt nie als bestanden

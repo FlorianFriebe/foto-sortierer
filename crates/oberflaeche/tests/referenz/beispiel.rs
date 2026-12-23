@@ -136,6 +136,7 @@ pub fn bilder(ctx: &Context) -> Bilder {
             .collect()
     });
     let mut bilder = Bilder::default();
+    if std::env::var("MESS_OHNE").is_ok() { return bilder; }
     for (i, fassungen) in gelesen.iter().enumerate() {
         let id = foto(i).id;
         // Eins für beide Größen spart Zeit

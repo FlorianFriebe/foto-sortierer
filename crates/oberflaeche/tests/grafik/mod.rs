@@ -31,14 +31,19 @@ static GERAET: LazyLock<WgpuSetupExisting> = LazyLock::new(|| {
 
 static EINER: Mutex<()> = Mutex::new(());
 
-fn allein() -> MutexGuard<'static, ()> {
-    // Bricht eine Prüfung ab, sollen die anderen trotzdem weiterlaufen
-    EINER.lock().unwrap_or_else(PoisonError::into_inner)
+struct Frei;
+#[allow(dead_code)]
+enum Sperre { Allein(MutexGuard<'static, ()>), Frei(Frei) }
+fn allein() -> Sperre {
+    if std::env::var("MESS_FREI").is_ok() { return Sperre::Frei(Frei); }
+    Sperre::Allein(EINER.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub struct Rechner(WgpuTestRenderer);
 
 pub fn rechner() -> Rechner {
+    static EINMAL: std::sync::Once = std::sync::Once::new();
+    EINMAL.call_once(|| println!("MESS Grafik {:?}", GERAET.adapter.get_info()));
     let _allein = allein();
     let gemeinsam = WgpuSetup::Existing(GERAET.clone());
     Rechner(WgpuTestRenderer::from_setup(gemeinsam))
@@ -47,11 +52,35 @@ pub fn rechner() -> Rechner {
 impl TestRenderer for Rechner {
     fn handle_delta(&mut self, delta: &mut TexturesDelta) {
         let _allein = allein();
+        let n: usize = delta.set.values().map(|v| v.len()).sum();
+        let uhr = std::time::Instant::now();
         self.0.handle_delta(delta);
+        if n > 0 { println!("MESS Bilder {n} ablegen {} ms", uhr.elapsed().as_millis()); }
     }
 
     fn render(&mut self, ctx: &Context, output: &FullOutput) -> Result<image::RgbaImage, String> {
         let _allein = allein();
-        self.0.render(ctx, output)
+        let warten = |sek| {
+            let uhr = std::time::Instant::now();
+            let art = wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(sek)) };
+            let gut = GERAET.device.poll(art).is_ok();
+            (uhr.elapsed().as_millis(), gut)
+        };
+        let vorher = if std::env::var("MESS_GETRENNT").is_ok() {
+            GERAET.queue.submit(std::iter::empty());
+            warten(100)
+        } else { (0, true) };
+        let uhr = std::time::Instant::now();
+        let formen = output.shapes.len();
+        let netz = ctx.tessellate(output.shapes.clone(), ctx.pixels_per_point());
+        let ecken: usize = netz.iter().map(|p| match &p.primitive { egui::epaint::Primitive::Mesh(m) => m.indices.len() / 3, _ => 0 }).sum();
+        let zerlegen = uhr.elapsed().as_millis();
+        let uhr = std::time::Instant::now();
+        let mut bild = self.0.render(ctx, output);
+        let malen = uhr.elapsed().as_millis();
+        let mut nach = (0, true);
+        if bild.is_err() { nach = warten(100); bild = self.0.render(ctx, output); }
+        println!("MESS hochladen {vorher:?} zerlegen {zerlegen} malen {malen} danach {nach:?} formen {formen} netze {} dreiecke {ecken}", netz.len());
+        bild
     }
 }

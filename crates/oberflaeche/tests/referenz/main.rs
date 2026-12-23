@@ -249,7 +249,10 @@ fn jedes_teil_gehoert_zu_einem_paket() {
 #[test]
 fn gebaute_teile_entsprechen_der_vorlage() {
     let (bereiche, ausnahmen) = (Bereiche::laden(), Ausnahmen::laden());
-    let (fehler, _) = verteilt(&fassungen(), |name, art| {
+    let mut alle = fassungen();
+    if std::env::var("MESS").is_ok() { alle.truncate(24); }
+    let (fehler, _) = verteilt(&alle, |name, art| {
+        let uhr = Instant::now(); let _u = Uhr(uhr, format!("{name}-{art}"));
         pruefe_zustand(name, art, &bereiche, &ausnahmen)
     });
     assert!(
@@ -354,6 +357,9 @@ fn fassungen() -> Vec<(String, &'static str)> {
     }
     alle
 }
+
+struct Uhr(Instant, String);
+impl Drop for Uhr { fn drop(&mut self) { println!("MESS gesamt {} {} ms", self.1, self.0.elapsed().as_millis()); } }
 
 /// Verteilt die Fassungen auf alle Kerne und sammelt, was `pruefen` meldet. Weil ein Durchgang schon
 /// alle Kerne nutzt, läuft immer nur einer. Die Dauer zählt ohne das Warten auf den anderen.
