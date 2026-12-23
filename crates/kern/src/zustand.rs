@@ -61,7 +61,13 @@ impl FotoInfo {
         }
     }
 
-    /// Steht `zeit` fest? Bis die Aufnahmezeit gelesen ist, steht dort die Zeit der Datei.
+    /// Für den Zeitraum schätzen wir den Tag bis zum Auswerten anhand der Datei.
+    /// Fehlt danach die Aufnahmezeit, gehört das Foto nur zu „Alle“.
+    pub fn tag_fuer_zeitraum(&self) -> Option<chrono::NaiveDate> {
+        (self.aufnahme_bekannt || !self.zeit_steht_fest()).then(|| self.zeit.date())
+    }
+
+    /// Steht fest, ob eine Aufnahmezeit vorhanden ist?
     fn zeit_steht_fest(&self) -> bool {
         self.aufnahme_bekannt || self.lage().is_some()
     }
@@ -335,7 +341,6 @@ impl Zustand {
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
             .filter(|f| {
-                // Eine Aufnahmezeit, die noch fehlt, wird nach der Zeit der Datei geschätzt.
                 self.im_zeitraum(auswahl, f)
                     && self.passt(auswahl, f) != Dabei::Nein
                     && gesehen.insert(&f.id)
@@ -343,9 +348,12 @@ impl Zustand {
             .collect()
     }
 
-    fn im_zeitraum(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+    pub fn im_zeitraum(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
         let heute = self.jetzt.uhr.date();
-        auswahl.zeitraum.enthaelt(foto.zeit.date(), heute)
+        auswahl.zeitraum.art == ZeitraumArt::Alle
+            || foto
+                .tag_fuer_zeitraum()
+                .is_some_and(|tag| auswahl.zeitraum.enthaelt(tag, heute))
     }
 
     /// Passt das Foto zu Zeitraum und Lage? Was davon schon feststeht, schließt es auch dann aus,

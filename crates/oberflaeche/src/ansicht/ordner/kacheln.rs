@@ -10,7 +10,7 @@ use egui::{
 use kern::{
     auswahl::{FotoId, OrdnerWahl, ZeitraumArt},
     befehl::Befehl,
-    zeitraum::Monat,
+    zeitraum::spanne,
     zustand::{FotoInfo, Zustand},
 };
 
@@ -245,21 +245,15 @@ fn angaben(z: &Zustand, fotos: &[FotoInfo]) -> String {
     if let Some(a) = z.aktiv()
         && a.zeitraum.art != ZeitraumArt::Alle
     {
-        let n = fotos
-            .iter()
-            .filter(|f| a.zeitraum.enthaelt(f.zeit.date(), z.jetzt.uhr.date()))
-            .count();
+        let n = fotos.iter().filter(|f| z.im_zeitraum(a, f)).count();
         if n < fotos.len() {
             text = format!("{n} von {text} im Zeitraum");
         }
     }
-    if let (Some(von), Some(bis)) = (fotos.first(), fotos.last()) {
-        let von = Monat::von(von.zeit.date());
-        let bis = Monat::von(bis.zeit.date());
-        text.push_str(&format!(", {}", von.text()));
-        if bis != von {
-            text.push_str(&format!(" bis {}", bis.text()));
-        }
+    let zeit = spanne(fotos.iter().filter_map(FotoInfo::tag_fuer_zeitraum));
+    if !zeit.is_empty() {
+        text.push_str(", ");
+        text.push_str(&zeit);
     }
     text
 }
