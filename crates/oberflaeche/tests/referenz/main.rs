@@ -9,6 +9,8 @@ mod beispiel;
 mod bilder;
 #[path = "../grafik/mod.rs"]
 mod grafik;
+mod kopf;
+mod tasten;
 mod vergleich;
 mod vorlage;
 

@@ -54,6 +54,15 @@ const LEBHAFT: [(f32, f32); 11] = [
 ];
 
 impl Kurve {
+    /// Kurve der eingestellten Feder.
+    pub const fn feder(feder: Feder) -> Self {
+        match feder {
+            Feder::Weich | Feder::Aus => Self::Weich,
+            Feder::Ruhig => Self::Ruhig,
+            Feder::Lebhaft => Self::Lebhaft,
+        }
+    }
+
     /// Fortschritt nach dem Anteil `t` der Dauer.
     pub fn wert(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
@@ -151,11 +160,7 @@ impl Uebergang {
             | Self::AufklappenAuf
             | Self::Umschalten
             | Self::MeldungEin
-            | Self::Druecken => match feder {
-                Feder::Weich | Feder::Aus => Kurve::Weich,
-                Feder::Ruhig => Kurve::Ruhig,
-                Feder::Lebhaft => Kurve::Lebhaft,
-            },
+            | Self::Druecken => Kurve::feder(feder),
         }
     }
 }
@@ -202,6 +207,11 @@ impl Takt {
 
     /// Dauer in Sekunden.
     pub fn dauer(&self, uebergang: Uebergang) -> f64 {
+        self.sekunden(uebergang.millisekunden())
+    }
+
+    /// Rechnet eine Dauer aus dem Prototyp um: Tempo der Feder, Eile, stehende Bewegung.
+    pub fn sekunden(&self, millisekunden: f32) -> f64 {
         if self.steht() {
             return 0.0;
         }
@@ -211,7 +221,7 @@ impl Takt {
             Feder::Lebhaft | Feder::Aus => 1.0,
         };
         let eile = if self.eilig { 0.5 } else { 1.0 };
-        f64::from(uebergang.millisekunden()) / 1000.0 * tempo * eile
+        f64::from(millisekunden) / 1000.0 * tempo * eile
     }
 }
 
