@@ -64,9 +64,15 @@ impl Lauf<'_> {
     }
 
     pub(super) fn vergleich_fertig(&mut self) {
-        let Some(v) = self.z.vergleich.take_if(|v| !v.gewaehlt.is_empty()) else {
+        let Some(mut v) = self.z.vergleich.take_if(|v| !v.gewaehlt.is_empty()) else {
             return;
         };
+        // Während des Vergleichs kann sich gezeigt haben, dass ein Foto nicht zur Auswahl gehört.
+        v.fotos.retain(|f| !self.ausserhalb(f));
+        v.gewaehlt.retain(|f| v.fotos.contains(f));
+        if v.gewaehlt.is_empty() {
+            return self.foto_pruefen();
+        }
         let vorher = self.ja_zahl();
         for foto in &v.gewaehlt {
             self.vorschlag_festhalten(foto);

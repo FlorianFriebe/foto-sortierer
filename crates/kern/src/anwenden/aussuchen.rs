@@ -1,10 +1,13 @@
 //! Aussuchen: entscheiden, zurücknehmen, springen.
 
 use super::Lauf;
-use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase};
+use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase, Sammeln};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{self, Schritt, setzen};
 use crate::zustand::{Ansicht, Werkzeug, ist_offen};
+
+const LAGE_FEHLT: &str =
+    "Ob dieses Foto quer oder hochkant ist, steht erst fest, wenn es geladen ist.";
 
 impl Lauf<'_> {
     pub(super) fn befehl_aussuchen(&mut self, befehl: Befehl) {
@@ -54,6 +57,12 @@ impl Lauf<'_> {
         if self.z.foto(&foto).is_none() {
             return self.hinweis(Hinweis::FotoNichtDa);
         }
+        if self.ausserhalb(&foto) {
+            return self.foto_pruefen();
+        }
+        if entscheidung == Entscheidung::Ja && self.lage_fehlt(&foto) {
+            return self.hinweis(Hinweis::Fehler(LAGE_FEHLT.into()));
+        }
         let vorher = self.ja_zahl();
         if entscheidung == Entscheidung::Ja {
             self.vorschlag_festhalten(&foto);
@@ -74,6 +83,14 @@ impl Lauf<'_> {
         {
             self.z.werkzeug = None;
         }
+    }
+
+    /// Die Auswahl sammelt nur eine Lage, und die des Fotos steht noch nicht fest. Ein Nein geht
+    /// trotzdem, sonst käme an einem beschädigten Foto niemand vorbei.
+    fn lage_fehlt(&self, foto: &FotoId) -> bool {
+        let sammelt = self.z.aktiv().map(|a| a.sammeln);
+        sammelt.is_some_and(|s| s != Sammeln::Beides)
+            && self.z.foto(foto).is_some_and(|f| f.lage().is_none())
     }
 
     /// Geht zum nächsten offenen Foto und meldet einen neuen Ordner.
@@ -136,6 +153,7 @@ impl Lauf<'_> {
             self.hinweis(Hinweis::WiederDa(anzahl));
         }
         match (self.z.ansicht, foto) {
+            (Ansicht::Aussuchen, Some(foto)) if self.ausserhalb(&foto) => self.foto_pruefen(),
             (Ansicht::Aussuchen, Some(foto)) => self.zeigen(Some(foto)),
             (Ansicht::Aussuchen, None) => {
                 if let Some(foto) = self.aktuell() {

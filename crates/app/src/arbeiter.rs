@@ -743,6 +743,10 @@ impl Arbeiter {
                 self.aehnlich.schaerfe(foto, schaerfe);
                 Vec::new()
             }
+            // Inzwischen neu gelesen, die nächste Auswertung kommt noch.
+            Ergebnis::OrdnerBereit { ordner, .. } if self.schlange.wertet_aus(&ordner) => {
+                Vec::new()
+            }
             Ergebnis::OrdnerBereit {
                 ordner,
                 mit_angaben,

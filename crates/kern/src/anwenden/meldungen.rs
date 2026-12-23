@@ -123,5 +123,15 @@ impl Lauf<'_> {
                 sortieren(fotos);
             }
         }
+        // Mit den Maßen oder der Aufnahmezeit zeigt sich vielleicht erst jetzt, dass das offene
+        // Foto nicht zur Auswahl gehört.
+        if self.z.ansicht == Ansicht::Aussuchen
+            && let Some(foto) = self.z.aktuell()
+            && infos.contains_key(foto)
+            && self.ausserhalb(foto)
+        {
+            self.z.vergleich = None;
+            self.foto_pruefen();
+        }
     }
 }
