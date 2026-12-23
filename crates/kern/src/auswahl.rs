@@ -191,8 +191,8 @@ impl Rahmen {
     }
 
     pub(crate) fn begrenzen(&mut self) {
-        self.breite = self.breite.clamp(100, 10_000);
-        self.hoehe = self.hoehe.clamp(100, 10_000);
+        self.breite = self.breite.clamp(100, 20_000);
+        self.hoehe = self.hoehe.clamp(100, 20_000);
     }
 }
 

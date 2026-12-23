@@ -324,6 +324,8 @@ pub enum Hinweis {
     KeineAehnlichen,
     KeinHorizont,
     Gemerkt(String),
+    /// Eigener Bilderrahmen aus der Liste genommen
+    RahmenEntfernt(String),
     FormUngueltig,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.
