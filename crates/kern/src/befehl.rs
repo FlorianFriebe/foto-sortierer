@@ -38,6 +38,11 @@ pub enum Befehl {
     OrdnerUmschalten(String),
     /// (S4)
     NurDiesenStarten(String),
+    /// Foto eines Ordners groß ansehen, ohne es auszuwählen (S5)
+    OrdnerFotoZeigen {
+        ordner: String,
+        foto: FotoId,
+    },
     /// (S6)
     OrdnerExportieren(String),
     /// (S7)
