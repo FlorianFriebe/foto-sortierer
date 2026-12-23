@@ -432,6 +432,7 @@ dependencies = [
  "kern",
  "moxcms",
  "rayon",
+ "tempfile",
  "thiserror 2.0.21",
  "zune-core",
  "zune-jpeg",
