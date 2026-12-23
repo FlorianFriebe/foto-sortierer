@@ -5,3 +5,7 @@ pub mod auswerten;
 mod farben;
 mod groesse;
 pub mod laden;
+pub mod licht;
+mod rand;
+pub mod rechnen;
+pub mod schreiben;
