@@ -300,6 +300,9 @@ fn listen_mit_maus_und_leerer_monat_per_taste() {
     taste(&mut p, Key::ArrowLeft);
     taste(&mut p, Key::Enter);
     sichtbar(&p, "1 von 11 Fotos");
+    // Eine Tab-Station für die ganze Reihe, auch wenn sie viele Jahre umfasst.
+    taste(&mut p, Key::Tab);
+    assert!(p.get_by_label("Auswahl").is_focused());
 }
 
 #[test]

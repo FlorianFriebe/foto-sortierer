@@ -255,9 +255,15 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum, rollt: bool) 
                 let m = monate[i].monat;
                 format!("monat:{}-{}", m.jahr, m.monat)
             };
-            // Ein Nachbar je Seite bleibt für Tab erreichbar.
+            // Ein Nachbar je Seite bleibt für die Pfeiltasten erreichbar.
             let von = (sicht.left() / schritt) as usize;
             let bis = ((sicht.right() / schritt).ceil() as usize + 1).min(monate.len());
+            // Die Monatsreihe ist eine Tab-Station. Auch bei Jahrzehnten an Fotos
+            // führt ein einziger Tab weiter zu den Reitern.
+            let fokus_id = ui.memory(|m| m.focused());
+            let tab = fokus_id
+                .and_then(|id| (von.saturating_sub(1)..bis).find(|&i| teile::id(&teil(i)) == id))
+                .unwrap_or(von);
             let mut knoepfe = Vec::new();
             let mut vorschau = None;
             for (i, &m) in monate
@@ -270,14 +276,23 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum, rollt: bool) 
                 let info =
                     WidgetInfo::selected(Role::Button, ui.is_enabled(), m.gewaehlt > 0, &name);
                 let id = teil(i);
-                let antwort = teile::taster_mit(
-                    ui,
-                    teile::id(&id),
-                    &id,
-                    lage(i),
-                    Sense::click_and_drag(),
-                    info,
-                );
+                let knopf = teile::id(&id);
+                // Vorleseprogramme können jede Säule direkt ansteuern, auch außerhalb
+                // der Tab-Reihenfolge.
+                if ui.input(|e| {
+                    e.has_accesskit_action_request(knopf, egui::accesskit::Action::Focus)
+                }) {
+                    ui.memory_mut(|m| m.request_focus(knopf));
+                }
+                let sinn = if i == tab || ui.memory(|m| m.has_focus(knopf)) {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::click_and_drag() - Sense::focusable_noninteractive()
+                };
+                let antwort = teile::taster_mit(ui, knopf, &id, lage(i), sinn, info);
+                ui.ctx().accesskit_node_builder(knopf, |k| {
+                    k.add_action(egui::accesskit::Action::Focus)
+                });
                 fokus |= antwort.gained_focus();
                 if antwort.clicked() {
                     *zeit = zeit.aus_monaten(m.monat, m.monat);
