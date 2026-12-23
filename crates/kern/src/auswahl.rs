@@ -599,8 +599,9 @@ pub struct FotoStand {
     pub zugeschnitten: bool,
     /// `None`: noch nichts geändert, es gilt der Vorschlag für das Foto
     pub bearbeitung: Option<Bearbeitung>,
-    /// Fertiges Bild, vom Zielordner aus gesehen. Bleibt nach „Ganz von vorn“ stehen, bis neu
-    /// entschieden ist: Ein Foto ohne Entscheidung mit Datei lässt der Abgleich in Ruhe (S8).
+    /// Nach „Ganz von vorn“ bleibt das fertige Bild, bis neu entschieden ist (S8).
+    pub bleibt: bool,
+    /// Fertiges Bild, vom Zielordner aus gesehen
     pub datei: Option<String>,
     #[serde(flatten)]
     pub mehr: Mehr,

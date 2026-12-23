@@ -1,9 +1,12 @@
 //! Was die Arbeiter melden.
 
+use std::collections::HashMap;
+
 use super::Lauf;
 use super::ordner::sortieren;
 use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Hinweis, Meldung};
+use crate::zustand::FotoInfo;
 
 impl Lauf<'_> {
     pub(super) fn gemeldet(&mut self, meldung: Meldung) {
@@ -13,28 +16,8 @@ impl Lauf<'_> {
                 fotos,
                 neu_fuer,
             } => self.ordner_gelesen(ordner, fotos, neu_fuer),
-            Meldung::FotoAusgewertet(info) => {
-                if let Some(foto) = self
-                    .z
-                    .bestand
-                    .values_mut()
-                    .flatten()
-                    .find(|f| f.id == info.id)
-                {
-                    let umsortieren = foto.zeit != info.zeit;
-                    let id = info.id.clone();
-                    *foto = info;
-                    if umsortieren
-                        && let Some(fotos) = self
-                            .z
-                            .bestand
-                            .values_mut()
-                            .find(|fotos| fotos.iter().any(|f| f.id == id))
-                    {
-                        sortieren(fotos);
-                    }
-                }
-            }
+            Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
+            Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {
                 if self.aktuell() == Some(foto) {
                     self.hinweis(Hinweis::KeinHorizont);
@@ -62,12 +45,18 @@ impl Lauf<'_> {
             Meldung::ImZielGeloescht { auswahl, fotos } => {
                 if let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == auswahl) {
                     for foto in fotos {
-                        let stand = a.fotos.entry(foto).or_default();
+                        // Kam die Meldung doppelt, ist inzwischen vielleicht neu entschieden.
+                        let Some(stand) = a.fotos.get_mut(&foto).filter(|f| f.datei.is_some())
+                        else {
+                            continue;
+                        };
                         stand.datei = None;
+                        stand.bleibt = false;
                         if stand.entscheidung == Some(Entscheidung::Ja) {
                             stand.entscheidung = Some(Entscheidung::Nein);
                             stand.zugeschnitten = false;
                         }
+                        a.aufraeumen(&foto);
                     }
                     self.auftrag(Auftrag::StandSichern(auswahl));
                 }
@@ -76,6 +65,22 @@ impl Lauf<'_> {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
+        }
+    }
+
+    fn ausgewertet(&mut self, infos: Vec<FotoInfo>) {
+        let infos: HashMap<_, _> = infos.into_iter().map(|i| (i.id.clone(), i)).collect();
+        for fotos in self.z.bestand.values_mut() {
+            let mut umsortieren = false;
+            for foto in fotos.iter_mut() {
+                if let Some(info) = infos.get(&foto.id) {
+                    umsortieren |= foto.zeit != info.zeit;
+                    foto.clone_from(info);
+                }
+            }
+            if umsortieren {
+                sortieren(fotos);
+            }
         }
     }
 }

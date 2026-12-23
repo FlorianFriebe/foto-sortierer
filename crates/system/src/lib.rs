@@ -4,6 +4,7 @@
 pub mod aufzeichnung;
 pub mod fenster;
 pub mod gesichter;
+pub mod platz;
 pub mod radmeldung;
 pub mod wic;
 

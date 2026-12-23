@@ -16,7 +16,7 @@ mod vergleich;
 mod vorlagen;
 mod zuschnitt;
 
-use crate::auswahl::{Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId};
+use crate::auswahl::{Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::zustand::{Ansehen, Ansicht, Werkzeug, Zeit, Zustand, ist_offen};
 
@@ -32,11 +32,25 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     {
         auswahl.dauer_ms += vergangen.min(PAUSE_MS);
     }
+    let ausgesucht = (z.ansicht == Ansicht::Aussuchen && z.entwurf.is_none())
+        .then(|| z.offen.clone())
+        .flatten();
     let mut lauf = Lauf {
         z,
         auftraege: Vec::new(),
     };
     lauf.ausfuehren(befehl);
+    // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
+    if let Some(id) = ausgesucht
+        && lauf.z.ansicht != Ansicht::Aussuchen
+        && lauf
+            .z
+            .auswahlen
+            .iter()
+            .any(|a| a.id == id && a.ablage.name.teile.contains(&Baustein::Nummer))
+    {
+        lauf.auftrag(Auftrag::Nummerieren(id));
+    }
     lauf.auftraege
 }
 
@@ -73,6 +87,15 @@ impl Lauf<'_> {
     /// Wie [`Self::auswahl`], betrifft aber auch die fertigen Bilder.
     fn auswahl_und_bilder(&mut self, aendern: impl FnOnce(&mut Auswahl)) {
         let entwurf = self.z.entwurf.is_some();
+        let aendern = |a: &mut Auswahl| {
+            let ort = a.ablage.ort.clone();
+            aendern(a);
+            if a.ablage.ort != ort {
+                // Im neuen Zielordner liegt noch nichts, im alten bleibt alles, wie es ist.
+                a.fotos.values_mut().for_each(|f| f.datei = None);
+                a.fotos.retain(|_, f| *f != FotoStand::default());
+            }
+        };
         if let Some(id) = self.auswahl(aendern)
             && !entwurf
         {

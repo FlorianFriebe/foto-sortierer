@@ -4,6 +4,9 @@ Windows-Programm, das aus vielen Fotos die besten für einen digitalen Bilderrah
 
 **Stand: Etappe 4, Bauen.** Design und Bauplan sind freigegeben ([Fahrplan](docs/fahrplan.md)). Gebaut wird Paket für Paket nach den Issues.
 
+**Du baust ein Paket?** Arbeite von `bau` aus, nicht von `main`. Was frei ist, zeigt `python tools/pakete.py`. Vorher
+[„Gleichzeitig bauen“](docs/bauplan.md#gleichzeitig-bauen) lesen: Dort steht, wie du ein Paket reservierst und welche Dateien du ändern darfst.
+
 ## Zuerst lesen
 
 1. [docs/produkt.md](docs/produkt.md): Zweck, Umfang, Grundsätze, Begriffe

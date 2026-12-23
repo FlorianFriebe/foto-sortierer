@@ -68,6 +68,9 @@ impl Lauf<'_> {
             return;
         };
         let vorher = self.ja_zahl();
+        for foto in &v.gewaehlt {
+            self.vorschlag_festhalten(foto);
+        }
         self.auswahl_und_bilder(|a| {
             let phase = a.phase;
             let gruppe = v

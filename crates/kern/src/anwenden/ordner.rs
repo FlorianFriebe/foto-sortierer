@@ -102,7 +102,12 @@ impl Lauf<'_> {
             return;
         }
         self.auswahl_und_bilder(|a| {
-            let vorher = fotos.iter().map(|f| setzen(a, f, None, false)).collect();
+            let vorher: Vec<_> = fotos.iter().map(|f| setzen(a, f, None, false)).collect();
+            for v in &vorher {
+                if v.entscheidung == Some(Entscheidung::Ja) {
+                    a.fotos.entry(v.foto.clone()).or_default().bleibt = true;
+                }
+            }
             a.verlauf.push(Schritt::OrdnerZurueck { ordner, vorher });
         });
     }
