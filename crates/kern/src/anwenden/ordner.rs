@@ -40,6 +40,7 @@ impl Lauf<'_> {
                 });
                 self.starten();
             }
+            Befehl::OrdnerFotoZeigen { ordner, foto } => self.ordner_foto_zeigen(&ordner, &foto),
             Befehl::OrdnerExportieren(pfad) => {
                 let fotos = self.im_ordner(&pfad, Some(Entscheidung::Ja));
                 self.exportieren(fotos);
@@ -61,6 +62,25 @@ impl Lauf<'_> {
             }
             Befehl::Starten => self.starten(),
             _ => {}
+        }
+    }
+
+    /// Lädt ein Foto für die große Vorschau, dazu seine Nachbarn zum Blättern. Kommt das zu spät,
+    /// wird schon ausgesucht, und das geht vor.
+    fn ordner_foto_zeigen(&mut self, ordner: &str, foto: &FotoId) {
+        if self.z.ansicht != Ansicht::Ordner {
+            return;
+        }
+        let Some(fotos) = self.z.bestand.get(ordner) else {
+            return;
+        };
+        let Some(hier) = fotos.iter().position(|f| f.id == *foto) else {
+            return;
+        };
+        let anzahl = fotos.len();
+        let reihe = [hier, (hier + 1) % anzahl, (hier + anzahl - 1) % anzahl];
+        for id in reihe.map(|nr| fotos[nr].id.clone()) {
+            self.auftrag(Auftrag::Laden(id));
         }
     }
 

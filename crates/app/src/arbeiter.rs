@@ -530,6 +530,8 @@ impl Arbeiter {
         let mut wunsch = laden;
         if let Some(a) = z.aktiv()
             && z.vergleich.is_none()
+            // Dort gibt es nur die große Vorschau, und die nennt ihre Nachbarn selbst
+            && z.ansicht != Ansicht::Ordner
         {
             let reihe: Vec<_> = match z.ansicht {
                 Ansicht::Ansehen => z.gezeigte(a),

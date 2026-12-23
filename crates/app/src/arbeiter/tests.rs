@@ -1003,3 +1003,42 @@ fn befund_9_entfernen_und_zurueckholen_holt_wartenden_abgleich_nach() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+fn grosse_vorschau_verwirft_ueberholtes_und_haelt_das_aussuchen_nicht_auf() {
+    let mut t = Test::neu(&namen(200));
+    t.auswahl_starten();
+    let aktuell = t.aktuell();
+    t.bis("Foto beim Aussuchen", |t| {
+        t.arbeiter().foto(&aktuell).is_some()
+    });
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ordner));
+    t.probe.ladezeit_ms.store(30, Ordering::SeqCst);
+    t.probe.geladen.lock().unwrap().clear();
+    let (ordner, fotos) = t.z.bestand.first_key_value().unwrap();
+    let ordner = ordner.clone();
+    let fotos: Vec<_> = fotos.iter().map(|f| f.id.clone()).collect();
+    let zeigen = |t: &mut Test, foto: &FotoId| {
+        t.los(Befehl::OrdnerFotoZeigen {
+            ordner: ordner.clone(),
+            foto: foto.clone(),
+        });
+    };
+    for foto in &fotos[20..150] {
+        zeigen(&mut t, foto);
+        t.abholen();
+        // das sichtbare, seine Nachbarn und das davor
+        assert!(t.arbeiter().fotos.len() <= 4);
+    }
+    let letztes = &fotos[149];
+    t.bis("letztes Foto", |t| t.arbeiter().foto(letztes).is_some());
+    let geladen = t.probe.geladen.lock().unwrap().len();
+    assert!(geladen < 60, "{geladen} von 130 geladen");
+    assert_eq!(t.aktuell(), aktuell, "der Stand bleibt, wo er war");
+
+    // Zurück beim Aussuchen ist wieder dessen Foto dran, eine späte Vorschau zählt nicht mehr
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    zeigen(&mut t, &fotos[100]);
+    assert_eq!(t.arbeiter().sichtbar.as_ref(), Some(&aktuell));
+    t.bis("wieder da", |t| t.arbeiter().foto(&aktuell).is_some());
+}

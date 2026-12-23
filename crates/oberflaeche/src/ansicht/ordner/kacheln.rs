@@ -8,7 +8,7 @@ use egui::{
 };
 
 use kern::{
-    auswahl::{OrdnerWahl, ZeitraumArt},
+    auswahl::{FotoId, OrdnerWahl, ZeitraumArt},
     befehl::Befehl,
     zeitraum::Monat,
     zustand::{FotoInfo, Zustand},
@@ -32,6 +32,8 @@ const RAND: f32 = 16.0;
 const MINDESTBREITE: f32 = 190.0;
 /// So lange die rechte Maustaste halten, bis ein Foto groß erscheint, wie im Vorgänger (Sekunden)
 const HALTEN: f64 = 0.22;
+/// Erst wenn ein Foto so lange steht, wird es groß geladen. Schnelles Blättern löst nichts aus.
+const RUHE: f64 = 0.08;
 
 /// Ordner und einzelne Fotos nehmen denselben Weg wie die Windows-Auswahl.
 pub(super) fn ablegen(ui: &Ui, blatt: &mut Blatt<'_>) {
@@ -441,10 +443,7 @@ impl Kachel<'_> {
             && let Some(dauer) = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t))
         {
             if dauer >= HALTEN {
-                vorschau = Some(Vorschau {
-                    index: 0,
-                    gehalten: true,
-                });
+                vorschau = Some(Vorschau::neu(true));
             } else {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(HALTEN - dauer));
@@ -472,10 +471,7 @@ impl Kachel<'_> {
                         ansehen.request_focus();
                     }
                     if ansehen.clicked() {
-                        vorschau = Some(Vorschau {
-                            index: 0,
-                            gehalten: false,
-                        });
+                        vorschau = Some(Vorschau::neu(false));
                         ui.close();
                     }
                     for (teil, name, befehl) in [
@@ -515,7 +511,7 @@ impl Kachel<'_> {
                 });
         }
         if let Some(mut gross) = vorschau {
-            if gross.zeigen(ui, blatt, self.fotos) {
+            if gross.zeigen(ui, blatt, &self.ordner.pfad, self.fotos) {
                 ui.data_mut(|d| d.insert_temp(id, gross));
             } else {
                 ui.data_mut(|d| d.remove::<Vorschau>(id));
@@ -524,14 +520,51 @@ impl Kachel<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Vorschau {
-    index: usize,
+    /// `None`, bevor das erste zu sehen war. Eine Nummer reicht nicht: Sobald die Aufnahmezeiten
+    /// gelesen sind, ändert sich die Reihenfolge.
+    foto: Option<FotoId>,
+    seit: f64,
+    bestellt: bool,
     gehalten: bool,
 }
 
 impl Vorschau {
-    fn zeigen(&mut self, ui: &Ui, blatt: &Blatt<'_>, fotos: &[FotoInfo]) -> bool {
+    fn neu(gehalten: bool) -> Self {
+        Self {
+            foto: None,
+            seit: 0.0,
+            bestellt: false,
+            gehalten,
+        }
+    }
+
+    /// Bis das große Foto da ist, steht das Vorschaubild an derselben Stelle.
+    fn bestellen(&mut self, ui: &Ui, blatt: &mut Blatt<'_>, ordner: &str, foto: &FotoId) {
+        let jetzt = ui.input(|i| i.time);
+        if self.foto.as_ref() != Some(foto) {
+            self.foto = Some(foto.clone());
+            self.seit = jetzt;
+            self.bestellt = false;
+        }
+        if self.bestellt {
+            return;
+        }
+        let rest = self.seit + RUHE - jetzt;
+        if rest > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(rest));
+            return;
+        }
+        self.bestellt = true;
+        blatt.befehl(Befehl::OrdnerFotoZeigen {
+            ordner: ordner.to_owned(),
+            foto: foto.clone(),
+        });
+    }
+
+    fn zeigen(&mut self, ui: &Ui, blatt: &mut Blatt<'_>, ordner: &str, fotos: &[FotoInfo]) -> bool {
         if fotos.is_empty() || self.gehalten && !ui.input(|i| i.pointer.secondary_down()) {
             return false;
         }
@@ -554,14 +587,25 @@ impl Vorschau {
                 0
             }
         });
-        self.index = (self.index as isize + schritt).rem_euclid(fotos.len() as isize) as usize;
-        let foto = &fotos[self.index];
+        let bisher = self.foto.as_ref();
+        let bisher = bisher.and_then(|id| fotos.iter().position(|f| f.id == *id));
+        let neben = |nr: usize, um: isize| {
+            &fotos[(nr as isize + um).rem_euclid(fotos.len() as isize) as usize]
+        };
+        let nr = bisher.unwrap_or(0);
+        let foto = neben(nr, schritt);
+        self.bestellen(ui, blatt, ordner, &foto.id);
         let f = Aussehen::von(ui.ctx()).farben;
         let gross = egui::Modal::new(Id::unique("ordner-vorschau")).show(ui.ctx(), |ui| {
             let platz = ui.ctx().content_rect().size() - vec2(80.0, 120.0);
             let (_, feld) = ui.allocate_space(platz);
             if let Some(t) = blatt.bilder.unbearbeitet(&foto.id) {
-                let groesse = t.size * (platz / t.size).min_elem();
+                // Vorschaubilder sind gerundet. Mit den Maßen des Fotos springt der Wechsel nicht.
+                let form = match (foto.breite, foto.hoehe) {
+                    (0, _) | (_, 0) => t.size,
+                    (breite, hoehe) => vec2(breite as f32, hoehe as f32),
+                };
+                let groesse = form * (platz / form).min_elem();
                 let lage = Rect::from_center_size(feld.center(), groesse);
                 egui::Image::new(t).paint_at(ui, lage);
                 melden(ui.ctx(), || Merkmal::neu("foto", lage));
@@ -573,6 +617,12 @@ impl Vorschau {
                     Align::Center,
                     fehler,
                 );
+            }
+            // Zum Blättern stehen auch die Nachbarn schon bereit
+            for um in [1, -1] {
+                blatt
+                    .bilder
+                    .holen(&neben(nr, schritt + um).id, Fassung::Klein);
             }
             let antwort = ui.interact(feld, Id::unique("ordner-foto"), Sense::hover());
             antwort.widget_info(|| WidgetInfo::labeled(Role::Image, true, &foto.name));
