@@ -54,7 +54,7 @@ pub(super) fn neben(pfad: &Path, zusatz: &str) -> PathBuf {
 }
 
 /// Virenscanner halten frisch geschriebene Dateien manchmal kurz fest.
-fn umbenennen(von: &Path, nach: &Path) -> io::Result<()> {
+pub(crate) fn umbenennen(von: &Path, nach: &Path) -> io::Result<()> {
     let mut versuche = 0;
     loop {
         match fs::rename(von, nach) {

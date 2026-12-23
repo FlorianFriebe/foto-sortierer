@@ -1,5 +1,6 @@
 //! Fotos in einem Ordner und seinen Unterordnern finden. Liest nur Namen, Größen und Zeiten.
 
+use std::collections::BTreeSet;
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use kern::namen::natuerlich;
 use kern::zustand::FotoInfo;
 
 use crate::orte::Orte;
+use crate::stand::eigene_dateien;
 
 /// Endungen, die als Foto gelten.
 pub const ENDUNGEN: [&str; 13] = [
@@ -83,6 +85,12 @@ impl Suche<'_> {
         if ist_ziel && !oben {
             return Ok(());
         }
+        // Ohne getrennte Ordner liegen fertige Bilder direkt neben den Fotos.
+        let eigene = if ist_ziel {
+            eigene_dateien(ordner)
+        } else {
+            BTreeSet::new()
+        };
         let mut fotos = Vec::new();
         let mut unterordner = Vec::new();
         for eintrag in fs::read_dir(ordner)? {
@@ -100,7 +108,7 @@ impl Suche<'_> {
             };
             let pfad = eintrag.path();
             if daten.is_file() {
-                if ist_foto(&pfad) {
+                if ist_foto(&pfad) && !eigene.contains(&name.to_lowercase()) {
                     fotos.push((name, info(pfad, &daten)));
                 }
                 continue;

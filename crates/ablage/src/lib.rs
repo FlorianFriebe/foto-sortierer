@@ -1,5 +1,6 @@
 //! Stand, Einstellungen, Abgleich mit dem Zielordner, Papierkorb, Zwischenspeicher.
 
+pub mod ausgabe;
 pub mod einstellungen;
 pub mod orte;
 pub mod sperre;

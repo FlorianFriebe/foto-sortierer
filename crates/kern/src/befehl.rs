@@ -267,6 +267,8 @@ pub enum Auftrag {
     Vorschau(FotoId),
     /// Zielordner an den Stand angleichen
     Abgleichen(AuswahlId),
+    /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
+    Nummerieren(AuswahlId),
     StandSichern(AuswahlId),
     /// Gespeicherten Stand in den Papierkorb legen
     StandAblegen(AuswahlId),
