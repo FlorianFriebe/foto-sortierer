@@ -9,4 +9,5 @@ pub mod licht;
 mod rand;
 pub mod rechnen;
 pub mod schreiben;
+pub mod text;
 pub mod vorschau;

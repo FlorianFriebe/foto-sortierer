@@ -26,6 +26,8 @@ Rechner: GitHub `windows-latest`, AMD EPYC 7763, 4 Kerne, ohne Grafikkarte. Ange
 | A1 | Start des leeren Fensters | 151 ms |
 | A6 | 24 Megapixel lesen, verkleinert auf 2048 Punkte | 142 ms |
 | A6 | Vorschaubild mit 360 Punkten | 99 ms |
+| A7 | 24 Megapixel zuschneiden und in Full HD speichern | 183 ms |
+| A7 | Licht auf 2048 × 1365 Punkte | 5 ms |
 | A14 | Foto auswerten, dazu Gesichter suchen | 25 ms, dazu 75 ms |
 
 ## Nachmessen

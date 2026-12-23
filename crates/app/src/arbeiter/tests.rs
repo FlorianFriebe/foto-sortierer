@@ -490,17 +490,35 @@ fn echte_werkstatt_macht_ein_fertiges_bild() {
     let mut auswahl = Auswahl::neu(AuswahlId("a".into()), uhr());
     auswahl.rahmen = kern::auswahl::Rahmen::neu("klein", 320, 180);
     let fund = ablage::suche::ordner_lesen(ordner.path(), &[], &mut || true).unwrap();
-    let bild = Bild {
+    let mut bild = Bild {
         info: fund.fotos[0].clone(),
         bearbeitung: kern::auswahl::Bearbeitung::default(),
         ordner: String::new(),
         ort: String::new(),
         stil: None,
     };
-    let jpeg = werkstatt::Echt.fertig(&auswahl, &bild).unwrap();
-    fs::write(ordner.path().join("fertig.jpg"), jpeg).unwrap();
-    let fertig = werkstatt::Echt
-        .laden(&ordner.path().join("fertig.jpg"), SEITE)
-        .unwrap();
-    assert_eq!(fertig.groesse, (320, 180));
+    let fertig = |auswahl: &Auswahl, bild: &Bild| {
+        let jpeg = werkstatt::Echt.fertig(auswahl, bild).unwrap();
+        let pfad = ordner.path().join("fertig.jpg");
+        fs::write(&pfad, jpeg).unwrap();
+        werkstatt::Echt.laden(&pfad, SEITE).unwrap()
+    };
+    let ohne = fertig(&auswahl, &bild);
+    assert_eq!(ohne.groesse, (320, 180));
+
+    // Mit Text: unten links steht der Ort, oben rechts ändert sich nichts
+    auswahl.text.an = true;
+    auswahl.text.datum = false;
+    bild.ort = "Föhr".into();
+    let mit = fertig(&auswahl, &bild);
+    let anders = |x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+        x.flat_map(|x| y.clone().map(move |y| (x, y)))
+            .filter(|(x, y)| {
+                let (a, b) = (ohne.bild.get_pixel(*x, *y), mit.bild.get_pixel(*x, *y));
+                a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 40)
+            })
+            .count()
+    };
+    assert!(anders(0..80, 150..180) > 30);
+    assert_eq!(anders(160..320, 0..90), 0);
 }
