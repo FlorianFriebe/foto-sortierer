@@ -30,6 +30,8 @@ use crate::{
 const ABSTAND: f32 = 12.0;
 const RAND: f32 = 16.0;
 const MINDESTBREITE: f32 = 190.0;
+/// So lange die rechte Maustaste halten, bis ein Foto groß erscheint, wie im Vorgänger (Sekunden)
+const HALTEN: f64 = 0.22;
 
 /// Ordner und einzelne Fotos nehmen denselben Weg wie die Windows-Auswahl.
 pub(super) fn ablegen(ui: &Ui, blatt: &mut Blatt<'_>) {
@@ -438,14 +440,14 @@ impl Kachel<'_> {
             && ui.input(|i| i.pointer.secondary_down())
             && let Some(dauer) = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t))
         {
-            if dauer >= 0.4 {
+            if dauer >= HALTEN {
                 vorschau = Some(Vorschau {
                     index: 0,
                     gehalten: true,
                 });
             } else {
                 ui.ctx()
-                    .request_repaint_after(Duration::from_secs_f64(0.4 - dauer));
+                    .request_repaint_after(Duration::from_secs_f64(HALTEN - dauer));
             }
         }
         let oeffnen = knopf.secondary_clicked()
@@ -466,7 +468,7 @@ impl Kachel<'_> {
                     let sehen =
                         Knopf::neu("ordner-fotos", "Fotos ansehen").breite(ui.available_width());
                     let ansehen = ui.add_enabled(!self.fotos.is_empty(), sehen);
-                    if oeffnen {
+                    if oeffnen && ansehen.enabled() {
                         ansehen.request_focus();
                     }
                     if ansehen.clicked() {
@@ -500,7 +502,12 @@ impl Kachel<'_> {
                         ),
                     ] {
                         let knopf = Knopf::neu(teil, name).breite(ui.available_width());
-                        if ui.add(knopf).clicked() {
+                        let knopf = ui.add(knopf);
+                        if oeffnen && teil == "nur" && self.fotos.is_empty() {
+                            // „Fotos ansehen“ ist dann gesperrt
+                            knopf.request_focus();
+                        }
+                        if knopf.clicked() {
                             blatt.befehl(befehl);
                             ui.close();
                         }

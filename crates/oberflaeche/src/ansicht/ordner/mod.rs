@@ -59,8 +59,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 ui.add_space(OBEN);
                 kacheln::zeichnen(ui, blatt);
                 ui.add_space(26.0);
-                let platz = ui.available_rect_before_wrap();
-                an(ui, platz, blatt, zeitraum::zeichnen);
+                darunter(ui, blatt, zeitraum::zeichnen);
                 ui.add_space(28.0);
             });
     });
@@ -71,6 +70,13 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     );
     an(ui, fuss, blatt, summe);
     kacheln::ablegen(ui, blatt);
+}
+
+/// Zeichnet einen Teil an die nächste freie Stelle. Seine Höhe zählt beim Rollen mit.
+fn darunter(ui: &mut Ui, blatt: &mut Blatt<'_>, teil: impl FnOnce(&mut Ui, &mut Blatt<'_>)) {
+    let platz = ui.available_rect_before_wrap();
+    let belegt = an(ui, platz, blatt, teil);
+    ui.advance_cursor_after_rect(belegt);
 }
 
 fn fotozahl(n: usize) -> String {
@@ -130,9 +136,38 @@ fn summe(ui: &mut Ui, blatt: &mut Blatt<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use egui::{Rect, pos2, vec2};
+    use egui::{Rect, ScrollArea, pos2, vec2};
+    use kern::zustand::{Zeit, Zustand};
 
-    use super::plaetze;
+    use super::{darunter, plaetze};
+    use crate::{ansicht::Blatt, bilder::Bilder, flug::Fluege};
+
+    #[test]
+    fn was_unter_den_kacheln_steht_laesst_sich_ganz_ins_bild_rollen() {
+        let jetzt = Zeit {
+            ms: 0,
+            uhr: Default::default(),
+        };
+        let z = Zustand::neu(Default::default(), vec![], jetzt);
+        let (bilder, mut fluege) = (Bilder::default(), Fluege::default());
+        let mut hoehe = 0.0;
+        egui::Context::default()
+            .run_ui(Default::default(), |ui| {
+                let mut blatt = Blatt::neu(&z, &bilder, &mut fluege);
+                let gerollt = ScrollArea::vertical().show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add_space(100.0);
+                    darunter(ui, &mut blatt, |ui, _| {
+                        ui.allocate_space(vec2(50.0, 273.0));
+                    });
+                    ui.add_space(28.0);
+                });
+                hoehe = gerollt.content_size.y;
+            })
+            .textures_delta
+            .clear();
+        assert_eq!(hoehe, 401.0);
+    }
 
     /// Maße aus docs/design/zustaende. Dort zählt die Titelleiste mit 32 Punkten mit.
     #[test]
