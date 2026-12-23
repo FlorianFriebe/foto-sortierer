@@ -138,3 +138,30 @@ fn kopf_stimmt_mit_dem_geladenen_foto_ueberein() {
     }
     assert!(mit_massen >= 10, "{mit_massen}");
 }
+
+#[test]
+fn merkmale_bleiben_unter_der_grenze() {
+    let o = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(o.path());
+    let zwischen = Zwischen::neu(&orte, 1024);
+    let merkmale = (0..8)
+        .map(|nr| {
+            (
+                kern::auswahl::FotoId::neu(&format!("{nr}.jpg"), 1, 2),
+                ablage::zwischen::Merkmal {
+                    abdruck: Some(nr),
+                    schaerfe: None,
+                },
+            )
+        })
+        .collect();
+    for nr in 0..5 {
+        let ort = o.path().join(nr.to_string());
+        zwischen.merkmale_sichern(&ort, &merkmale).unwrap();
+        let belegt: u64 = dateien(&orte)
+            .iter()
+            .map(|p| p.metadata().unwrap().len())
+            .sum();
+        assert!(belegt <= 1024, "{belegt} Bytes");
+    }
+}
