@@ -27,6 +27,6 @@ fn viele_gezogene_fotos_lesen_ihren_ordner_nur_einmal() {
             _ => None,
         })
         .collect();
-    let erwartet = ["a.jpg", "2024.08", "Berge", "Berge/d.jpg"].map(|n| ort.join(n));
+    let erwartet = ["a.jpg", "2024.08", "Berge"].map(|n| ort.join(n));
     assert_eq!(gelesen, erwartet);
 }

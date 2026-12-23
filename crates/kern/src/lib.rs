@@ -4,6 +4,7 @@ pub mod anwenden;
 pub mod auswahl;
 pub mod befehl;
 pub mod einstellungen;
+pub mod formate;
 pub mod gesten;
 pub mod groesse;
 pub mod gruppen;

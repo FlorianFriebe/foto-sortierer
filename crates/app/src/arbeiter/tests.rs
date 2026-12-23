@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
+mod einlesen;
 mod ersetzen;
 mod vorbereitet;
 
@@ -27,6 +28,10 @@ struct Probe {
     speicherzeit_ms: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
+    /// `kopf` wartet bei dem Foto mit diesem Namen
+    haengt_bei: Mutex<Option<String>>,
+    /// so oft wurde ein Ordner durchsucht
+    gelesene_ordner: AtomicUsize,
     /// `kopf` meldet einen Fehler, solange das gesetzt ist
     kopf_scheitert: AtomicBool,
     /// `ordner_lesen` für `\\offline-nas` wartet, solange das gesetzt ist
@@ -82,7 +87,10 @@ impl Werkstatt for Attrappe {
     }
 
     fn kopf(&self, pfad: &Path) -> io::Result<Kopf> {
-        while self.0.laufwerk_haengt.load(Ordering::SeqCst) {
+        let hier = Some(name(pfad));
+        while self.0.laufwerk_haengt.load(Ordering::SeqCst)
+            || *self.0.haengt_bei.lock().unwrap() == hier
+        {
             std::thread::sleep(Duration::from_millis(5));
         }
         if self.0.kopf_scheitert.load(Ordering::SeqCst) {
@@ -165,6 +173,7 @@ impl Werkstatt for Attrappe {
                 "Zugriff verweigert",
             ));
         }
+        self.0.gelesene_ordner.fetch_add(1, Ordering::SeqCst);
         ablage::suche::ordner_lesen(pfad, ziele, weiter)
     }
 }

@@ -320,6 +320,7 @@ fn unbekannte_felder_bleiben_auf_allen_ebenen_erhalten() {
     wert["text"]["neu"] = true.into();
     wert["text"]["stil"]["neu"] = 4.into();
     wert["ablage"]["neu"] = 5.into();
+    wert["rahmen"]["neu"] = "acht".into();
     wert["fotos"][&foto]["neu"] = 6.into();
     wert["fotos"][&foto]["bearbeitung"]["neu"] = serde_json::json!({ "tief": [7] });
     let geladen: Auswahl = serde_json::from_value(wert.clone()).unwrap();

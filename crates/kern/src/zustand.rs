@@ -42,15 +42,27 @@ pub struct FotoInfo {
 
 impl FotoInfo {
     pub fn hochkant(&self) -> bool {
-        self.breite < self.hoehe
+        self.lage() == Some(Lage::Hochkant)
     }
 
-    fn lage(&self) -> Lage {
-        if self.hochkant() {
-            Lage::Hochkant
+    /// `None`, solange die Maße unbekannt sind.
+    pub fn lage(&self) -> Option<Lage> {
+        if self.breite == 0 || self.hoehe == 0 {
+            None
+        } else if self.breite < self.hoehe {
+            Some(Lage::Hochkant)
         } else {
-            Lage::Quer
+            Some(Lage::Quer)
         }
+    }
+
+    /// Übernimmt, was über dasselbe Foto schon ermittelt ist. Ort und Name bleiben die neuen.
+    pub(crate) fn angaben_von(&mut self, bekannt: &Self) {
+        *self = Self {
+            pfad: std::mem::take(&mut self.pfad),
+            name: std::mem::take(&mut self.name),
+            ..bekannt.clone()
+        };
     }
 }
 
@@ -271,9 +283,9 @@ impl Zustand {
     }
 
     /// Alle Fotos einer Auswahl in ihrer Reihenfolge, nach Ordnern, Zeitraum und Lage gefiltert.
-    /// Liegt ein Foto in zwei gewählten Ordnern, zählt es einmal.
+    /// Liegt ein Foto in zwei gewählten Ordnern, zählt es einmal. Solange nicht feststeht, ob es
+    /// quer oder hochkant ist, bleibt es dabei, sonst ginge es unbemerkt verloren.
     pub fn fotos<'a>(&'a self, auswahl: &Auswahl) -> Vec<&'a FotoInfo> {
-        let heute = self.jetzt.uhr.date();
         let mut gesehen = HashSet::new();
         auswahl
             .ordner
@@ -281,16 +293,28 @@ impl Zustand {
             .filter(|o| o.gewaehlt)
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
-            .filter(|f| {
-                auswahl.zeitraum.enthaelt(f.zeit.date(), heute)
-                    && match auswahl.sammeln {
-                        Sammeln::Beides => true,
-                        Sammeln::Quer => !f.hochkant(),
-                        Sammeln::Hochkant => f.hochkant(),
-                    }
-                    && gesehen.insert(&f.id)
-            })
+            .filter(|f| self.passt(auswahl, f) && gesehen.insert(&f.id))
             .collect()
+    }
+
+    /// Passt das Foto zu Zeitraum und Lage?
+    fn passt(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+        let heute = self.jetzt.uhr.date();
+        auswahl.zeitraum.enthaelt(foto.zeit.date(), heute)
+            && match auswahl.sammeln {
+                Sammeln::Beides => true,
+                Sammeln::Quer => foto.lage() != Some(Lage::Hochkant),
+                Sammeln::Hochkant => foto.lage() != Some(Lage::Quer),
+            }
+    }
+
+    /// Ist das Foto eines aus [`Self::fotos`]?
+    pub(crate) fn gehoert_dazu(&self, auswahl: &Auswahl, id: &FotoId) -> bool {
+        let gewaehlte = auswahl.ordner.iter().filter(|o| o.gewaehlt);
+        gewaehlte
+            .filter_map(|o| self.bestand.get(&o.pfad))
+            .flatten()
+            .any(|f| f.id == *id && self.passt(auswahl, f))
     }
 
     /// Nächstes offenes Foto nach `von`: vorwärts, am Ende von vorn.
@@ -331,7 +355,7 @@ impl Zustand {
     /// Womit ein Foto beginnt.
     pub(crate) fn vorschlag(&self, info: Option<&FotoInfo>) -> Bearbeitung {
         Bearbeitung {
-            lage: info.map_or(Lage::Quer, FotoInfo::lage),
+            lage: info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer),
             mitte: info.and_then(|f| f.vorschlag).unwrap_or([0.5; 2]),
             rand: self.einstellungen.rand,
             ..Bearbeitung::default()
@@ -369,17 +393,18 @@ impl Zustand {
             .into_iter()
             .filter(|f| auswahl.entscheidung(&f.id) == Some(Entscheidung::Ja))
             .filter(|f| {
-                // „Ganz“ zählt als quer, so liegt es auch im Rahmen
+                // „Ganz“ zählt als quer, so liegt es auch im Rahmen. Steht noch nichts fest, ist das
+                // Foto nur unter „Alle“ zu sehen.
                 let lage = auswahl
                     .fotos
                     .get(&f.id)
                     .and_then(|s| s.bearbeitung.as_ref())
-                    .map_or_else(|| f.lage(), |b| b.lage);
-                let hoch = lage == Lage::Hochkant;
+                    .map_or_else(|| f.lage(), |b| Some(b.lage));
+                let hoch = lage.map(|lage| lage == Lage::Hochkant);
                 match self.ansehen.filter {
                     Filter::Alle => true,
-                    Filter::Quer => !hoch,
-                    Filter::Hochkant => hoch,
+                    Filter::Quer => hoch == Some(false),
+                    Filter::Hochkant => hoch == Some(true),
                     Filter::MitHinweis => self.ansehen.mit_hinweis.contains(&f.id),
                 }
             })

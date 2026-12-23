@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use ablage::suche::Fund;
@@ -11,6 +11,7 @@ use ablage::zwischen::{Gemerkt, Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::laden::{Foto, Ladefehler};
 use kern::auswahl::{AuswahlId, FotoId, Rahmen};
+use kern::formate::gemeinter_ordner;
 use kern::zustand::FotoInfo;
 
 use super::aehnlich::Sicherung;
@@ -72,7 +73,7 @@ impl Arbeit {
             Self::Zeigen { info, .. } => (0, foto(info)),
             Self::Horizont(info) => (1, foto(info)),
             Self::Ordner { pfad, neu_fuer, .. } => (2, format!("{}|{neu_fuer:?}", pfad.display())),
-            Self::Angaben { ordner, .. } => (3, ordner.clone()),
+            Self::Angaben { ordner, .. } => auswertung(ordner),
             Self::Vorschaubild(info) => (4, foto(info)),
             Self::Masse(info) => (5, foto(info)),
             Self::Abdruck(info) => (6, foto(info)),
@@ -84,10 +85,37 @@ impl Arbeit {
         }
     }
 
+    /// Dieselbe Auswertung läuft noch, oder derselbe Ordner wird noch gelesen. Nacheinander gilt am
+    /// Ende das neueste Ergebnis.
+    fn wartet_auf(&self, laeuft: &HashSet<Kennung>) -> bool {
+        match self {
+            Self::Angaben { .. } => laeuft.contains(&self.kennung()),
+            Self::Ordner { .. } => {
+                let hier = gelesener_ordner(&self.kennung());
+                laeuft.iter().any(|k| gelesener_ordner(k) == hier)
+            }
+            _ => false,
+        }
+    }
+
     /// Betrifft das Foto, das jemand gerade ansieht oder gleich ansehen wird.
     fn eilt(&self) -> bool {
         matches!(self, Self::Zeigen { .. } | Self::Horizont(_))
     }
+}
+
+fn auswertung(ordner: &str) -> Kennung {
+    (3, ordner.to_owned())
+}
+
+/// Der Ordner, den eine Arbeit mit dieser Kennung liest.
+fn gelesener_ordner(kennung: &Kennung) -> Option<String> {
+    let (2, text) = kennung else {
+        return None;
+    };
+    // In einem Pfad gibt es kein „|“.
+    let (pfad, _) = text.split_once('|')?;
+    Some(gemeinter_ordner(Path::new(pfad)))
 }
 
 #[derive(Default)]
@@ -106,6 +134,13 @@ impl Inhalt {
             return;
         }
         let kennung = arbeit.kennung();
+        if matches!(arbeit, Arbeit::Angaben { .. }) {
+            // Der Ordner ist neu gelesen, es zählt nur die letzte Liste. Läuft die vorige noch,
+            // hört sie auf und diese kommt danach.
+            self.entfernen(|a| a.kennung() == kennung);
+            self.stufen[stufe as usize].push_back(arbeit);
+            return;
+        }
         if self.laeuft.contains(&kennung) {
             return;
         }
@@ -129,11 +164,17 @@ impl Inhalt {
         }
     }
 
+    fn angaben_warten(&self, ordner: &str) -> bool {
+        let mut wartende = self.stufen.iter().flatten();
+        wartende.any(|a| matches!(a, Arbeit::Angaben { ordner: o, .. } if o == ordner))
+    }
+
     fn naechste(&mut self, faden: Faden) -> Option<Arbeit> {
+        let laeuft = &self.laeuft;
         let arbeit = self.stufen.iter_mut().find_map(|stufe| {
             let nr = stufe
                 .iter()
-                .position(|a| faden != Faden::Eiliges || a.eilt())?;
+                .position(|a| (faden != Faden::Eiliges || a.eilt()) && !a.wartet_auf(laeuft))?;
             stufe.remove(nr)
         });
         match faden {
@@ -238,16 +279,15 @@ impl Schlange {
         !self.inhalt().ende
     }
 
-    /// Markiert eine Arbeit für einen eigenen Faden, solange sie noch nicht wartet oder läuft.
+    /// Beginnt das Lesen eines Ordners in einem eigenen Faden, außer es wartet oder läuft schon.
     pub(super) fn starten(&self, kennung: Kennung) -> bool {
         let mut inhalt = self.inhalt();
+        let hier = gelesener_ordner(&kennung);
+        let gleich = |k: &Kennung| *k == kennung || hier.is_some() && gelesener_ordner(k) == hier;
+        let mut wartende = inhalt.stufen.iter().flatten();
         if inhalt.ende
-            || inhalt.laeuft.contains(&kennung)
-            || inhalt
-                .stufen
-                .iter()
-                .flatten()
-                .any(|a| a.kennung() == kennung)
+            || inhalt.laeuft.iter().any(gleich)
+            || wartende.any(|a| matches!(a, Arbeit::Ordner { .. }) && gleich(&a.kennung()))
         {
             return false;
         }
@@ -257,6 +297,14 @@ impl Schlange {
 
     pub(super) fn fertig(&self, kennung: &Kennung) {
         self.inhalt().laeuft.remove(kennung);
+        // Vielleicht hat etwas genau darauf gewartet.
+        self.neues.notify_all();
+    }
+
+    /// Kommt für diesen Ordner noch eine Auswertung? Eine frühere gilt dann nicht mehr.
+    pub(super) fn wertet_aus(&self, ordner: &str) -> bool {
+        let inhalt = self.inhalt();
+        inhalt.laeuft.contains(&auswertung(ordner)) || inhalt.angaben_warten(ordner)
     }
 
     /// Wartet auf die nächste Arbeit. `None` am Ende.
@@ -357,7 +405,7 @@ impl<W: Werkstatt> Faeden<W> {
         // Ein Fehler in einem Foto darf nie das Programm beenden.
         let ergebnis = catch_unwind(AssertUnwindSafe(|| self.tun(arbeit))).unwrap_or(gescheitert);
         // Erst danach darf dieselbe Arbeit noch einmal kommen, sonst liefe sie doppelt.
-        self.schlange.inhalt().laeuft.remove(&kennung);
+        self.schlange.fertig(&kennung);
         if let Some(ergebnis) = ergebnis {
             self.bote.senden(ergebnis);
         }
@@ -460,14 +508,22 @@ impl<W: Werkstatt> Faeden<W> {
     }
 
     fn angaben(&self, ordner: String, fotos: Vec<(FotoId, PathBuf)>) -> Option<Ergebnis> {
-        let ort = std::path::Path::new(&ordner);
+        let ort = Path::new(&ordner);
         let mut bekannt = self.zwischen.angaben(ort);
         let mut neu = false;
         let mut buendel = Vec::new();
         let mut mit_angaben = HashSet::new();
+        let mut ueberholt = false;
         for (foto, pfad) in fotos {
-            if !self.schlange.weiter() {
-                return None;
+            {
+                let inhalt = self.schlange.inhalt();
+                if inhalt.ende {
+                    return None;
+                }
+                ueberholt = inhalt.angaben_warten(&ordner);
+            }
+            if ueberholt {
+                break;
             }
             let angaben = match bekannt.get(&foto) {
                 Some(da) => da.clone(),
@@ -494,6 +550,10 @@ impl<W: Werkstatt> Faeden<W> {
             let _ = self.zwischen.angaben_sichern(ort, &bekannt);
         }
         self.bote.senden(Ergebnis::Angaben(buendel));
+        if ueberholt {
+            // Die nächste Auswertung findet im Zwischenspeicher, was bis hier gelesen ist.
+            return None;
+        }
         let merkmale = self.zwischen.merkmale(ort);
         Some(Ergebnis::OrdnerBereit {
             ordner,
@@ -507,5 +567,62 @@ pub(super) fn kopf(foto: &Foto) -> Kopf {
     Kopf {
         aufnahme: foto.aufnahme,
         groesse: Some(foto.groesse),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ordner(pfad: &str, neu_fuer: Option<&str>) -> Arbeit {
+        Arbeit::Ordner {
+            pfad: PathBuf::from(pfad),
+            ziele: Vec::new(),
+            neu_fuer: neu_fuer.map(|id| AuswahlId(id.into())),
+        }
+    }
+
+    fn naechste(schlange: &Schlange) -> Option<Kennung> {
+        let mut inhalt = schlange.inhalt();
+        let kennung = inhalt.naechste(Faden::Alles)?.kennung();
+        inhalt.laeuft.insert(kennung.clone());
+        Some(kennung)
+    }
+
+    /// Liefe beides zugleich, könnte die ältere Liste zuletzt ankommen und die neuere ersetzen.
+    #[test]
+    fn derselbe_ordner_wird_nie_zweimal_zugleich_gelesen() {
+        let schlange = Schlange::default();
+        schlange.einreihen(Stufe::Gleich, ordner("D:\\A", None));
+        schlange.einreihen(Stufe::Gleich, ordner("D:\\A\\1.avif", Some("x")));
+        schlange.einreihen(Stufe::Gleich, ordner("D:\\B", Some("x")));
+        let a = naechste(&schlange).unwrap();
+        assert!(naechste(&schlange).unwrap().1.starts_with("D:\\B"));
+        assert_eq!(naechste(&schlange), None);
+        assert!(!schlange.starten(ordner("D:\\A", Some("y")).kennung()));
+        schlange.fertig(&a);
+        assert!(naechste(&schlange).unwrap().1.starts_with("D:\\A\\1"));
+    }
+
+    #[test]
+    fn eine_neue_liste_wartet_auf_die_laufende_auswertung() {
+        let angaben = |anzahl: u64| Arbeit::Angaben {
+            ordner: "D:\\A".into(),
+            fotos: (0..anzahl)
+                .map(|nr| (FotoId::neu("D:\\A\\1.jpg", nr, 0), PathBuf::new()))
+                .collect(),
+        };
+        let schlange = Schlange::default();
+        schlange.einreihen(Stufe::Nebenbei, angaben(1));
+        let laufend = naechste(&schlange).unwrap();
+        schlange.einreihen(Stufe::Nebenbei, angaben(2));
+        schlange.einreihen(Stufe::Nebenbei, angaben(3));
+        assert_eq!(naechste(&schlange), None);
+        schlange.fertig(&laufend);
+        // Von den wartenden zählt nur die letzte.
+        let mut inhalt = schlange.inhalt();
+        let arbeit = inhalt.naechste(Faden::Alles);
+        assert!(matches!(arbeit, Some(Arbeit::Angaben { fotos, .. }) if fotos.len() == 3));
+        assert!(inhalt.naechste(Faden::Alles).is_none());
     }
 }

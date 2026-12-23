@@ -221,7 +221,12 @@ impl Lauf<'_> {
         };
         let fotos = self.z.fotos(auswahl);
         if fotos.is_empty() {
-            // noch nicht eingelesen
+            let aktuell = auswahl.aktuell.as_ref();
+            if aktuell.is_some_and(|id| self.ausserhalb(id)) {
+                // Kein Foto passt mehr zu Zeitraum und Lage.
+                self.zeigen(None);
+            }
+            // sonst noch nicht eingelesen
             return;
         }
         if let Some(id) = auswahl.aktuell.as_ref()
@@ -239,6 +244,14 @@ impl Lauf<'_> {
         self.zeigen(foto);
     }
 
+    /// Ist das Foto bekannt, gehört aber nicht zu Ordnern, Zeitraum und Lage der Auswahl? Fehlt
+    /// noch ein Ordner, in dem es liegen könnte, steht das nicht fest.
+    fn ausserhalb(&self, foto: &FotoId) -> bool {
+        let dabei =
+            |a: &Auswahl| self.z.gehoert_dazu(a, foto) || ordner_noch_offen(self.z, a, foto);
+        self.z.foto(foto).is_some() && !self.z.aktiv().is_some_and(dabei)
+    }
+
     fn ansicht(&mut self, ansicht: Ansicht) {
         if ansicht == Ansicht::Start {
             return self.startseite();
@@ -254,8 +267,8 @@ impl Lauf<'_> {
         self.z.ansicht = ansicht;
         if ansicht == Ansicht::Aussuchen {
             match self.aktuell() {
-                Some(foto) => self.laden(foto),
-                None => self.foto_pruefen(),
+                Some(foto) if !self.ausserhalb(&foto) => self.laden(foto),
+                _ => self.foto_pruefen(),
             }
         }
     }

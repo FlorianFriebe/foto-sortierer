@@ -1,11 +1,14 @@
 //! Ordner der Auswahl.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
 use super::Lauf;
+use super::ersetzen::vergleichbar;
 use crate::auswahl::{AuswahlId, Entscheidung, FotoId, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::formate::{gemeinter_ordner, ist_foto};
 use crate::namen::natuerlich;
 use crate::verlauf::{Schritt, setzen};
 use crate::zustand::{Anforderung, AnforderungStand, Ansicht, FotoInfo};
@@ -17,8 +20,10 @@ impl Lauf<'_> {
             Befehl::OrdnerHinzufuegen(pfade) => {
                 let neu_fuer = self.z.aktiv().map(|a| a.id.clone());
                 if neu_fuer.is_some() {
-                    for pfad in ohne_geschwister(pfade) {
-                        self.anfordern(&pfad);
+                    for pfad in jeden_ordner_einmal(pfade) {
+                        if self.anfordern(&pfad) {
+                            continue;
+                        }
                         self.auftrag(Auftrag::OrdnerLesen {
                             pfad,
                             neu_fuer: neu_fuer.clone(),
@@ -129,14 +134,15 @@ impl Lauf<'_> {
         });
     }
 
-    /// Merkt sich, in welcher Reihenfolge Ordner gewählt wurden.
-    fn anfordern(&mut self, pfad: &Path) {
+    /// Merkt sich, in welcher Reihenfolge Ordner gewählt wurden. `true`: Der Ordner wird für diese
+    /// Auswahl schon gelesen.
+    fn anfordern(&mut self, pfad: &Path) -> bool {
         let pfad = gemeinter_ordner(pfad);
         let Some(a) = self.z.aktiv() else {
-            return;
+            return false;
         };
         if a.ordner.iter().any(|o| o.pfad == pfad) {
-            return;
+            return false;
         }
         let auswahl = a.id.clone();
         let alle = &mut self.z.angefordert;
@@ -148,9 +154,11 @@ impl Lauf<'_> {
             pfad,
             stand: AnforderungStand::Laeuft,
         };
-        if !alle.contains(&neu) {
+        let unterwegs = alle.contains(&neu);
+        if !unterwegs {
             alle.push(neu);
         }
+        unterwegs
     }
 
     /// Die aktive Auswahl wird verlassen. Was für sie noch gelesen wird, kommt schon jetzt in ihre
@@ -214,6 +222,20 @@ impl Lauf<'_> {
         }
     }
 
+    /// Was über ein Foto dieses Ordners schon ermittelt ist, gilt beim erneuten Lesen weiter. Ein
+    /// geändertes Foto hat eine neue Kennung und wird neu ausgewertet.
+    pub(super) fn bekanntes_uebernehmen(&self, ordner: &str, fotos: &mut [FotoInfo]) {
+        let Some(bisher) = self.z.bestand.get(ordner) else {
+            return;
+        };
+        let bisher: HashMap<_, _> = bisher.iter().map(|f| (&f.id, f)).collect();
+        for foto in fotos {
+            if let Some(bekannt) = bisher.get(&foto.id) {
+                foto.angaben_von(bekannt);
+            }
+        }
+    }
+
     pub(super) fn ordner_gelesen(
         &mut self,
         ordner: String,
@@ -223,9 +245,15 @@ impl Lauf<'_> {
         let name = OrdnerWahl::neu(ordner.as_str()).name().to_owned();
         let fuer_aktive = neu_fuer.is_some() && self.z.aktiv().map(|a| &a.id) == neu_fuer.as_ref();
         if fuer_aktive && fotos.is_empty() {
+            if let Some(bisher) = self.z.bestand.get_mut(&ordner) {
+                // Er war schon gelesen und ist inzwischen leer.
+                bisher.clear();
+                self.auftrag(Auftrag::Auswerten(ordner));
+            }
             return self.hinweis(Hinweis::OrdnerOhneFotos(name));
         }
         let anzahl = fotos.len();
+        self.bekanntes_uebernehmen(&ordner, &mut fotos);
         sortieren(&mut fotos);
         self.z.bestand.insert(ordner.clone(), fotos);
         self.auftrag(Auftrag::Auswerten(ordner.clone()));
@@ -255,54 +283,23 @@ impl Lauf<'_> {
     }
 }
 
-/// Trennt Ordner und Dateiname. Es sind Pfade von Windows, `Path` kennt `\` aber nur dort als
-/// Trenner. Der Ordner endet nur dann mit einem, wenn er sonst etwas anderes hieße, wie bei `D:\`
-/// und der Freigabe `\\nas\fotos\`.
-fn zerlegen(pfad: &str) -> (&str, &str) {
-    const TRENNER: [char; 2] = ['\\', '/'];
-    let Some(stelle) = pfad.rfind(TRENNER) else {
-        return ("", pfad);
-    };
-    let ordner = pfad[..stelle].trim_end_matches(TRENNER);
-    let freigabe = pfad
-        .strip_prefix(r"\\")
-        .or_else(|| pfad.strip_prefix("//"))
-        .is_some_and(|_| {
-            let mut teile = ordner.split(TRENNER).filter(|teil| !teil.is_empty());
-            teile.by_ref().take(2).count() == 2 && teile.next().is_none()
-        });
-    let wurzel = ordner.is_empty() || ordner.ends_with(':') || freigabe;
-    // Der Trenner ist immer ein Byte lang.
-    let ende = ordner.len() + usize::from(wurzel);
-    (&pfad[..ende], &pfad[stelle + 1..])
-}
-
-/// Zieht jemand ein Foto hinein, ist sein Ordner gemeint.
-fn gemeinter_ordner(pfad: &Path) -> String {
-    let pfad = pfad.to_string_lossy();
-    if ist_foto(&pfad) {
-        zerlegen(&pfad).0.to_owned()
-    } else {
-        pfad.into_owned()
-    }
-}
-
-fn ist_foto(pfad: &str) -> bool {
-    // Was hier fehlt, wird nur öfter gelesen. Welche Fotos zählen, entscheidet `ablage::suche`.
-    const FOTOS: [&str; 7] = ["jpg", "jpeg", "png", "heic", "webp", "tif", "tiff"];
-    let endung = zerlegen(pfad).1.rsplit_once('.');
-    endung.is_some_and(|(name, e)| {
-        !name.is_empty() && FOTOS.iter().any(|foto| e.eq_ignore_ascii_case(foto))
-    })
-}
-
-/// Von Fotos aus demselben Ordner nur das erste: Es zählt ohnehin der Ordner. Sonst liest das
+/// Jeder Ordner nur einmal, auch wenn viele Fotos daraus und er selbst dabei sind. Sonst liest das
 /// Programm ihn für jedes gezogene Foto noch einmal.
-fn ohne_geschwister(mut pfade: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut ordner = HashSet::new();
-    pfade
-        .retain(|pfad| !ist_foto(&pfad.to_string_lossy()) || ordner.insert(gemeinter_ordner(pfad)));
-    pfade
+fn jeden_ordner_einmal(pfade: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut stellen: HashMap<String, usize> = HashMap::new();
+    let mut einmal: Vec<PathBuf> = Vec::new();
+    for pfad in pfade {
+        match stellen.entry(vergleichbar(&gemeinter_ordner(&pfad))) {
+            // Heißt ein Ordner wie ein Foto, meint nur der Ordner darüber sicher beide.
+            Entry::Occupied(da) if !ist_foto(&pfad) => einmal[*da.get()] = pfad,
+            Entry::Occupied(_) => {}
+            Entry::Vacant(neu) => {
+                neu.insert(einmal.len());
+                einmal.push(pfad);
+            }
+        }
+    }
+    einmal
 }
 
 /// Fotos kommen nach Aufnahmezeit, bei gleicher Zeit nach dem Namen.

@@ -199,6 +199,8 @@ pub struct Rahmen {
     pub name: String,
     pub breite: u32,
     pub hoehe: u32,
+    #[serde(flatten)]
+    pub mehr: Mehr,
 }
 
 impl Rahmen {
@@ -207,6 +209,7 @@ impl Rahmen {
             name: name.into(),
             breite,
             hoehe,
+            mehr: Mehr::new(),
         }
     }
 

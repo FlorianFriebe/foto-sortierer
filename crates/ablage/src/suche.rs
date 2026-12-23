@@ -8,25 +8,12 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 use kern::auswahl::FotoId;
+pub use kern::formate::{ENDUNGEN, ist_foto};
 use kern::namen::natuerlich;
 use kern::zustand::FotoInfo;
 
 use crate::orte::Orte;
 use crate::stand::eigene_dateien;
-
-/// Endungen, die als Foto gelten.
-pub const ENDUNGEN: [&str; 13] = [
-    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff", "gif", "heic", "heif",
-    "avif",
-];
-
-pub fn ist_foto(pfad: &Path) -> bool {
-    pfad.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ENDUNGEN
-            .iter()
-            .any(|bekannt| e.eq_ignore_ascii_case(bekannt))
-    })
-}
 
 #[derive(Debug)]
 pub struct Fund {

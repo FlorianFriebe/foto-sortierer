@@ -277,6 +277,10 @@ fn zeitraum_und_lage_begrenzen_die_summe_und_den_start() {
     foto(ort.path(), "a.jpg");
     let mut p = Probe::neu();
     p.ziehen(&[ort.path()]);
+    // Welche Lage ein Foto hat, steht erst mit den Maßen fest.
+    let mut info = p.z.fotos(p.a())[0].clone();
+    (info.breite, info.hoehe) = image::image_dimensions(&info.pfad).unwrap();
+    p.befehl(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
     let alle = p.a().zeitraum;
     let mut frueher = alle;
     frueher.art = ZeitraumArt::Jahr;

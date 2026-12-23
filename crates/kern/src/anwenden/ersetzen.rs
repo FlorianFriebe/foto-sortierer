@@ -2,7 +2,7 @@
 //!
 //! Wiedererkannt wird ein Foto am Pfad innerhalb des Ordners, an Größe und Änderungszeit.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::Lauf;
@@ -105,16 +105,7 @@ impl Lauf<'_> {
 
         // Liest eine andere Auswahl den Ordner schon, sind Maße und Aufnahmezeit bekannt. Ohne sie
         // hießen deren fertige Bilder bis zum Auswerten anders.
-        let schon_gelesen = self.z.bestand.remove(&neu).unwrap_or_default();
-        let mut bekannt: HashMap<_, _> = schon_gelesen
-            .into_iter()
-            .map(|f| (f.id.clone(), f))
-            .collect();
-        for foto in &mut fotos {
-            if let Some(schon) = bekannt.remove(&foto.id) {
-                *foto = schon;
-            }
-        }
+        self.bekanntes_uebernehmen(&neu, &mut fotos);
         sortieren(&mut fotos);
         self.z.bestand.insert(neu.clone(), fotos);
         self.z.nicht_erreichbar.remove(&neu);
@@ -223,7 +214,7 @@ fn umstellen(a: &mut Auswahl, nr: usize, pfad: &str, paare: &[(FotoId, FotoId)])
 }
 
 /// Wie [`ohne_laufwerk`], aber mit Laufwerk.
-fn vergleichbar(pfad: &str) -> String {
+pub(super) fn vergleichbar(pfad: &str) -> String {
     let pfad = pfad.replace('/', "\\").to_lowercase();
     pfad.trim_end_matches('\\').to_owned()
 }
