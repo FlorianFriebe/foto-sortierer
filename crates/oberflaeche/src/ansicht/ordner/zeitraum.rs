@@ -70,9 +70,11 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
 
     let f = Aussehen::von(ui.ctx()).farben;
     let hinweis = ohne > 0 && zeit.art != ZeitraumArt::Alle;
+    let rollt = monate.len() as f32 * (20.0 + LUECKE) - LUECKE > ui.available_width() - 40.0;
     let hoehe = 14.0
         + 3.0 * 40.0
         + 12.0
+        + if rollt { 12.0 } else { 0.0 }
         + if hinweis { 30.3 } else { 0.0 }
         + if monate.is_empty() {
             20.0
@@ -115,6 +117,10 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         .schreiben(ui, ui.painter(), kopf, Align::Min, "Aus welcher Zeit?");
     let leise = Schrift::neu(GRUND, Schnitt::Normal, f.leise);
     let zahl = format!("{gewaehlt} von {}", super::fotozahl(anzahl));
+    ui.interact(kopf, ui.scope_id().with("zeitkopf"), Sense::hover())
+        .widget_info(|| {
+            WidgetInfo::labeled(Role::Label, true, format!("Aus welcher Zeit? {zahl}"))
+        });
     // Inter hat hier feste Ziffernbreiten, in der Vorlage stehen die Zahlen enger.
     leise
         .gesperrt(-0.035)
@@ -164,7 +170,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
     }
     if !monate.is_empty() {
-        histogramm(ui, &monate, &mut zeit);
+        histogramm(ui, &monate, &mut zeit, rollt);
     }
     if zeit != a.zeitraum {
         ui.data_mut(|d| d.insert_temp(zeigen, true));
@@ -225,7 +231,7 @@ fn liste(
         .zeige(&mut kind)
 }
 
-fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
+fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum, rollt: bool) {
     let n = monate.len() as f32;
     let schritt = ((ui.available_width() + LUECKE) / n).clamp(20.0 + LUECKE, 72.0 + LUECKE);
     let maximum = monate.iter().map(|m| m.fotos).max().unwrap_or(1).max(1);
@@ -236,6 +242,9 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
         .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
         .show_viewport(ui, |ui, sicht| {
             let (_, reihe) = ui.allocate_space(vec2(n * schritt - LUECKE, HISTOGRAMM));
+            if rollt {
+                ui.set_min_height(HISTOGRAMM + 12.0);
+            }
             let lage = |i: usize| {
                 Rect::from_min_size(
                     reihe.min + vec2(i as f32 * schritt, 0.0),
@@ -251,8 +260,12 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
             let bis = ((sicht.right() / schritt).ceil() as usize + 1).min(monate.len());
             let mut knoepfe = Vec::new();
             let mut vorschau = None;
-            for i in von.saturating_sub(1)..bis {
-                let m = monate[i];
+            for (i, &m) in monate
+                .iter()
+                .enumerate()
+                .take(bis)
+                .skip(von.saturating_sub(1))
+            {
                 let name = format!("{}, {}", m.monat.text(), super::fotozahl(m.fotos));
                 let info =
                     WidgetInfo::selected(Role::Button, ui.is_enabled(), m.gewaehlt > 0, &name);
@@ -269,7 +282,8 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
                 if antwort.clicked() {
                     *zeit = zeit.aus_monaten(m.monat, m.monat);
                 }
-                if (antwort.dragged() || antwort.drag_stopped())
+                if (antwort.dragged_by(egui::PointerButton::Primary)
+                    || antwort.drag_stopped_by(egui::PointerButton::Primary))
                     && let Some(ort) = antwort.interact_pointer_pos()
                 {
                     let j = (((ort.x - reihe.left() + LUECKE / 2.0) / schritt) as usize)
@@ -308,7 +322,7 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
                 let an = vorschau
                     .as_ref()
                     .map_or(monate[i].gewaehlt > 0, |bereich| bereich.contains(&i));
-                saeule(ui, &antwort, monate[i], maximum, an, i == 0);
+                saeule(ui, &antwort, monate[i], maximum, an);
             }
         });
     // Der innere Rollbereich übernimmt nur die waagerechte Bewegung.
@@ -337,7 +351,7 @@ fn monatsziel(ui: &Ui, i: usize, n: usize) -> Option<(usize, bool)> {
     })
 }
 
-fn saeule(ui: &Ui, antwort: &Response, m: Saeule, maximum: usize, an: bool, erste: bool) {
+fn saeule(ui: &Ui, antwort: &Response, m: Saeule, maximum: usize, an: bool) {
     let f = Aussehen::von(ui.ctx()).farben;
     let stand = Stand::von(ui.ctx(), antwort);
     let lage = antwort.rect;
@@ -405,8 +419,17 @@ fn saeule(ui: &Ui, antwort: &Response, m: Saeule, maximum: usize, an: bool, erst
         Align::Center,
         &buchstabe.to_string(),
     );
+    let reihe = ui.min_rect();
+    let erste = lage.left() == reihe.left();
     if erste || m.monat.monat == 1 {
-        let jahr = Rect::from_center_size(lage.center_bottom() - vec2(0.0, 7.5), vec2(52.0, 15.0));
+        // Auch am Rand der Reihe und bei Dezember direkt vor Januar passen beide Jahreszahlen.
+        let links = if erste {
+            reihe.left()
+        } else {
+            reihe.left() + 34.0
+        };
+        let x = lage.center().x.max(links + 16.0).min(reihe.right() - 16.0);
+        let jahr = Rect::from_center_size(pos2(x, lage.bottom() - 7.5), vec2(52.0, 15.0));
         Schrift::neu(12.0, Schnitt::Halbfett, f.leise).schreiben(
             ui,
             maler,
