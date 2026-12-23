@@ -102,6 +102,11 @@ impl Lauf<'_> {
                     self.auftrag(Auftrag::StandSichern(auswahl));
                 }
             }
+            Meldung::StandImZiel {
+                stand,
+                sicherung,
+                abweichend,
+            } => self.stand_im_ziel(*stand, &sicherung, abweichend),
             Meldung::BilderMitHinweis(fotos) => {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }

@@ -161,6 +161,18 @@ fn ist_netz(pfad: &Path) -> bool {
     text.starts_with("\\\\") || text.starts_with("//")
 }
 
+/// Im Zielordner liegt ein Stand, von dem der eigene nichts weiß. Ersetzt wird er erst, wenn
+/// geklärt ist, welcher gilt.
+#[derive(Debug, PartialEq)]
+pub enum Fremd {
+    /// Der eigene steckt ganz in ihm.
+    Neuer(Box<Auswahl>),
+    /// Beide haben etwas, was dem anderen fehlt.
+    Anders(Box<Auswahl>),
+    /// Der Eintrag war nicht zu lesen. Er liegt jetzt hier und ist schon ersetzt.
+    Unlesbar(PathBuf),
+}
+
 /// Zugriff auf die gesicherten Dateien.
 #[derive(Debug)]
 pub struct Ablage {
@@ -274,7 +286,11 @@ impl Ablage {
             (Some(k), _) => Some(k),
             (None, a) => a,
         };
-        let sicherung = sicherung.filter(|(s, _)| lokal.as_ref().is_none_or(|a| s.neuer_als(a)));
+        // Hat jeder etwas Eigenes, gilt der von hier. Den anderen hebt später `aufheben` auf.
+        let sicherung = sicherung.filter(|(s, _)| {
+            let nur_dort_mehr = |a: &Auswahl| s.enthaelt(a) && !a.enthaelt(s);
+            lokal.as_ref().is_none_or(nur_dort_mehr)
+        });
         let (auswahl, meldung) = match (lokal, sicherung) {
             (Some(a), None) if heil => return geladen.auswahlen.push(a),
             (Some(a), Some((neuer, _))) if heil => {
@@ -282,7 +298,7 @@ impl Ablage {
                     "Im Zielordner lag ein neuerer Stand von „{}“, mit dem geht es weiter.",
                     neuer.name
                 );
-                let rest = match self.daneben_legen(&a) {
+                let rest = match self.aufheben(&a) {
                     Ok(ort) => format!("Der ältere liegt als Sicherung in {}.", ort.display()),
                     Err(e) => format!("Der ältere ließ sich nicht als Sicherung ablegen: {e}"),
                 };
@@ -322,9 +338,12 @@ impl Ablage {
     }
 
     /// Legt einen Stand neben die gesicherte Auswahl. Dort liest ihn niemand von selbst.
-    fn daneben_legen(&self, auswahl: &Auswahl) -> io::Result<PathBuf> {
+    pub fn aufheben(&self, auswahl: &Auswahl) -> Result<PathBuf, Fehler> {
         let pfad = self.orte.auswahl(&auswahl.id);
-        datei::daneben(&pfad, "sicherung", &serde_json::to_vec(auswahl)?)
+        let inhalt = serde_json::to_vec(auswahl).map_err(io::Error::from);
+        inhalt
+            .and_then(|inhalt| datei::daneben(&pfad, "sicherung", &inhalt))
+            .map_err(|e| Fehler::Datei(pfad, e))
     }
 
     /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
@@ -370,9 +389,8 @@ impl Ablage {
 
     /// Legt eine Kopie in den Zielordner. Gibt es den gerade nicht, passiert nichts.
     ///
-    /// Lag dort ein neuerer Stand, etwa weil der Zielordner beim Start noch fehlte, kommt er vorher
-    /// in den eigenen Ordner. Dann steht hier, wohin.
-    pub fn kopie_sichern(&self, auswahl: &Auswahl) -> Result<Option<PathBuf>, Fehler> {
+    /// Liegt dort ein fremder Stand, etwa weil der Zielordner beim Start noch fehlte, bleibt er.
+    pub fn kopie_sichern(&self, auswahl: &Auswahl) -> Result<Option<Fremd>, Fehler> {
         let ziel = Path::new(&auswahl.ablage.ort);
         if auswahl.ablage.ort.is_empty() || !ziel.is_dir() {
             return Ok(None);
@@ -382,14 +400,21 @@ impl Ablage {
             Gelesen::Da(stand) | Gelesen::Vorige(stand) => stand,
             Gelesen::Nichts | Gelesen::Verloren => Zielstand::default(),
         };
-        let mut neuerer = None;
-        if let Some(wert) = stand.auswahlen.get(&auswahl.id)
-            && let Ok(dort) = serde_json::from_value::<Auswahl>(wert.clone())
-            && dort.neuer_als(auswahl)
-        {
-            let ort = self.orte.auswahl(&auswahl.id);
-            let gesichert = datei::daneben(&ort, "sicherung", wert.to_string().as_bytes());
-            neuerer = Some(gesichert.map_err(|e| Fehler::Datei(ort, e))?);
+        let mut unlesbar = None;
+        if let Some(wert) = stand.auswahlen.get(&auswahl.id) {
+            match serde_json::from_value(wert.clone()) {
+                Ok(dort) => {
+                    if let Some(fremd) = vergleichen(auswahl, dort) {
+                        return Ok(Some(fremd));
+                    }
+                }
+                Err(_) => {
+                    let ort = self.orte.auswahl(&auswahl.id);
+                    let gesichert = datei::daneben(&ort, "sicherung", wert.to_string().as_bytes());
+                    let gesichert = gesichert.map_err(|e| Fehler::Datei(ort, e))?;
+                    unlesbar = Some(Fremd::Unlesbar(gesichert));
+                }
+            }
         }
         let mut schreiben = || {
             let wert = serde_json::to_value(auswahl)?;
@@ -397,13 +422,42 @@ impl Ablage {
             datei::schreiben(&pfad, &serde_json::to_vec(&stand)?)
         };
         schreiben().map_err(|e| Fehler::Datei(pfad.clone(), e))?;
-        Ok(neuerer)
+        Ok(unlesbar)
+    }
+
+    /// Liegt im Zielordner ein fremder Stand dieser Auswahl? Ohne etwas zu ändern.
+    pub fn fremder_stand(&self, auswahl: &Auswahl) -> Result<Option<Fremd>, Fehler> {
+        let pfad = Orte::kopie(Path::new(&auswahl.ablage.ort));
+        match fs::read(&pfad) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Fehler::Datei(pfad, e)),
+            _ => {}
+        }
+        let dort = datei::ansehen::<Zielstand>(&pfad)
+            .and_then(|mut stand| stand.auswahlen.remove(&auswahl.id))
+            .and_then(|wert| serde_json::from_value(wert).ok());
+        Ok(dort.and_then(|dort| vergleichen(auswahl, dort)))
     }
 
     /// Nimmt eine Auswahl aus der Liste. Ihr Stand kommt in den eigenen Papierkorb.
     pub fn auswahl_ablegen(&self, id: &AuswahlId) -> io::Result<()> {
         datei::verschieben(&self.orte.auswahl(id), &self.orte.abgelegt())
     }
+}
+
+fn vergleichen(hier: &Auswahl, dort: Auswahl) -> Option<Fremd> {
+    if hier.enthaelt(&dort) {
+        return None;
+    }
+    let mut dort = herrichten(dort, &hier.id);
+    dort.herkunft_festhalten();
+    // Hier wurde er gefunden, egal wie der Ordner auf dem anderen Rechner heißt.
+    dort.ablage.ort.clone_from(&hier.ablage.ort);
+    let dort = Box::new(dort);
+    Some(if dort.enthaelt(hier) {
+        Fremd::Neuer(dort)
+    } else {
+        Fremd::Anders(dort)
+    })
 }
 
 /// Gleicht eine gelesene Auswahl an den Rechner an, wie er jetzt ist.

@@ -653,10 +653,15 @@ pub struct Auswahl {
     pub name: String,
     /// zuletzt daran gearbeitet, örtliche Zeit
     pub geaendert: NaiveDateTime,
-    /// Zählt jede Änderung, die gesichert wird. Ordnet zwei Stände auch dann richtig, wenn die Uhr
-    /// verstellt wurde.
+    /// Zählt jede echte Änderung, nicht Öffnen, Blättern oder das Ablegen fertiger Bilder. Ordnet
+    /// zwei Stände auch dann richtig, wenn die Uhr verstellt wurde.
     #[serde(default)]
     pub folge: u64,
+    /// Woraus dieser Stand entstand: Programmläufe, in denen er sich geändert hat, je mit ihrer
+    /// letzten `folge`. Damit steht fest, ob ein anderer Stand hier schon enthalten ist. Der Zähler
+    /// allein sagt das nicht, wenn zwei Rechner oder zwei Kopien getrennt weitergezählt haben.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub herkunft: BTreeMap<String, u64>,
     pub ordner: Vec<OrdnerWahl>,
     pub zeitraum: Zeitraum,
     #[serde(default)]
@@ -692,6 +697,9 @@ pub struct Auswahl {
     pub mehr: Mehr,
 }
 
+/// So viele Programmläufe merkt sich ein Stand.
+const LAEUFE: usize = 50;
+
 fn zielmenge() -> u32 {
     10
 }
@@ -704,6 +712,7 @@ impl Auswahl {
             name: OHNE_NAMEN.into(),
             geaendert: jetzt,
             folge: 0,
+            herkunft: BTreeMap::new(),
             ordner: Vec::new(),
             zeitraum: Zeitraum::neu(jetzt.date()),
             sammeln: Sammeln::default(),
@@ -727,6 +736,52 @@ impl Auswahl {
     /// also bei Ständen, die noch keine haben.
     pub fn neuer_als(&self, andere: &Self) -> bool {
         (self.folge, self.geaendert) > (andere.folge, andere.geaendert)
+    }
+
+    /// Hält bei Ständen früherer Fassungen fest, wie weit sie sind, bevor daran weitergearbeitet
+    /// wird. Danach ist „kommt von dort“ und „ist nur später gesichert“ zu unterscheiden.
+    pub fn herkunft_festhalten(&mut self) {
+        if self.herkunft.is_empty() {
+            self.herkunft = self.alte_herkunft();
+        }
+    }
+
+    fn alte_herkunft(&self) -> BTreeMap<String, u64> {
+        let (name, wert) = match self.folge {
+            0 => {
+                let ms = self.geaendert.and_utc().timestamp_millis();
+                ("zeit", u64::try_from(ms).unwrap_or(0))
+            }
+            folge => ("zaehler", folge),
+        };
+        BTreeMap::from([(name.to_owned(), wert)])
+    }
+
+    /// Steckt alles, was `andere` weiß, auch in diesem Stand? Dann darf er ihn ersetzen.
+    pub fn enthaelt(&self, andere: &Self) -> bool {
+        let herkunft = |a: &Self| match a.herkunft.is_empty() {
+            true => a.alte_herkunft(),
+            false => a.herkunft.clone(),
+        };
+        let hier = herkunft(self);
+        let dort = herkunft(andere);
+        dort.iter()
+            .all(|(lauf, folge)| hier.get(lauf).is_some_and(|f| f >= folge))
+    }
+
+    /// Eine echte Änderung im Programmlauf `lauf`.
+    pub(crate) fn weiterzaehlen(&mut self, lauf: &str) {
+        self.herkunft_festhalten();
+        self.folge += 1;
+        self.herkunft.insert(lauf.to_owned(), self.folge);
+        // Fehlt einmal ein sehr alter Lauf, bleibt höchstens eine Sicherung zu viel liegen.
+        while self.herkunft.len() > LAEUFE {
+            let aeltester = self.herkunft.iter().min_by_key(|(_, folge)| **folge);
+            let Some(aeltester) = aeltester.map(|(lauf, _)| lauf.clone()) else {
+                break;
+            };
+            self.herkunft.remove(&aeltester);
+        }
     }
 
     /// Bringt Werte aus einer Datei in die Grenzen, die sonst jeder Befehl einhält.

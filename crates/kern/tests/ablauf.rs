@@ -140,6 +140,7 @@ fn kern_des_stands(a: &Auswahl) -> Auswahl {
     let mut a = a.clone();
     a.geaendert = uhr();
     a.folge = 0;
+    a.herkunft.clear();
     a.dauer_ms = 0;
     a.aktuell = None;
     // Ein Ja hält den Vorschlag fest, das bleibt auch nach dem Zurücknehmen so.

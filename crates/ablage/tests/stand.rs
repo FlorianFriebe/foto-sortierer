@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ablage::orte::{Orte, laufwerke_anpassen};
 use ablage::sperre::{Start, sperren};
-use ablage::stand::{Ablage, Takt, Was};
+use ablage::stand::{Ablage, Fremd, Takt, Was};
 use chrono::{NaiveDate, NaiveDateTime};
 use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl, Rahmen};
 use kern::verlauf::Schritt;
@@ -383,16 +383,22 @@ fn aeltere_kopie_aendert_nichts() {
 #[test]
 fn neuerer_stand_im_ziel_wird_nie_still_ersetzt() {
     let ordner = tempfile::tempdir().unwrap();
-    let (orte, _, a) = mit_kopie(ordner.path());
+    let (orte, ziel, a) = mit_kopie(ordner.path());
     let ablage = Ablage::laden(orte.clone()).0;
     let mut dort = a.clone();
     dort.name = "Flur".into();
     dort.folge = 9;
     ablage.kopie_sichern(&dort).unwrap();
-    let ort = ablage.kopie_sichern(&a).unwrap().unwrap();
-    assert_eq!(json(&ort), serde_json::to_value(&dort).unwrap());
-    assert_eq!(ort.parent(), Some(orte.auswahlen().as_path()));
-    assert_eq!(ablage.kopie_sichern(&a).unwrap(), None);
+    let vorher = fs::read(Orte::kopie(&ziel)).unwrap();
+    for _ in 0..2 {
+        for fremd in [ablage.kopie_sichern(&a), ablage.fremder_stand(&a)] {
+            let Some(Fremd::Neuer(neuer)) = fremd.unwrap() else {
+                panic!("nicht als neuer erkannt");
+            };
+            assert_eq!((neuer.name.as_str(), neuer.folge), ("Flur", 9));
+        }
+    }
+    assert_eq!(fs::read(Orte::kopie(&ziel)).unwrap(), vorher);
 }
 
 #[test]

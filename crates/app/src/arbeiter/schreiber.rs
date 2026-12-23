@@ -5,12 +5,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ablage::ausgabe::{Bild, Umgebung, abgleichen};
-use ablage::stand::{Ablage, Was, datei::Fehler};
+use ablage::ausgabe::{self, Bild, Umgebung, abgleichen};
+use ablage::stand::{Ablage, Fremd, Was, datei::Fehler};
 use kern::auswahl::{Auswahl, AuswahlId};
 use kern::einstellungen::Einstellungen;
 
@@ -56,6 +56,9 @@ struct Merker {
     nachzaehlen: BTreeSet<AuswahlId>,
     /// Kopien, für die es den Zielordner noch nicht gab. Beim ersten Mal legt ihn der Abgleich an.
     ohne_ziel: BTreeMap<AuswahlId, Box<Auswahl>>,
+    /// Zuletzt aufgehobene Stände und wo sie liegen. Bis die Oberfläche geantwortet hat, kann
+    /// derselbe noch einmal auffallen.
+    aufgehoben: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
 }
 
 enum Posten {
@@ -379,7 +382,19 @@ impl<W: Werkstatt> Schreiber<W> {
                     return Some(Ergebnis::Kopie(id, Ok(None)));
                 }
                 merker.ohne_ziel.remove(&id);
-                let ergebnis = self.ablage.kopie_sichern(&a);
+                let ergebnis = match self.ablage.kopie_sichern(&a) {
+                    Ok(None) => Ok(None),
+                    Ok(Some(Fremd::Unlesbar(ort))) => Ok(Some(ort)),
+                    Ok(Some(Fremd::Neuer(dort))) => match self.neuer(merker, &a, dort) {
+                        Ok(ergebnis) => return Some(ergebnis),
+                        Err(e) => Err(e),
+                    },
+                    Ok(Some(Fremd::Anders(dort))) => match self.anders(merker, dort) {
+                        Ok(ergebnis) => return Some(ergebnis),
+                        Err(e) => Err(e),
+                    },
+                    Err(e) => Err(e),
+                };
                 let wiederholen = matches!(ergebnis, Err(Fehler::Datei(..)));
                 self.post.mit(|f| {
                     f.kopien_ab.insert(id.clone(), Instant::now() + KOPIE);
@@ -400,6 +415,25 @@ impl<W: Werkstatt> Schreiber<W> {
                 let id = auswahl.id.clone();
                 if neu_zaehlen {
                     merker.nachzaehlen.insert(id.clone());
+                }
+                // Erst klären, welcher Stand gilt. Sonst kämen Bilder in den Papierkorb, die nur
+                // der andere kennt.
+                let geklaert = match self.ablage.fremder_stand(&auswahl) {
+                    Ok(Some(Fremd::Neuer(dort))) => self.neuer(merker, &auswahl, dort).map(Some),
+                    Ok(Some(Fremd::Anders(dort))) => self.anders(merker, dort).map(Some),
+                    Ok(_) => Ok(None),
+                    Err(e) => Err(e),
+                };
+                match geklaert {
+                    Ok(None) => {}
+                    Ok(ergebnis) => return ergebnis,
+                    Err(e) => {
+                        let ergebnis = ausgabe::Ergebnis {
+                            fehler: Some(ausgabe::Fehler::Stand(e)),
+                            ..Default::default()
+                        };
+                        return Some(Ergebnis::Abgeglichen(id, ergebnis));
+                    }
                 }
                 let jetzt = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -432,5 +466,44 @@ impl<W: Werkstatt> Schreiber<W> {
                 Some(Ergebnis::Abgeglichen(id, ergebnis))
             }
         }
+    }
+
+    /// Dort ist mehr entschieden als hier. Hebt den eigenen Stand auf und fragt nach.
+    fn neuer(
+        &self,
+        merker: &mut Merker,
+        hier: &Auswahl,
+        dort: Box<Auswahl>,
+    ) -> Result<Ergebnis, Fehler> {
+        let sicherung = self.aufheben(merker, hier)?;
+        Ok(Ergebnis::Fremd {
+            stand: dort,
+            sicherung,
+            abweichend: false,
+        })
+    }
+
+    /// Beide haben etwas Eigenes. Hebt den anderen Stand auf und fragt nach.
+    fn anders(&self, merker: &mut Merker, dort: Box<Auswahl>) -> Result<Ergebnis, Fehler> {
+        let sicherung = self.aufheben(merker, &dort)?;
+        Ok(Ergebnis::Fremd {
+            stand: dort,
+            sicherung,
+            abweichend: true,
+        })
+    }
+
+    /// Legt einen Stand als Sicherung in den eigenen Ordner, jeden nur einmal.
+    fn aufheben(&self, merker: &mut Merker, stand: &Auswahl) -> Result<PathBuf, Fehler> {
+        if let Some((alt, ort)) = merker.aufgehoben.get(&stand.id)
+            && alt.enthaelt(stand)
+            && stand.enthaelt(alt)
+        {
+            return Ok(ort.clone());
+        }
+        let ort = self.ablage.aufheben(stand)?;
+        let neu = (Box::new(stand.clone()), ort.clone());
+        merker.aufgehoben.insert(stand.id.clone(), neu);
+        Ok(ort)
     }
 }

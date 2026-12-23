@@ -87,8 +87,15 @@ enum Ergebnis {
     },
     Masse(FotoId, Kopf),
     Gesichert(Was, io::Result<()>),
-    /// Kopie des Stands im Zielordner. `Some`: Dort lag ein neuerer Stand, er ist jetzt hier.
+    /// Kopie des Stands im Zielordner. `Some`: Der Stand dort war unlesbar und liegt jetzt hier.
     Kopie(AuswahlId, Result<Option<PathBuf>, datei::Fehler>),
+    /// Im Zielordner liegt ein fremder Stand, siehe [`Meldung::StandImZiel`]. Dort hat sich noch
+    /// nichts geändert.
+    Fremd {
+        stand: Box<Auswahl>,
+        sicherung: PathBuf,
+        abweichend: bool,
+    },
     Abgeglichen(AuswahlId, ausgabe::Ergebnis),
     Fehler(String),
 }
@@ -895,6 +902,15 @@ impl Arbeiter {
                 }
             }
             Ergebnis::Kopie(id, ergebnis) => self.kopie_fertig(z, id, ergebnis),
+            Ergebnis::Fremd {
+                stand,
+                sicherung,
+                abweichend,
+            } => vec![Meldung::StandImZiel {
+                stand,
+                sicherung,
+                abweichend,
+            }],
             Ergebnis::Abgeglichen(id, ergebnis) => self.abgeglichen(z, id, ergebnis),
             Ergebnis::Fehler(text) => vec![Meldung::Fehler(text)],
         }
@@ -909,17 +925,17 @@ impl Arbeiter {
         let name = z.auswahlen.iter().find(|a| a.id == id);
         let name = name.map_or("", |a| a.name.as_str());
         match ergebnis {
-            Ok(neuerer) => {
+            Ok(unlesbar) => {
                 self.kopie_gescheitert.remove(&id);
                 self.stoerungen.remove(&format!("kopie {}", id.0));
                 let melden = |ort: PathBuf| {
                     Meldung::Fehler(format!(
-                        "Im Zielordner lag ein neuerer Stand von „{name}“. Er liegt jetzt als \
+                        "Der Stand von „{name}“ im Zielordner war nicht lesbar. Er liegt jetzt als \
                          Sicherung in {}.",
                         ort.display()
                     ))
                 };
-                neuerer.map(melden).into_iter().collect()
+                unlesbar.map(melden).into_iter().collect()
             }
             Err(e) => {
                 let text = format!("Die Kopie von „{name}“ lässt sich nicht sichern: {e}");
