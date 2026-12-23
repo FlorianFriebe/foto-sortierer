@@ -1,5 +1,6 @@
 //! Das Fenster und alles dahinter: Es bringt Oberfläche, `kern` und Arbeiter zusammen.
 
+use std::path::{Path, absolute};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use std::time::{Duration, Instant};
 use ablage::orte::Orte;
 use ablage::stand::{Ablage, Geladen};
 use eframe::egui::{Context, Ui, ViewportCommand};
+use kern::auswahl::Auswahl;
 use kern::befehl::{Auftrag, Befehl, Hinweis};
 use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
@@ -33,6 +35,8 @@ pub struct Programm {
     post: Receiver<Befehl>,
     beginn: Instant,
     pruefen: bool,
+    /// Die Auswahl für einen hineingezogenen Ordner beginnt, sobald er gelesen ist.
+    gleich_starten: bool,
 }
 
 impl Programm {
@@ -46,9 +50,19 @@ impl Programm {
         oberflaeche::einrichten(ctx, Default::default());
         let beginn = Instant::now();
         let (sender, post) = channel();
+        let zustand = Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn));
+        let ordner = std::env::args_os().nth(1).and_then(|o| absolute(o).ok());
+        let mitgegeben = ordner
+            .filter(|o| o.is_dir())
+            .map(|o| mit_ordner(&zustand, &o));
+        let gleich_starten = matches!(mitgegeben.as_deref(), Some([Befehl::NeueAuswahl, ..]));
+        for befehl in mitgegeben.into_iter().flatten() {
+            // Der Empfänger liegt in dieser Funktion, das geht nie schief.
+            let _ = sender.send(befehl);
+        }
         let wecken = Arc::new(ctx.clone());
         Ok(Self {
-            zustand: Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn)),
+            zustand,
             fenster,
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
@@ -59,6 +73,7 @@ impl Programm {
             post,
             beginn,
             pruefen: std::env::var_os(PRUEFEN).is_some(),
+            gleich_starten,
         })
     }
 
@@ -110,11 +125,34 @@ impl Programm {
         self.erledigen(ctx, auftraege);
         let post: Vec<_> = self.post.try_iter().collect();
         self.ausfuehren(ctx, post);
+        let entwurf = self.zustand.entwurf.as_ref();
+        if self.gleich_starten && entwurf.is_some_and(|a| !a.ordner.is_empty()) {
+            self.gleich_starten = false;
+            self.ausfuehren(ctx, [Befehl::Starten]);
+        }
         if let Some(arbeiter) = &self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
         }
     }
+}
+
+/// Wer einen Ordner auf die .exe zieht, kommt gleich zum Aussuchen. Gibt es für ihn schon eine
+/// Auswahl, geht es damit weiter. Fertige Bilder kommen in einen eigenen Ordner daneben.
+fn mit_ordner(z: &Zustand, ordner: &Path) -> Vec<Befehl> {
+    let pfad = ordner.to_string_lossy();
+    let schon_da = |a: &&Auswahl| a.ordner.iter().any(|o| o.pfad == pfad);
+    if let Some(a) = z.auswahlen.iter().find(schon_da) {
+        return vec![Befehl::Weitermachen(a.id.clone())];
+    }
+    let mut befehle = vec![Befehl::NeueAuswahl];
+    if let Some(name) = ordner.file_name() {
+        let ziel = format!("{} für den Bilderrahmen", name.to_string_lossy());
+        let ziel = ordner.with_file_name(ziel).to_string_lossy().into_owned();
+        befehle.push(Befehl::ZielordnerSetzen(ziel));
+    }
+    befehle.push(Befehl::OrdnerHinzufuegen(vec![ordner.to_owned()]));
+    befehle
 }
 
 /// Größe des Fensters, wenn sie für den nächsten Start zählt.
@@ -187,5 +225,40 @@ impl eframe::App for Programm {
             let beginn = self.beginn;
             arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kern::auswahl::OrdnerWahl;
+
+    fn auf(z: &mut Zustand, befehle: Vec<Befehl>) -> Vec<Auftrag> {
+        let jetzt = zeit(Instant::now());
+        let auftraege = befehle.into_iter().map(|b| kern::anwenden(z, b, jetzt));
+        auftraege.flatten().collect()
+    }
+
+    #[test]
+    fn hineingezogener_ordner_beginnt_eine_auswahl_und_geht_spaeter_dort_weiter() {
+        let mut z = Zustand::neu(Default::default(), Vec::new(), zeit(Instant::now()));
+        let ordner = Path::new("Fotos").join("Urlaub");
+        let befehle = mit_ordner(&z, &ordner);
+        let auftraege = auf(&mut z, befehle);
+        assert!(
+            auftraege
+                .iter()
+                .any(|a| matches!(a, Auftrag::OrdnerLesen { pfad, .. } if *pfad == ordner))
+        );
+        let mut auswahl = z.entwurf.clone().expect("Entwurf");
+        let ziel = Path::new("Fotos").join("Urlaub für den Bilderrahmen");
+        assert_eq!(auswahl.ablage.ort, ziel.to_string_lossy());
+
+        auswahl
+            .ordner
+            .push(OrdnerWahl::neu(ordner.to_string_lossy()));
+        let id = auswahl.id.clone();
+        z.auswahlen.push(auswahl);
+        assert_eq!(mit_ordner(&z, &ordner), [Befehl::Weitermachen(id)]);
     }
 }
