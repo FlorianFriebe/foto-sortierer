@@ -121,17 +121,42 @@ pub struct Zahlen {
     pub offen: usize,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum StartSchritt {
+    Umbenannt {
+        id: AuswahlId,
+        vorher: String,
+    },
+    Entfernt {
+        stelle: usize,
+        auswahl: Box<Auswahl>,
+        war_offen: bool,
+    },
+}
+
+/// Warum ein Quellordner zuletzt nicht erreichbar war.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrdnerFehler {
+    /// Ordner nicht vorhanden (etwa abgestecktes Laufwerk oder verschoben)
+    pub fehlt: bool,
+    pub grund: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Zustand {
     pub einstellungen: Einstellungen,
     /// zuletzt benutzte zuerst
     pub auswahlen: Vec<Auswahl>,
+    /// Verlauf der Startseite (S13), übersteht keinen Neustart
+    pub start_verlauf: Vec<StartSchritt>,
     /// neue Auswahl, die noch nicht gestartet ist
     pub entwurf: Option<Auswahl>,
     /// die Auswahl, an der gearbeitet wird
     pub offen: Option<AuswahlId>,
     /// eingelesene Ordner nach Pfad
     pub bestand: BTreeMap<String, Vec<FotoInfo>>,
+    /// Quellordner, die zuletzt nicht erreichbar waren, nach Pfad
+    pub nicht_erreichbar: BTreeMap<String, OrdnerFehler>,
     pub ansicht: Ansicht,
     pub werkzeug: Option<Werkzeug>,
     /// das eine sichtbare Feld im Text-Werkzeug
@@ -152,9 +177,11 @@ impl Zustand {
         Self {
             einstellungen,
             auswahlen,
+            start_verlauf: Vec::new(),
             entwurf: None,
             offen: None,
             bestand: BTreeMap::new(),
+            nicht_erreichbar: BTreeMap::new(),
             ansicht: Ansicht::Start,
             werkzeug: None,
             textfeld: TextTeil::Notiz,

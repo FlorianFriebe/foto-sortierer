@@ -6,7 +6,7 @@ use super::Lauf;
 use super::ordner::sortieren;
 use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Hinweis, Meldung};
-use crate::zustand::FotoInfo;
+use crate::zustand::{Ansicht, FotoInfo, OrdnerFehler};
 
 impl Lauf<'_> {
     pub(super) fn gemeldet(&mut self, meldung: Meldung) {
@@ -15,7 +15,32 @@ impl Lauf<'_> {
                 ordner,
                 fotos,
                 neu_fuer,
-            } => self.ordner_gelesen(ordner, fotos, neu_fuer),
+            } => {
+                self.z.nicht_erreichbar.remove(&ordner);
+                self.ordner_gelesen(ordner, fotos, neu_fuer);
+            }
+            Meldung::OrdnerNichtErreichbar {
+                ordner,
+                fehlt,
+                grund,
+            } => {
+                self.z.nicht_erreichbar.insert(
+                    ordner,
+                    OrdnerFehler {
+                        fehlt,
+                        grund: grund.clone(),
+                    },
+                );
+                if !fehlt || self.z.ansicht != Ansicht::Start {
+                    self.hinweis(Hinweis::Fehler(grund));
+                }
+            }
+            Meldung::OrdnerFuerErsatzGelesen {
+                auswahl,
+                alt,
+                ordner,
+                fotos,
+            } => self.ordner_ersetzen(auswahl, alt, ordner, fotos),
             Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
             Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {

@@ -13,6 +13,7 @@ pub mod werkstatt;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -32,7 +33,7 @@ use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
-use schlange::{Arbeit, Faeden, Schlange, Stufe, kopf};
+use schlange::{Arbeit, Faeden, OrdnerZweck, Schlange, Stufe, kopf};
 use schreiber::{Abgleich, Post, Schreiber};
 use werkstatt::Werkstatt;
 
@@ -55,7 +56,7 @@ enum Ergebnis {
     Horizont(FotoId, Option<f32>),
     Ordner {
         pfad: PathBuf,
-        neu_fuer: Option<AuswahlId>,
+        zweck: OrdnerZweck,
         fund: io::Result<Fund>,
     },
     Angaben(Vec<(FotoId, Gemerkt)>),
@@ -98,6 +99,8 @@ struct Gemerktes {
 pub struct Arbeiter {
     schlange: Arc<Schlange>,
     post: Arc<Post>,
+    werkstatt: Arc<dyn Werkstatt>,
+    bote: Bote,
     ergebnisse: Receiver<Ergebnis>,
     takt: Takt,
     /// Fotos in der Größe zum Zeigen, nur die aus `wunsch`
@@ -149,8 +152,8 @@ impl Arbeiter {
         let schreiber = Schreiber {
             post: post.clone(),
             ablage,
-            werkstatt,
-            bote,
+            werkstatt: werkstatt.clone(),
+            bote: bote.clone(),
             // Das Rechnen selbst nutzt schon mehrere Kerne, und das nächste Foto geht vor.
             gleichzeitig: (anzahl / 2).max(1),
         };
@@ -158,6 +161,8 @@ impl Arbeiter {
         Ok(Self {
             schlange,
             post,
+            werkstatt,
+            bote,
             ergebnisse,
             takt: Takt::default(),
             fotos: HashMap::new(),
@@ -179,9 +184,73 @@ impl Arbeiter {
     /// Führt einen Befehl aus. Zurück kommt, was das Fenster selbst tun muss.
     pub fn befehl(&mut self, z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
         let auftraege = anwenden(z, befehl, jetzt);
-        let rest = self.verteilen(z, auftraege);
+        let rest = self.verteilen(z, auftraege, jetzt.ms);
         self.sichern(z, jetzt.ms);
         rest
+    }
+
+    /// Liest die Quellordner aller gemerkten Auswahlen im Hintergrund ein, ohne Start oder
+    /// Oberfläche aufzuhalten. Jeder eigene Datenträger bzw. jede Netzwerkfreigabe läuft in einem
+    /// eigenen Faden, damit ein fehlendes Netzlaufwerk nichts anderes blockiert.
+    pub fn start_ordner_lesen(&self, z: &Zustand) {
+        let ziele: Vec<PathBuf> = z
+            .auswahlen
+            .iter()
+            .map(|a| &a.ablage.ort)
+            .filter(|o| !o.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        let mut gesehen = HashSet::new();
+        let mut nach_wurzel: Vec<(String, Vec<PathBuf>)> = Vec::new();
+        for pfad in z
+            .auswahlen
+            .iter()
+            .flat_map(|a| &a.ordner)
+            .map(|o| &o.pfad)
+            .filter(|p| !p.is_empty() && !z.bestand.contains_key(p.as_str()))
+        {
+            if !gesehen.insert(pfad.clone()) {
+                continue;
+            }
+            let wurzel = ordner_wurzel(pfad);
+            match nach_wurzel.iter_mut().find(|(w, _)| *w == wurzel) {
+                Some((_, liste)) => liste.push(PathBuf::from(pfad)),
+                None => nach_wurzel.push((wurzel, vec![PathBuf::from(pfad)])),
+            }
+        }
+        for (_, ordner) in nach_wurzel {
+            let schlange = self.schlange.clone();
+            let werkstatt = self.werkstatt.clone();
+            let bote = self.bote.clone();
+            let ziele = ziele.clone();
+            let _ = std::thread::Builder::new()
+                .name("start-ordner".into())
+                .spawn(move || {
+                    for pfad in ordner {
+                        if !schlange.weiter() {
+                            break;
+                        }
+                        let zweck = OrdnerZweck::Lesen(None);
+                        let kennung = Arbeit::Ordner {
+                            pfad: pfad.clone(),
+                            ziele: Vec::new(),
+                            zweck: zweck.clone(),
+                        }
+                        .kennung();
+                        if !schlange.starten(kennung.clone()) {
+                            continue;
+                        }
+                        let fund = catch_unwind(AssertUnwindSafe(|| {
+                            werkstatt.ordner_lesen(&pfad, &ziele, &mut || schlange.weiter())
+                        }))
+                        .unwrap_or_else(|_| {
+                            Err(io::Error::other("Unerwarteter Fehler beim Lesen."))
+                        });
+                        schlange.fertig(&kennung);
+                        bote.senden(Ergebnis::Ordner { pfad, zweck, fund });
+                    }
+                });
+        }
     }
 
     /// Holt ab, was inzwischen fertig ist, und sichert, was fällig ist.
@@ -192,7 +261,7 @@ impl Arbeiter {
         }
         for meldung in self.aehnlich.ordnen(z, &self.schlange) {
             let auftraege = anwenden(z, Befehl::Gemeldet(meldung), jetzt);
-            rest.extend(self.verteilen(z, auftraege));
+            rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         self.sichern(z, jetzt.ms);
         rest
@@ -310,7 +379,7 @@ impl Arbeiter {
         let mut rest = Vec::new();
         for meldung in self.aufnehmen(z, ergebnis) {
             let auftraege = anwenden(z, Befehl::Gemeldet(meldung), jetzt);
-            rest.extend(self.verteilen(z, auftraege));
+            rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         if let Some(foto) = vermessen {
             for id in self.unvollstaendig.clone() {
@@ -326,7 +395,7 @@ impl Arbeiter {
 
     // ---- Aufträge ----
 
-    fn verteilen(&mut self, z: &Zustand, auftraege: Vec<Auftrag>) -> Vec<Auftrag> {
+    fn verteilen(&mut self, z: &Zustand, auftraege: Vec<Auftrag>, jetzt: u64) -> Vec<Auftrag> {
         let mut rest = Vec::new();
         let mut laden = Vec::new();
         for auftrag in auftraege {
@@ -335,6 +404,11 @@ impl Arbeiter {
                 Auftrag::Abgleichen(id) => self.abgleichen(z, &id, false),
                 Auftrag::Nummerieren(id) => self.abgleichen(z, &id, true),
                 Auftrag::StandSichern(id) => self.takt.geaendert(Was::Auswahl(id)),
+                Auftrag::StandSofortSichern(id) => {
+                    self.takt.geaendert(Was::Auswahl(id));
+                    let alles = self.takt.alles(jetzt);
+                    self.schreiben(z, alles);
+                }
                 Auftrag::EinstellungenSichern => self.takt.geaendert(Was::Einstellungen),
                 Auftrag::StandAblegen(id) => {
                     self.takt.vergessen(&Was::Auswahl(id.clone()));
@@ -347,7 +421,16 @@ impl Arbeiter {
                     let arbeit = Arbeit::Ordner {
                         pfad,
                         ziele: ziele.filter(|o| !o.is_empty()).map(PathBuf::from).collect(),
-                        neu_fuer,
+                        zweck: OrdnerZweck::Lesen(neu_fuer),
+                    };
+                    self.schlange.einreihen(Stufe::Gleich, arbeit);
+                }
+                Auftrag::OrdnerErsetzenLesen { pfad, auswahl, alt } => {
+                    let ziele = z.auswahlen.iter().map(|a| &a.ablage.ort);
+                    let arbeit = Arbeit::Ordner {
+                        pfad,
+                        ziele: ziele.filter(|o| !o.is_empty()).map(PathBuf::from).collect(),
+                        zweck: OrdnerZweck::Ersetzen { auswahl, alt },
                     };
                     self.schlange.einreihen(Stufe::Gleich, arbeit);
                 }
@@ -521,11 +604,7 @@ impl Arbeiter {
                 meldungen
             }
             Ergebnis::Horizont(foto, grad) => vec![Meldung::HorizontGefunden { foto, grad }],
-            Ergebnis::Ordner {
-                pfad,
-                neu_fuer,
-                fund,
-            } => ordner_meldungen(&pfad, neu_fuer, fund),
+            Ergebnis::Ordner { pfad, zweck, fund } => ordner_meldungen(&pfad, zweck, fund),
             Ergebnis::Angaben(angaben) => {
                 let angaben: HashMap<_, _> = angaben.into_iter().collect();
                 let mut gesehen = HashSet::new();
@@ -678,25 +757,65 @@ fn masse_melden(z: &Zustand, foto: &FotoId, kopf: Kopf) -> Option<Meldung> {
     (neu != *info).then_some(Meldung::FotoAusgewertet(neu))
 }
 
+/// Datenträger oder Netzwerkfreigabe eines Pfads, damit getrennte Ziele sich nicht aufhalten.
+fn ordner_wurzel(pfad: &str) -> String {
+    let norm = pfad.replace('/', "\\");
+    if let Some(rest) = norm.strip_prefix("\\\\") {
+        let mut teile = rest.split('\\').filter(|s| !s.is_empty());
+        if let (Some(rechner), Some(freigabe)) = (teile.next(), teile.next()) {
+            return format!(
+                "\\\\{}\\{}",
+                rechner.to_lowercase(),
+                freigabe.to_lowercase()
+            );
+        }
+        return format!("\\\\{}", rest.to_lowercase());
+    }
+    match norm.as_bytes() {
+        [b, b':', ..] if b.is_ascii_alphabetic() => format!("{}:", b.to_ascii_lowercase() as char),
+        _ => "lokal".into(),
+    }
+}
+
 fn ordner_meldungen(
     pfad: &std::path::Path,
-    neu_fuer: Option<AuswahlId>,
+    zweck: OrdnerZweck,
     fund: io::Result<Fund>,
 ) -> Vec<Meldung> {
     let fund = match fund {
         Ok(fund) => fund,
         // Das Programm endet gerade.
         Err(e) if e.kind() == io::ErrorKind::Interrupted => return Vec::new(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let text = format!("Der Ordner {} ist nicht da.", pfad.display());
-            return vec![Meldung::Fehler(text)];
+        Err(e) => {
+            let fehlt = e.kind() == io::ErrorKind::NotFound;
+            let grund = if fehlt {
+                format!("Der Ordner {} ist nicht da.", pfad.display())
+            } else {
+                format!("{}: {e}", pfad.display())
+            };
+            return match zweck {
+                OrdnerZweck::Lesen(_) => vec![Meldung::OrdnerNichtErreichbar {
+                    ordner: pfad.to_string_lossy().into_owned(),
+                    fehlt,
+                    grund,
+                }],
+                OrdnerZweck::Ersetzen { .. } => vec![Meldung::Fehler(grund)],
+            };
         }
-        Err(e) => return vec![Meldung::Fehler(format!("{}: {e}", pfad.display()))],
     };
-    let mut meldungen = vec![Meldung::OrdnerGelesen {
-        ordner: fund.ordner.to_string_lossy().into_owned(),
-        fotos: fund.fotos,
-        neu_fuer,
+    let ordner = fund.ordner.to_string_lossy().into_owned();
+    let mut meldungen = vec![match zweck {
+        OrdnerZweck::Lesen(neu_fuer) => Meldung::OrdnerGelesen {
+            ordner,
+            fotos: fund.fotos,
+            neu_fuer,
+        },
+        OrdnerZweck::Ersetzen { auswahl, alt } => Meldung::OrdnerFuerErsatzGelesen {
+            auswahl,
+            alt,
+            ordner,
+            fotos: fund.fotos,
+        },
     }];
     if let Some(erster) = fund.verschlossen.first() {
         let text = match fund.verschlossen.len() {

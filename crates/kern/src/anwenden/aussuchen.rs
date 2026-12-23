@@ -106,6 +106,9 @@ impl Lauf<'_> {
     }
 
     pub(super) fn rueckgaengig(&mut self) {
+        if self.z.ansicht == Ansicht::Start {
+            return self.start_rueckgaengig();
+        }
         if self.z.vergleich.is_some() {
             return;
         }

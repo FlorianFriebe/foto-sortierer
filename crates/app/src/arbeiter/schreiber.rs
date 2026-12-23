@@ -123,6 +123,7 @@ impl Post {
 
     pub fn auswahl(&self, a: Auswahl) {
         self.mit(|f| {
+            f.ablegen.remove(&a.id);
             f.auswahlen.insert(a.id.clone(), Box::new(a));
         });
     }
@@ -179,6 +180,12 @@ impl Post {
             && f.ablegen.is_empty()
             && (f.abbrechen || f.abgleiche.is_empty())
             && f.kopien.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn stand_leer(&self) -> bool {
+        let f = self.fach();
+        !f.arbeitet && f.auswahlen.is_empty() && f.ablegen.is_empty()
     }
 
     fn weiter(&self, id: &AuswahlId) -> bool {
@@ -260,8 +267,10 @@ impl<W: Werkstatt> Schreiber<W> {
                 let ergebnis = self.ablage.auswahl_sichern(&a);
                 let was = Was::Auswahl(a.id.clone());
                 self.post.mit(|f| {
-                    f.kopien_ab.get_or_insert_with(Instant::now);
-                    f.kopien.insert(a.id.clone(), a);
+                    if !f.ablegen.contains(&a.id) {
+                        f.kopien_ab.get_or_insert_with(Instant::now);
+                        f.kopien.insert(a.id.clone(), a);
+                    }
                 });
                 Some(Ergebnis::Gesichert(was, ergebnis))
             }

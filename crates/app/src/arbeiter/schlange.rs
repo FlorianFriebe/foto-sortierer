@@ -3,10 +3,10 @@
 use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use ablage::suche::{Fund, ordner_lesen};
+use ablage::suche::Fund;
 use ablage::zwischen::{Gemerkt, Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::laden::{Foto, Ladefehler};
@@ -28,6 +28,13 @@ pub(super) enum Stufe {
     Nebenbei,
 }
 
+/// Wofür ein Ordner gelesen wird.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum OrdnerZweck {
+    Lesen(Option<AuswahlId>),
+    Ersetzen { auswahl: AuswahlId, alt: String },
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum Arbeit {
     /// `rahmen` ist gesetzt, wenn ein Ausschnitt vorgeschlagen werden soll.
@@ -39,7 +46,7 @@ pub(super) enum Arbeit {
     Ordner {
         pfad: PathBuf,
         ziele: Vec<PathBuf>,
-        neu_fuer: Option<AuswahlId>,
+        zweck: OrdnerZweck,
     },
     Angaben {
         ordner: String,
@@ -56,15 +63,15 @@ pub(super) enum Arbeit {
 }
 
 /// Woran gleiche Arbeit zu erkennen ist.
-type Kennung = (u8, String);
+pub(super) type Kennung = (u8, String);
 
 impl Arbeit {
-    fn kennung(&self) -> Kennung {
+    pub(super) fn kennung(&self) -> Kennung {
         let foto = |info: &FotoInfo| info.id.als_text().to_owned();
         match self {
             Self::Zeigen { info, .. } => (0, foto(info)),
             Self::Horizont(info) => (1, foto(info)),
-            Self::Ordner { pfad, neu_fuer, .. } => (2, format!("{}|{neu_fuer:?}", pfad.display())),
+            Self::Ordner { pfad, zweck, .. } => (2, format!("{}|{zweck:?}", pfad.display())),
             Self::Angaben { ordner, .. } => (3, ordner.clone()),
             Self::Vorschaubild(info) => (4, foto(info)),
             Self::Masse(info) => (5, foto(info)),
@@ -91,19 +98,26 @@ struct Inhalt {
 }
 
 impl Inhalt {
-    fn wartet(&self, kennung: &Kennung) -> bool {
-        self.laeuft.contains(kennung)
-            || self
-                .stufen
-                .iter()
-                .flatten()
-                .any(|a| a.kennung() == *kennung)
-    }
-
     fn einreihen(&mut self, stufe: Stufe, arbeit: Arbeit) {
-        if !self.ende && !self.wartet(&arbeit.kennung()) {
-            self.stufen[stufe as usize].push_back(arbeit);
+        if self.ende {
+            return;
         }
+        let kennung = arbeit.kennung();
+        if self.laeuft.contains(&kennung) {
+            return;
+        }
+        let ziel = stufe as usize;
+        if self.stufen[..=ziel]
+            .iter()
+            .flatten()
+            .any(|a| a.kennung() == kennung)
+        {
+            return;
+        }
+        for tiefere in &mut self.stufen[ziel + 1..] {
+            tiefere.retain(|a| a.kennung() != kennung);
+        }
+        self.stufen[ziel].push_back(arbeit);
     }
 
     fn entfernen(&mut self, weg: impl Fn(&Arbeit) -> bool) {
@@ -217,8 +231,29 @@ impl Schlange {
         self.neues.notify_all();
     }
 
-    fn weiter(&self) -> bool {
+    pub(super) fn weiter(&self) -> bool {
         !self.inhalt().ende
+    }
+
+    /// Markiert eine Arbeit für einen eigenen Faden, solange sie noch nicht wartet oder läuft.
+    pub(super) fn starten(&self, kennung: Kennung) -> bool {
+        let mut inhalt = self.inhalt();
+        if inhalt.ende
+            || inhalt.laeuft.contains(&kennung)
+            || inhalt
+                .stufen
+                .iter()
+                .flatten()
+                .any(|a| a.kennung() == kennung)
+        {
+            return false;
+        }
+        inhalt.laeuft.insert(kennung);
+        true
+    }
+
+    pub(super) fn fertig(&self, kennung: &Kennung) {
+        self.inhalt().laeuft.remove(kennung);
     }
 
     /// Wartet auf die nächste Arbeit. `None` am Ende.
@@ -293,9 +328,9 @@ impl<W: Werkstatt> Faeden<W> {
                 bild: Err(Ladefehler::Beschaedigt),
                 kopf: None,
             }),
-            Arbeit::Ordner { pfad, neu_fuer, .. } => Some(Ergebnis::Ordner {
+            Arbeit::Ordner { pfad, zweck, .. } => Some(Ergebnis::Ordner {
                 pfad: pfad.clone(),
-                neu_fuer: neu_fuer.clone(),
+                zweck: zweck.clone(),
                 fund: Err(io::Error::other("Unerwarteter Fehler beim Lesen.")),
             }),
             Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
@@ -319,18 +354,11 @@ impl<W: Werkstatt> Faeden<W> {
                 let grad = foto.and_then(|f| self.werkstatt.horizont(&f.bild));
                 Ergebnis::Horizont(info.id, grad)
             }
-            Arbeit::Ordner {
-                pfad,
-                ziele,
-                neu_fuer,
-            } => {
+            Arbeit::Ordner { pfad, ziele, zweck } => {
                 let fund: io::Result<Fund> =
-                    ordner_lesen(&pfad, &ziele, &mut || self.schlange.weiter());
-                Ergebnis::Ordner {
-                    pfad,
-                    neu_fuer,
-                    fund,
-                }
+                    self.werkstatt
+                        .ordner_lesen(&pfad, &ziele, &mut || self.schlange.weiter());
+                Ergebnis::Ordner { pfad, zweck, fund }
             }
             Arbeit::Angaben { ordner, fotos } => return self.angaben(ordner, fotos),
             Arbeit::Vorschaubild(info) => {
@@ -391,7 +419,7 @@ impl<W: Werkstatt> Faeden<W> {
     }
 
     fn angaben(&self, ordner: String, fotos: Vec<(FotoId, PathBuf)>) -> Option<Ergebnis> {
-        let ort = Path::new(&ordner);
+        let ort = std::path::Path::new(&ordner);
         let mut bekannt = self.zwischen.angaben(ort);
         let mut neu = false;
         let mut buendel = Vec::new();

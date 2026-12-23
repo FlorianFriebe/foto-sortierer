@@ -23,6 +23,10 @@ struct Probe {
     speicherzeit_ms: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
+    /// `ordner_lesen` für `\\offline-nas` wartet, solange das gesetzt ist
+    netz_haengt: AtomicBool,
+    /// `ordner_lesen` meldet für diesen Pfad `PermissionDenied`
+    gesperrt: Mutex<Option<PathBuf>>,
     vorschaubilder: AtomicUsize,
     abdruecke: AtomicUsize,
     schaerfen: AtomicUsize,
@@ -129,6 +133,30 @@ impl Werkstatt for Attrappe {
 
     fn frei(&self, _: &Path) -> Option<u64> {
         None
+    }
+
+    fn ordner_lesen(
+        &self,
+        pfad: &Path,
+        ziele: &[PathBuf],
+        weiter: &mut dyn FnMut() -> bool,
+    ) -> io::Result<Fund> {
+        if pfad.to_string_lossy().starts_with("\\\\offline-nas") {
+            while self.0.netz_haengt.load(Ordering::SeqCst) {
+                if !weiter() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return Err(io::Error::new(io::ErrorKind::NotFound, "nicht erreichbar"));
+        }
+        if self.0.gesperrt.lock().unwrap().as_deref() == Some(pfad) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Zugriff verweigert",
+            ));
+        }
+        ablage::suche::ordner_lesen(pfad, ziele, weiter)
     }
 }
 
@@ -448,8 +476,9 @@ fn vorschlag_und_horizont_kommen_im_zustand_an() {
     t.los(Befehl::Gemeldet(Meldung::FotosAusgewertet(Vec::new())));
     assert_eq!(t.z.foto(&foto).unwrap().vorschlag, Some([0.25, 0.5]));
     let auftrag = vec![Auftrag::HorizontSuchen(foto.clone())];
+    let jetzt = t.jetzt().ms;
     let arbeiter = t.arbeiter.as_mut().unwrap();
-    assert!(arbeiter.verteilen(&t.z, auftrag).is_empty());
+    assert!(arbeiter.verteilen(&t.z, auftrag, jetzt).is_empty());
     t.bis("Horizont", |t| {
         t.z.bearbeitung(t.a(), &foto).begradigen != 0.0
     });
@@ -661,4 +690,243 @@ fn aehnliche_und_doppelte_werden_erkannt_und_gemerkt() {
     t.bis("Gruppen nach dem Neustart", fertig);
     assert_eq!(t.probe.abdruecke.load(Ordering::SeqCst), 0);
     assert_eq!(t.probe.schaerfen.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn entfernen_und_schnelles_zurueckholen_verliert_den_stand_nie() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    let id = t.z.auswahlen[0].id.clone();
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    t.bis("Stand gesichert", |_| orte.auswahl(&id).is_file());
+
+    // Fall 1: Entfernen und sofortiges Rückgängig, noch bevor der Schreiber abgelegt hat
+    t.los(Befehl::AuswahlEntfernen(id.clone()));
+    t.los(Befehl::Rueckgaengig);
+    t.bis("Schreiber leer nach schnellem Rückgängig", |t| {
+        t.arbeiter().post.stand_leer()
+    });
+    assert!(orte.auswahl(&id).is_file(), "Standdatei muss bleiben");
+
+    // Fall 2: Erst vollständig in den Papierkorb ablegen lassen, dann zurückholen
+    t.los(Befehl::AuswahlEntfernen(id.clone()));
+    t.bis("Stand abgelegt", |t| {
+        t.arbeiter().post.stand_leer() && !orte.auswahl(&id).is_file()
+    });
+    assert!(
+        orte.abgelegt().join(format!("{}.json", id.0)).is_file(),
+        "liegt im eigenen Papierkorb"
+    );
+    t.los(Befehl::Rueckgaengig);
+    t.bis("Stand nach Ablegen wieder gesichert", |t| {
+        t.arbeiter().post.stand_leer() && orte.auswahl(&id).is_file()
+    });
+
+    // Fall 3: Erneutes Entfernen und Zurückholen, dann Neustart prüfen
+    t.los(Befehl::AuswahlEntfernen(id.clone()));
+    t.los(Befehl::Rueckgaengig);
+    t.beenden(Duration::from_secs(5));
+    let neu = Test::in_ordner(t.ordner);
+    assert_eq!(neu.z.auswahlen.len(), 1);
+    assert_eq!(neu.z.auswahlen[0].id, id);
+    assert_eq!(
+        neu.z.auswahlen[0]
+            .fotos
+            .values()
+            .filter(|f| f.entscheidung == Some(Entscheidung::Ja))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn unerreichbarer_ordner_unterscheidet_fehlt_von_anderen_fehlern() {
+    let mut t = Test::neu(&namen(2));
+    let fehlt_pfad = t.ordner.path().join("gibt_es_nicht");
+    let fehlt_text = fehlt_pfad.to_string_lossy().into_owned();
+    let gesperrt_pfad = t.ordner.path().join("fotos");
+    let gesperrt_text = gesperrt_pfad.to_string_lossy().into_owned();
+    *t.probe.gesperrt.lock().unwrap() = Some(gesperrt_pfad.clone());
+
+    let mut a = Auswahl::neu(AuswahlId("test".into()), uhr());
+    a.ordner.push(kern::auswahl::OrdnerWahl::neu(&fehlt_text));
+    a.ordner
+        .push(kern::auswahl::OrdnerWahl::neu(&gesperrt_text));
+    t.z.auswahlen.push(a);
+
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Beide Fehler gemeldet", |t| {
+        t.z.nicht_erreichbar.contains_key(&fehlt_text)
+            && t.z.nicht_erreichbar.contains_key(&gesperrt_text)
+    });
+    assert!(t.z.nicht_erreichbar[&fehlt_text].fehlt);
+    assert!(!t.z.nicht_erreichbar[&gesperrt_text].fehlt);
+    assert!(
+        t.rest
+            .iter()
+            .any(|a| matches!(a, Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(_)))),
+        "anderer Fehler wird nicht verschwiegen"
+    );
+
+    // Zugriff wieder möglich -> Merkmal verschwindet beim erneuten Lesen
+    *t.probe.gesperrt.lock().unwrap() = None;
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Gesperrter Ordner wieder da", |t| {
+        !t.z.nicht_erreichbar.contains_key(&gesperrt_text)
+            && t.z.bestand.contains_key(&gesperrt_text)
+    });
+}
+
+#[test]
+fn fehlenden_ordner_mit_echten_dateien_ersetzen_und_falschen_ablehnen() {
+    let mut t = Test::neu(&namen(3));
+    let unter = t.ordner.path().join("fotos").join("Tag2");
+    fs::create_dir(&unter).unwrap();
+    fs::write(unter.join("bild_extra.jpg"), "extra-foto").unwrap();
+
+    t.auswahl_starten();
+    let id = t.a().id.clone();
+    t.los(Befehl::ZoomSetzen(2.0));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    let gemerktes_foto_name = t.z.foto(&t.aktuell()).unwrap().name.clone();
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(5));
+
+    // Quellordner verschieben und umbenennen, daneben einen falschen Ordner anlegen
+    let alt = t.ordner.path().join("fotos");
+    let alt_text = alt.to_string_lossy().into_owned();
+    let neu_ort = t.ordner.path().join("umgezogen");
+    fs::rename(&alt, &neu_ort).unwrap();
+    let falsch = t.ordner.path().join("falsch");
+    fs::create_dir(&falsch).unwrap();
+    fs::write(falsch.join("anderes.jpg"), "ganz-anderer-inhalt").unwrap();
+
+    let mut t = Test::in_ordner(t.ordner);
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Alter Ordner als fehlend erkannt", |t| {
+        t.z.nicht_erreichbar.get(&alt_text).is_some_and(|f| f.fehlt)
+    });
+    let stand_vorher = t.z.auswahlen[0].clone();
+
+    // Falscher Ordner wird abgelehnt, nichts geht verloren
+    t.los(Befehl::OrdnerErsetzen {
+        auswahl: id.clone(),
+        alt: alt_text.clone(),
+        neu: falsch,
+    });
+    t.bis("Falscher Ordner abgelehnt", |t| {
+        t.rest.iter().any(|a| {
+            matches!(
+                a,
+                Auftrag::Hinweis(kern::befehl::Hinweis::OrdnerPasstNicht(_))
+            )
+        })
+    });
+    assert_eq!(t.z.auswahlen[0], stand_vorher);
+
+    // Richtiger verschobener Ordner wird angenommen, Entscheidungen & Bearbeitung bleiben
+    let neu_text = neu_ort.to_string_lossy().into_owned();
+    t.los(Befehl::OrdnerErsetzen {
+        auswahl: id.clone(),
+        alt: alt_text,
+        neu: neu_ort,
+    });
+    t.bis("Neuer Ordner übernommen", |t| {
+        t.z.auswahlen[0].ordner[0].pfad == neu_text
+    });
+    t.los(Befehl::Weitermachen(id));
+    assert_eq!(t.z.zahlen(t.a()).ja, 1);
+    assert_eq!(t.z.zahlen(t.a()).nein, 1);
+    assert_eq!(t.z.foto(&t.aktuell()).unwrap().name, gemerktes_foto_name);
+    let ja_foto = t
+        .a()
+        .fotos
+        .iter()
+        .find(|(_, s)| s.entscheidung == Some(Entscheidung::Ja))
+        .unwrap()
+        .1;
+    assert_eq!(ja_foto.bearbeitung.as_ref().unwrap().zoom, 2.0);
+}
+
+#[test]
+fn programmstart_liest_ordner_im_hintergrund_ohne_durch_netzlaufwerk_zu_blockieren() {
+    let mut t = Test::neu(&namen(3));
+    let lokal = t.ordner.path().join("fotos").to_string_lossy().into_owned();
+    let netz = "\\\\offline-nas\\share\\fotos";
+
+    let mut a_netz = Auswahl::neu(AuswahlId("netz".into()), uhr());
+    a_netz.ordner.push(kern::auswahl::OrdnerWahl::neu(netz));
+    let mut a_lokal = Auswahl::neu(AuswahlId("lokal".into()), uhr());
+    a_lokal.ordner.push(kern::auswahl::OrdnerWahl::neu(&lokal));
+    t.z.auswahlen = vec![a_netz, a_lokal];
+    t.probe.netz_haengt.store(true, Ordering::SeqCst);
+
+    let beginn = Instant::now();
+    t.arbeiter().start_ordner_lesen(&t.z);
+    assert!(
+        beginn.elapsed() < Duration::from_millis(200),
+        "Start darf nicht auf Netzlaufwerk warten"
+    );
+
+    // Lokaler Ordner wird trotz hängendem Netzlaufwerk sofort eingelesen
+    t.bis("Lokaler Ordner bereit", |t| {
+        t.z.bestand.get(&lokal).is_some_and(|f| f.len() == 3)
+    });
+    assert!(!t.z.nicht_erreichbar.contains_key(netz));
+
+    // Weitermachen auf der lokalen Auswahl funktioniert ebenfalls ohne Blockade
+    t.los(Befehl::Weitermachen(AuswahlId("lokal".into())));
+    let foto = t.aktuell();
+    t.bis("Lokales Foto geladen", |t| {
+        t.arbeiter().foto(&foto).is_some()
+    });
+
+    // Danach meldet sich das fehlende Netzlaufwerk als nicht erreichbar
+    t.probe.netz_haengt.store(false, Ordering::SeqCst);
+    t.bis("Netzlaufwerk als fehlend gemeldet", |t| {
+        t.z.nicht_erreichbar.get(netz).is_some_and(|f| f.fehlt)
+    });
+}
+
+#[test]
+fn pause_sichert_sofort_ohne_zwei_sekunden_zu_warten() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let id = t.a().id.clone();
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+
+    // Nach dem Starten liegt der Stand mit 0 Entscheidungen auf Platte (Takt gemerkt)
+    t.bis("Startstand auf Platte", |t| {
+        t.arbeiter().post.stand_leer() && orte.auswahl(&id).is_file()
+    });
+
+    // Entscheidungen direkt danach liegen im 2-Sekunden-Takt, sind noch nicht auf Platte
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    std::thread::sleep(Duration::from_millis(20));
+    t.abholen();
+    let gelesen = |pfad: &Path| -> usize {
+        let inhalt = fs::read(pfad).unwrap();
+        let a: Auswahl = serde_json::from_slice(&inhalt).unwrap();
+        a.fotos
+            .values()
+            .filter(|f| f.entscheidung == Some(Entscheidung::Ja))
+            .count()
+    };
+    assert_eq!(gelesen(&orte.auswahl(&id)), 0, "noch im 2-Sekunden-Takt");
+
+    // Pause (Startseite) sichert sofort, ohne 2 Sekunden zu warten und ohne beenden()
+    let beginn = Instant::now();
+    t.los(Befehl::Startseite);
+    t.bis("Sofort nach Pause gesichert", |t| {
+        t.arbeiter().post.stand_leer() && gelesen(&orte.auswahl(&id)) == 2
+    });
+    assert!(
+        beginn.elapsed() < Duration::from_secs(1),
+        "hat zu lange gewartet: {:?}",
+        beginn.elapsed()
+    );
 }

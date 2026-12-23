@@ -47,6 +47,12 @@ impl From<Hinweis> for Inhalt {
                 format!("„{name}“ ist gemerkt. Du kannst jederzeit weitermachen."),
                 false,
             ),
+            Hinweis::Umbenannt(name) => (haken, format!("Heißt jetzt „{name}“."), true),
+            Hinweis::AuswahlEntfernt(name) => (
+                haken,
+                format!("„{name}“ ist aus der Liste. Fertige Bilder bleiben."),
+                true,
+            ),
             Hinweis::OrdnerDabei { name, fotos } => {
                 let fotos = anzahl(fotos, "Foto", "Fotos");
                 (ordner, format!("„{name}“ ist dabei: {fotos}."), false)
@@ -57,6 +63,11 @@ impl From<Hinweis> for Inhalt {
             Hinweis::OrdnerOhneFotos(name) => {
                 (ordner, format!("In „{name}“ sind keine Fotos."), false)
             }
+            Hinweis::OrdnerPasstNicht(name) => (
+                ordner,
+                format!("In „{name}“ sind keine Fotos dieser Auswahl."),
+                false,
+            ),
             Hinweis::OrdnerAusListe(name) => (
                 ordner,
                 format!("„{name}“ ist aus der Liste. Die Fotos bleiben, wo sie sind."),
@@ -171,7 +182,10 @@ impl Meldungen {
         let jetzt = ctx.input(|i| i.time);
         let takt = Aussehen::von(ctx).takt;
         let aus = takt.dauer(Uebergang::MeldungAus);
-        let schritte = z.aktiv().map_or(0, |a| a.verlauf.len());
+        let schritte = match z.ansicht {
+            Ansicht::Start => z.start_verlauf.len(),
+            _ => z.aktiv().map_or(0, |a| a.verlauf.len()),
+        };
         if self.gezeigt.as_ref().is_some_and(|g| jetzt >= g.ende + aus) {
             self.gezeigt = None;
         }

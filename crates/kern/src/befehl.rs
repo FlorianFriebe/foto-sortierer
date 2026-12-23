@@ -24,6 +24,17 @@ pub enum Befehl {
     Umbenennen(AuswahlId, String),
     /// Aus der Liste nehmen, fertige Bilder bleiben (S13)
     AuswahlEntfernen(AuswahlId),
+    /// Windows-Dialog, um einen fehlenden Quellordner einer Auswahl zu ersetzen
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
+    },
+    /// Ersetzt einen fehlenden Quellordner einer Auswahl durch den gewählten
+    OrdnerErsetzen {
+        auswahl: AuswahlId,
+        alt: String,
+        neu: PathBuf,
+    },
     /// Einen der drei Schritte oben öffnen (S46)
     AnsichtOeffnen(Ansicht),
     /// Stand des Bilderrahmen-Swipers (N10)
@@ -71,8 +82,8 @@ pub enum Befehl {
     ZielordnerSetzen(String),
     /// Zielordner, Dateiname, Qualität (N6 bis N8)
     AblageSetzen(AblageEinst),
-    /// (N9)
-    VorlageMerken(String),
+    /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
+    VorlageMerken(Option<AuswahlId>, String),
     VorlageAnwenden(usize),
     VorlageEntfernen(usize),
 
@@ -238,6 +249,19 @@ pub enum Meldung {
         /// gerade hinzugefügt, für diese Auswahl
         neu_fuer: Option<AuswahlId>,
     },
+    /// Ein Quellordner ließ sich nicht lesen. `fehlt` unterscheidet „nicht da“ von anderen Fehlern.
+    OrdnerNichtErreichbar {
+        ordner: String,
+        fehlt: bool,
+        grund: String,
+    },
+    /// Gewählter Ersatz für einen fehlenden Quellordner wurde eingelesen
+    OrdnerFuerErsatzGelesen {
+        auswahl: AuswahlId,
+        alt: String,
+        ordner: String,
+        fotos: Vec<FotoInfo>,
+    },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
     /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
@@ -274,6 +298,8 @@ pub enum Auftrag {
     /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
     Nummerieren(AuswahlId),
     StandSichern(AuswahlId),
+    /// Sofort sichern, ohne den 2-Sekunden-Takt abzuwarten (S11)
+    StandSofortSichern(AuswahlId),
     /// Gespeicherten Stand in den Papierkorb legen
     StandAblegen(AuswahlId),
     EinstellungenSichern,
@@ -281,8 +307,19 @@ pub enum Auftrag {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
     },
+    /// Liest einen gewählten Ordner ein, bevor er einen fehlenden in einer Auswahl ersetzt
+    OrdnerErsetzenLesen {
+        pfad: PathBuf,
+        auswahl: AuswahlId,
+        alt: String,
+    },
     /// Windows-Dialog für einen Fotoordner
     OrdnerSuchen,
+    /// Windows-Dialog, um einen fehlenden Quellordner einer Auswahl zu ersetzen
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
+    },
     /// Windows-Dialog für den Zielordner
     ZielordnerSuchen,
     /// Aufnahmedaten, Ähnlichkeit, Vorschläge
@@ -301,12 +338,15 @@ pub enum Auftrag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hinweis {
     Pausiert(String),
+    Umbenannt(String),
+    AuswahlEntfernt(String),
     OrdnerDabei {
         name: String,
         fotos: usize,
     },
     OrdnerSchonDa(String),
     OrdnerOhneFotos(String),
+    OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
     ZielErreicht(u32),

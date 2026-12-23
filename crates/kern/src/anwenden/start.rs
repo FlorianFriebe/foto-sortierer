@@ -1,11 +1,14 @@
-//! Startseite: anlegen, weitermachen, umbenennen.
+//! Startseite: anlegen, weitermachen, umbenennen, rückgängig, fehlende Ordner ersetzen.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use super::Lauf;
-use crate::auswahl::{Auswahl, AuswahlId};
+use super::ordner::sortieren;
+use crate::auswahl::{Auswahl, AuswahlId, FotoId, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
-use crate::zustand::Ansicht;
+use crate::verlauf::{Schritt, Vorher};
+use crate::zustand::{Ansicht, FotoInfo, StartSchritt};
 
 impl Lauf<'_> {
     pub(super) fn befehl_start(&mut self, befehl: Befehl) {
@@ -14,16 +17,36 @@ impl Lauf<'_> {
             Befehl::Startseite => self.startseite(),
             Befehl::Weitermachen(id) => self.weitermachen(id),
             Befehl::Umbenennen(id, name) => self.umbenennen(&id, &name),
-            Befehl::AuswahlEntfernen(id) => {
-                self.z.auswahlen.retain(|a| a.id != id);
-                if self.z.offen.as_ref() == Some(&id) {
-                    self.z.offen = None;
-                    self.z.ansicht = Ansicht::Start;
+            Befehl::AuswahlEntfernen(id) => self.auswahl_entfernen(id),
+            Befehl::OrdnerErsetzenSuchen { auswahl, alt } => {
+                if self.hat_ordner(&auswahl, &alt) {
+                    self.auftrag(Auftrag::OrdnerErsetzenSuchen { auswahl, alt });
                 }
-                self.auftrag(Auftrag::StandAblegen(id));
+            }
+            Befehl::OrdnerErsetzen { auswahl, alt, neu } => {
+                if !self.hat_ordner(&auswahl, &alt) {
+                    return;
+                }
+                let pfad = neu.to_string_lossy().into_owned();
+                if let Some(fotos) = self.z.bestand.get(&pfad).cloned() {
+                    self.ordner_ersetzen(auswahl, alt, pfad, fotos);
+                } else {
+                    self.auftrag(Auftrag::OrdnerErsetzenLesen {
+                        pfad: neu,
+                        auswahl,
+                        alt,
+                    });
+                }
             }
             _ => {}
         }
+    }
+
+    fn hat_ordner(&self, auswahl: &AuswahlId, pfad: &str) -> bool {
+        self.z
+            .auswahlen
+            .iter()
+            .any(|a| a.id == *auswahl && a.ordner.iter().any(|o| o.pfad == pfad))
     }
 
     pub(super) fn neue_auswahl(&mut self) {
@@ -50,11 +73,12 @@ impl Lauf<'_> {
 
     pub(super) fn startseite(&mut self) {
         if self.z.entwurf.take().is_none()
-            && let Some(name) = self.z.aktiv().map(|a| a.name.clone())
+            && let Some((id, name)) = self.z.aktiv().map(|a| (a.id.clone(), a.name.clone()))
         {
             // auch die Lücken in den Nummern schließen, siehe Entscheidung 0008
             self.auswahl_und_bilder(|_| {});
             self.nach_vorn();
+            self.auftrag(Auftrag::StandSofortSichern(id));
             self.hinweis(Hinweis::Pausiert(name));
         }
         self.ansicht_leeren();
@@ -93,11 +117,274 @@ impl Lauf<'_> {
 
     pub(super) fn umbenennen(&mut self, id: &AuswahlId, name: &str) {
         let name = name.trim();
-        if let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == *id)
-            && !name.is_empty()
+        let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == *id) else {
+            return;
+        };
+        if name.is_empty() || a.name == name {
+            return;
+        }
+        let vorher = std::mem::replace(&mut a.name, name.to_owned());
+        self.z.start_verlauf.push(StartSchritt::Umbenannt {
+            id: id.clone(),
+            vorher,
+        });
+        self.auftrag(Auftrag::StandSichern(id.clone()));
+        self.hinweis(Hinweis::Umbenannt(name.to_owned()));
+    }
+
+    pub(super) fn auswahl_entfernen(&mut self, id: AuswahlId) {
+        let Some(stelle) = self.z.auswahlen.iter().position(|a| a.id == id) else {
+            return;
+        };
+        let auswahl = self.z.auswahlen.remove(stelle);
+        let name = auswahl.name.clone();
+        let war_offen = self.z.offen.as_ref() == Some(&id);
+        if war_offen {
+            self.z.offen = None;
+            self.z.ansicht = Ansicht::Start;
+        }
+        self.z.start_verlauf.push(StartSchritt::Entfernt {
+            stelle,
+            auswahl: Box::new(auswahl),
+            war_offen,
+        });
+        self.auftrag(Auftrag::StandAblegen(id));
+        self.hinweis(Hinweis::AuswahlEntfernt(name));
+    }
+
+    pub(super) fn start_rueckgaengig(&mut self) {
+        let Some(schritt) = self.z.start_verlauf.pop() else {
+            return self.hinweis(Hinweis::NichtsRueckgaengig);
+        };
+        match schritt {
+            StartSchritt::Umbenannt { id, vorher } => {
+                if let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == id) {
+                    a.name = vorher;
+                    self.auftrag(Auftrag::StandSichern(id));
+                }
+            }
+            StartSchritt::Entfernt {
+                stelle,
+                auswahl,
+                war_offen,
+            } => {
+                let id = auswahl.id.clone();
+                let ort = stelle.min(self.z.auswahlen.len());
+                self.z.auswahlen.insert(ort, *auswahl);
+                if war_offen && self.z.offen.is_none() {
+                    self.z.offen = Some(id.clone());
+                }
+                self.auftrag(Auftrag::StandSichern(id));
+                self.hinweis(Hinweis::WiederDa(1));
+            }
+        }
+    }
+
+    /// Ersetzt einen fehlenden Quellordner durch `ordner`, wenn passende Fotos gefunden werden.
+    /// Entscheidungen, Bearbeitungen, `aktuell` und `verlauf` werden auf die neuen Kennungen umgestellt.
+    pub(super) fn ordner_ersetzen(
+        &mut self,
+        auswahl_id: AuswahlId,
+        alt: String,
+        ordner: String,
+        mut fotos: Vec<FotoInfo>,
+    ) {
+        let name = OrdnerWahl::neu(ordner.as_str()).name().to_owned();
+        let Some(auswahl_nr) = self.z.auswahlen.iter().position(|a| a.id == auswahl_id) else {
+            return;
+        };
+        let Some(ordner_nr) = self.z.auswahlen[auswahl_nr]
+            .ordner
+            .iter()
+            .position(|o| o.pfad == alt)
+        else {
+            return;
+        };
+        if self.z.auswahlen[auswahl_nr]
+            .ordner
+            .iter()
+            .enumerate()
+            .any(|(i, o)| i != ordner_nr && o.pfad == ordner)
         {
-            a.name = name.to_owned();
-            self.auftrag(Auftrag::StandSichern(id.clone()));
+            return self.hinweis(Hinweis::OrdnerSchonDa(name));
+        }
+        if fotos.is_empty() {
+            return self.hinweis(Hinweis::OrdnerOhneFotos(name));
+        }
+
+        let alt_norm = ohne_laufwerk(&alt);
+        let neu_norm = ohne_laufwerk(&ordner);
+        let bekannt = bekannte_fotos(&self.z.auswahlen[auswahl_nr], &alt_norm);
+        let umzug = zuordnen(&bekannt, &alt_norm, &fotos, &neu_norm);
+        if !bekannt.is_empty() && umzug.is_empty() {
+            return self.hinweis(Hinweis::OrdnerPasstNicht(name));
+        }
+
+        let anzahl = fotos.len();
+        sortieren(&mut fotos);
+        self.z.nicht_erreichbar.remove(&ordner);
+        self.z.bestand.insert(ordner.clone(), fotos);
+        self.auftrag(Auftrag::Auswerten(ordner.clone()));
+
+        let auswahl = &mut self.z.auswahlen[auswahl_nr];
+        auswahl.ordner[ordner_nr].pfad = ordner.clone();
+        auswahl.geaendert = self.z.jetzt.uhr;
+        umstellen(auswahl, &alt, &ordner, &umzug);
+        self.auftrag(Auftrag::StandSichern(auswahl_id));
+        self.hinweis(Hinweis::OrdnerDabei {
+            name,
+            fotos: anzahl,
+        });
+    }
+}
+
+/// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.
+fn ohne_laufwerk(pfad: &str) -> String {
+    let ohne = match pfad.as_bytes() {
+        [b, b':', ..] if b.is_ascii_alphabetic() => &pfad[2..],
+        _ => pfad,
+    };
+    ohne.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// Zerlegt eine `FotoId` in den normalisierten Pfadteil und den Abdruck `groesse|geaendert`.
+fn foto_id_teile(id: &FotoId) -> Option<(&str, &str)> {
+    let text = id.als_text();
+    let (vor, _) = text.rsplit_once('|')?;
+    let (pfad, _) = vor.rsplit_once('|')?;
+    Some((pfad, &text[pfad.len() + 1..]))
+}
+
+fn relativ_zu<'a>(foto_pfad: &'a str, ordner_norm: &str) -> Option<&'a str> {
+    foto_pfad.strip_prefix(ordner_norm)?.strip_prefix('\\')
+}
+
+/// Alle in der Auswahl gespeicherten `FotoId`s, die unter `alt_norm` liegen.
+fn bekannte_fotos(auswahl: &Auswahl, alt_norm: &str) -> BTreeSet<FotoId> {
+    let mut ids = BTreeSet::new();
+    let mut merken = |id: &FotoId| {
+        if let Some((pfad, _)) = foto_id_teile(id)
+            && relativ_zu(pfad, alt_norm).is_some()
+        {
+            ids.insert(id.clone());
+        }
+    };
+    for id in auswahl.fotos.keys() {
+        merken(id);
+    }
+    if let Some(id) = &auswahl.aktuell {
+        merken(id);
+    }
+    for schritt in &auswahl.verlauf {
+        schritt_fotos(schritt, &mut merken);
+    }
+    ids
+}
+
+fn schritt_fotos(schritt: &Schritt, merken: &mut impl FnMut(&FotoId)) {
+    match schritt {
+        Schritt::Entschieden { vorher, .. } => merken(&vorher.foto),
+        Schritt::Gruppe(schritte) => {
+            for s in schritte {
+                schritt_fotos(s, merken);
+            }
+        }
+        Schritt::Entfernt { vorher } | Schritt::OrdnerZurueck { vorher, .. } => {
+            for v in vorher {
+                merken(&v.foto);
+            }
+        }
+        Schritt::Uebertragen { vorher } => {
+            for (id, _) in vorher {
+                merken(id);
+            }
+        }
+    }
+}
+
+/// Ordnet bekannte alte `FotoId`s den passenden neuen Fotos zu (gleicher relativer Pfad,
+/// gleiche Größe und Änderungszeit).
+fn zuordnen(
+    bekannt: &BTreeSet<FotoId>,
+    alt_norm: &str,
+    fotos: &[FotoInfo],
+    neu_norm: &str,
+) -> HashMap<FotoId, FotoId> {
+    let neu_nach_schluessel: HashMap<(&str, &str), &FotoId> = fotos
+        .iter()
+        .filter_map(|info| {
+            let (pfad, abdruck) = foto_id_teile(&info.id)?;
+            let rel = relativ_zu(pfad, neu_norm)?;
+            Some(((rel, abdruck), &info.id))
+        })
+        .collect();
+    let mut umzug = HashMap::new();
+    for alt_id in bekannt {
+        let Some((pfad, abdruck)) = foto_id_teile(alt_id) else {
+            continue;
+        };
+        let Some(rel) = relativ_zu(pfad, alt_norm) else {
+            continue;
+        };
+        if let Some(&neu_id) = neu_nach_schluessel.get(&(rel, abdruck)) {
+            umzug.insert(alt_id.clone(), neu_id.clone());
+        }
+    }
+    umzug
+}
+
+/// Überträgt Entscheidungen, Bearbeitungen, `aktuell` und `verlauf` auf die neuen Kennungen.
+fn umstellen(auswahl: &mut Auswahl, alt: &str, neu: &str, umzug: &HashMap<FotoId, FotoId>) {
+    let ersetzen = |id: &mut FotoId| {
+        if let Some(ziel) = umzug.get(id) {
+            *id = ziel.clone();
+        }
+    };
+    let mut verschoben = Vec::new();
+    for (alt_id, neu_id) in umzug {
+        if alt_id != neu_id
+            && let Some(stand) = auswahl.fotos.remove(alt_id)
+        {
+            verschoben.push((neu_id.clone(), stand));
+        }
+    }
+    for (neu_id, stand) in verschoben {
+        auswahl.fotos.insert(neu_id, stand);
+    }
+    if let Some(aktuell) = &mut auswahl.aktuell {
+        ersetzen(aktuell);
+    }
+    for schritt in &mut auswahl.verlauf {
+        schritt_umstellen(schritt, alt, neu, &ersetzen);
+    }
+}
+
+fn schritt_umstellen(schritt: &mut Schritt, alt: &str, neu: &str, ersetzen: &impl Fn(&mut FotoId)) {
+    let vorher_umstellen = |liste: &mut [Vorher]| {
+        for v in liste {
+            ersetzen(&mut v.foto);
+        }
+    };
+    match schritt {
+        Schritt::Entschieden { vorher, .. } => ersetzen(&mut vorher.foto),
+        Schritt::Gruppe(schritte) => {
+            for s in schritte {
+                schritt_umstellen(s, alt, neu, ersetzen);
+            }
+        }
+        Schritt::Entfernt { vorher } => vorher_umstellen(vorher),
+        Schritt::OrdnerZurueck { ordner, vorher } => {
+            if *ordner == alt {
+                *ordner = neu.to_owned();
+            }
+            vorher_umstellen(vorher);
+        }
+        Schritt::Uebertragen { vorher } => {
+            for (id, _) in vorher {
+                ersetzen(id);
+            }
         }
     }
 }
