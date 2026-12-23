@@ -328,7 +328,7 @@ fn rahmen_merken_waehlen_und_entfernen() {
     klick(&mut p, "rfsp");
     p.ruhen();
     let oma = Rahmen::neu("Rahmen von Oma", 1366, 768);
-    assert_eq!(p.z.einstellungen.rahmen, [oma.clone()]);
+    assert_eq!(p.z.einstellungen.rahmen, std::slice::from_ref(&oma));
     assert_eq!(p.auswahl().rahmen, oma);
     assert!(p.lage("rfsp").is_none(), "Felder sind wieder zu");
     let an = grund(&p, "prf:5");
