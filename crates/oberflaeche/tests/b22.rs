@@ -636,7 +636,7 @@ fn bis_ruhe(p: &mut Programm) {
             return;
         }
         ohne_blinken(p);
-        p.bild(16.0, vec![]);
+        p.bild(30.0, vec![]);
     }
     panic!("kommt nicht zur Ruhe");
 }
@@ -829,4 +829,447 @@ fn zwischenstand_der_masse_endet_beim_verlassen_des_felds() {
             }
         }
     }
+}
+
+/// Macht das Fenster so klein, wie es höchstens werden darf (980 × 620 samt Titelleiste).
+struct KleinesFenster;
+
+const KLEIN: Rect = Rect {
+    min: egui::Pos2::ZERO,
+    max: egui::pos2(980.0, 588.0),
+};
+
+impl egui::Plugin for KleinesFenster {
+    fn debug_name(&self) -> &'static str {
+        "Kleines Fenster"
+    }
+
+    fn input_hook(&mut self, _: &egui::Context, eingabe: &mut egui::RawInput) {
+        eingabe.screen_rect = Some(KLEIN);
+    }
+}
+
+/// Der Teil der Karte, in dem ihr Inhalt zu sehen ist.
+fn sichtbar(p: &Programm) -> Rect {
+    let karte = p.lage("karteR").unwrap();
+    Rect::from_min_max(
+        p.lage("tabs2").unwrap().left_bottom(),
+        karte.max - egui::vec2(4.0, 16.0),
+    )
+}
+
+/// Dreht das Mausrad über der Karte. Danach läuft es noch nach.
+fn mausrad(p: &mut Programm, weit: f32) {
+    let ort = sichtbar(p).center();
+    ohne_blinken(p);
+    p.bild(
+        16.0,
+        vec![
+            Event::PointerMoved(ort),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, weit),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+}
+
+fn rollen(p: &mut Programm, weit: f32) {
+    mausrad(p, weit);
+    bis_ruhe(p);
+}
+
+/// Rollt, bis das Teil zu sehen ist.
+fn hinrollen(p: &mut Programm, lage: impl Fn(&Programm) -> Rect) {
+    for _ in 0..60 {
+        let (hier, platz) = (lage(p), sichtbar(p));
+        if platz.expand(1.0).contains_rect(hier) {
+            return;
+        }
+        rollen(
+            p,
+            if hier.top() < platz.top() {
+                40.0
+            } else {
+                -40.0
+            },
+        );
+    }
+    panic!("nicht ins Bild zu rollen: {} in {}", lage(p), sichtbar(p));
+}
+
+fn hin_und_antippen(p: &mut Programm, teil: &str) {
+    hinrollen(p, |p| {
+        p.lage(teil).unwrap_or_else(|| panic!("{teil} fehlt"))
+    });
+    antippen(p, teil);
+}
+
+const FELDER: [&str; 5] = ["pname", "pzahl:wert", "rbr", "rho", "rna"];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Weg {
+    Daneben,
+    Taste(Key),
+    Reiter,
+    Auswahl,
+    Rahmen,
+    Merken,
+    Entfernen,
+}
+
+const WEGE: [Weg; 9] = [
+    Weg::Daneben,
+    Weg::Taste(Key::Tab),
+    Weg::Taste(Key::Escape),
+    Weg::Taste(Key::Enter),
+    Weg::Reiter,
+    Weg::Auswahl,
+    Weg::Rahmen,
+    Weg::Merken,
+    Weg::Entfernen,
+];
+
+/// Eine begonnene Auswahl mit Zielmenge und eigenen Maßen, eine zweite und ein gemerkter Rahmen.
+fn zwei_auswahlen(klein: bool, art: Uebergaenge) -> Programm {
+    let mut p = Programm::neu("ordner-auswahl");
+    if klein {
+        p.ctx.add_plugin(KleinesFenster);
+    }
+    let mut zweite = p.z.entwurf.take().unwrap();
+    zweite.ziel = Some(12);
+    zweite.ziel_zuletzt = 12;
+    zweite.rahmen = Rahmen::neu("", 1500, 900);
+    let mut erste = zweite.clone();
+    erste.id = kern::auswahl::AuswahlId("erste".into());
+    erste.name = "Erste".into();
+    zweite.name = "Zweite".into();
+    p.z.offen = Some(erste.id.clone());
+    p.z.auswahlen = vec![erste, zweite];
+    p.z.einstellungen.rahmen = vec![Rahmen::neu("Oma", 1366, 768)];
+    p.z.einstellungen.aussehen.uebergaenge = art;
+    p.bild(16.0, vec![]);
+    bis_ruhe(&mut p);
+    p
+}
+
+fn erste(p: &Programm) -> &kern::auswahl::Auswahl {
+    let mut alle = p.z.auswahlen.iter();
+    alle.find(|a| a.id.0 == "erste").unwrap()
+}
+
+fn wechseln(p: &mut Programm, zu: &str) {
+    let id = p.z.auswahlen.iter().find(|a| a.name == zu || a.id.0 == zu);
+    let id = id.unwrap().id.clone();
+    antippen(p, "heim");
+    assert_eq!(p.z.ansicht, Ansicht::Start);
+    p.tun(Befehl::Weitermachen(id));
+    p.tun(Befehl::AnsichtOeffnen(Ansicht::Ordner));
+    p.bild(16.0, vec![]);
+    bis_ruhe(p);
+}
+
+/// Öffnet, wo das Feld steht, und holt es ins Bild.
+fn oeffnen(p: &mut Programm, teil: &str) {
+    if ["pname", "pzahl:wert"].contains(&teil) {
+        antippen(p, "gtab:auswahl");
+    } else {
+        antippen(p, "gtab:bild");
+        if p.lage("rfsp").is_none() {
+            hin_und_antippen(p, "rfneu");
+        }
+    }
+    hinrollen(p, |p| p.ctx.read_response(feld(teil)).unwrap().rect);
+}
+
+fn verlassen(p: &mut Programm, weg: Weg) {
+    let zum_rahmen = |p: &mut Programm| {
+        if p.lage("prf:0").is_none() {
+            antippen(p, "gtab:bild");
+        }
+    };
+    match weg {
+        Weg::Daneben => {
+            let ort = p.lage("karteR").unwrap().min + egui::vec2(8.0, 40.0);
+            ohne_blinken(p);
+            let ereignisse = vec![
+                Event::PointerMoved(ort),
+                knopf(ort, true),
+                knopf(ort, false),
+            ];
+            p.bild(16.0, ereignisse);
+            bis_ruhe(p);
+        }
+        Weg::Taste(key) => {
+            p.bild(16.0, taste(key, Modifiers::NONE));
+            bis_ruhe(p);
+        }
+        Weg::Reiter => {
+            antippen(p, "gtab:ablage");
+            antippen(p, "gtab:auswahl");
+        }
+        Weg::Auswahl => {
+            wechseln(p, "Zweite");
+            for teil in FELDER {
+                oeffnen(p, teil);
+                zurueckholen(p, teil);
+                assert_eq!(zu_sehen(p, teil), gilt(p.auswahl(), teil), "in der zweiten");
+            }
+            wechseln(p, "erste");
+        }
+        Weg::Rahmen => {
+            zum_rahmen(p);
+            hin_und_antippen(p, "prf:1");
+        }
+        Weg::Merken => {
+            zum_rahmen(p);
+            if p.lage("rfsp").is_none() {
+                hin_und_antippen(p, "rfneu");
+            }
+            hin_und_antippen(p, "rfsp");
+        }
+        Weg::Entfernen => {
+            zum_rahmen(p);
+            hin_und_antippen(p, "rfweg:5");
+        }
+    }
+    let Some(noch) = gewaehlt(p) else {
+        return;
+    };
+    // Tab geht weiter zum nächsten Teil, alles andere verlässt die Felder ganz
+    let im_feld = FELDER.iter().any(|f| feld(f) == noch);
+    assert!(!im_feld || weg == Weg::Taste(Key::Tab), "{weg:?}");
+}
+
+/// Was laut Auswahl in einem Feld stehen muss. Der Name des Rahmens steht nirgends sonst.
+fn gilt(auswahl: &kern::auswahl::Auswahl, teil: &str) -> String {
+    match teil {
+        "pname" => auswahl.name.clone(),
+        "pzahl:wert" => auswahl.ziel.unwrap().to_string(),
+        "rbr" => auswahl.rahmen.breite.to_string(),
+        "rho" => auswahl.rahmen.hoehe.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Klickt in ein Feld und drückt mehrmals Strg+Z.
+fn zurueckholen(p: &mut Programm, teil: &str) {
+    let ort = p.ctx.read_response(feld(teil)).unwrap().rect.center();
+    ohne_blinken(p);
+    p.bild(16.0, vec![Event::PointerMoved(ort), knopf(ort, true)]);
+    p.bild(16.0, vec![knopf(ort, false)]);
+    assert_eq!(gewaehlt(p), Some(feld(teil)));
+    for _ in 0..3 {
+        // egui merkt sich Zwischenstände erst nach einer Weile
+        p.bild(600.0, vec![]);
+        p.bild(600.0, taste(Key::Z, Modifiers::COMMAND));
+    }
+    bis_ruhe(p);
+}
+
+/// Alle Wege hinaus für ein Feld: getippt, verlassen, zurück und Strg+Z.
+fn alle_wege(teil: &str, texte: &[&str]) {
+    let mut fehler = Vec::new();
+    for klein in [false, true] {
+        for art in UEBERGAENGE {
+            for weg in WEGE {
+                for text in texte {
+                    let fall = format!("{teil} „{text}“ {weg:?} {art:?} klein={klein}");
+                    fehler.extend(
+                        ein_weg(teil, text, weg, klein, art).map(|f| format!("{fall}: {f}")),
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        fehler.is_empty(),
+        "{}:\n{}",
+        fehler.len(),
+        fehler.join("\n")
+    );
+}
+
+fn ein_weg(teil: &str, text: &str, weg: Weg, klein: bool, art: Uebergaenge) -> Option<String> {
+    let mut p = zwei_auswahlen(klein, art);
+    let anfang = erste(&p).clone();
+    let zweite = p.z.auswahlen[1].clone();
+    oeffnen(&mut p, teil);
+    in_feld(&mut p, teil);
+    loeschen(&mut p, teil, 1);
+    tippen(&mut p, teil, text);
+    p.bild(1200.0, vec![]);
+    verlassen(&mut p, weg);
+
+    // Was danach gelten muss
+    let mut soll = anfang.clone();
+    let zahl = text.parse::<u32>().ok();
+    match teil {
+        "pname" => soll.name = text.into(),
+        "pzahl:wert" => {
+            soll.ziel = zahl.or(anfang.ziel);
+            soll.ziel_zuletzt = zahl.unwrap_or(anfang.ziel_zuletzt);
+        }
+        "rbr" => soll.rahmen.breite = zahl.filter(|z| *z >= 100).unwrap_or(1500),
+        "rho" => soll.rahmen.hoehe = zahl.filter(|z| *z >= 100).unwrap_or(900),
+        _ => {}
+    }
+    match weg {
+        Weg::Rahmen => soll.rahmen = Rahmen::neu("4K", 3840, 2160),
+        Weg::Merken => {
+            let (b, h) = (soll.rahmen.breite, soll.rahmen.hoehe);
+            soll.rahmen.name = if teil == "rna" && !text.is_empty() {
+                text.into()
+            } else {
+                format!("{b} × {h}")
+            };
+        }
+        _ => {}
+    }
+    let mut name = String::new();
+    if teil == "rna" && ![Weg::Auswahl, Weg::Rahmen, Weg::Merken].contains(&weg) {
+        name = text.into();
+    }
+    let vergleichen = |p: &Programm, wann: &str| {
+        let ist = erste(p);
+        let hier = (&ist.name, ist.ziel, ist.ziel_zuletzt, &ist.rahmen);
+        let da = (&soll.name, soll.ziel, soll.ziel_zuletzt, &soll.rahmen);
+        if hier != da {
+            return Some(format!("{wann}: {hier:?} statt {da:?}"));
+        }
+        if p.z.auswahlen.iter().find(|a| a.id == zweite.id) != Some(&zweite) && weg != Weg::Auswahl
+        {
+            return Some(format!("{wann}: zweite Auswahl geändert"));
+        }
+        None
+    };
+    if let Some(f) = vergleichen(&p, "verlassen") {
+        return Some(f);
+    }
+    // Danach in jedes Feld zurück, nicht nur in das eben benutzte
+    for zurueck in FELDER {
+        oeffnen(&mut p, zurueck);
+        let steht = |p: &Programm| match zurueck {
+            "rna" => (zu_sehen(p, zurueck), name.clone()),
+            _ => (zu_sehen(p, zurueck), gilt(erste(p), zurueck)),
+        };
+        let (ist, da) = steht(&p);
+        if ist != da {
+            return Some(format!("{zurueck} zeigt „{ist}“ statt „{da}“"));
+        }
+        zurueckholen(&mut p, zurueck);
+        let (ist, da) = steht(&p);
+        if ist != da {
+            return Some(format!("{zurueck} nach Strg+Z „{ist}“ statt „{da}“"));
+        }
+        if let Some(f) = vergleichen(&p, &format!("Strg+Z in {zurueck}")) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+#[test]
+fn alle_wege_aus_dem_namen_der_auswahl() {
+    alle_wege("pname", &["Meer", ""]);
+}
+
+#[test]
+fn alle_wege_aus_der_zielmenge() {
+    alle_wege("pzahl:wert", &["25", ""]);
+}
+
+#[test]
+fn alle_wege_aus_der_breite() {
+    alle_wege("rbr", &["800", "19", ""]);
+}
+
+#[test]
+fn alle_wege_aus_der_hoehe() {
+    alle_wege("rho", &["800", "19", ""]);
+}
+
+#[test]
+fn alle_wege_aus_dem_namen_des_rahmens() {
+    alle_wege("rna", &["Omi", ""]);
+}
+
+#[test]
+fn eigene_masse_sind_nach_dem_oeffnen_ganz_zu_sehen() {
+    let mut fehler = Vec::new();
+    for klein in [false, true] {
+        for art in UEBERGAENGE {
+            // Mit der Maus bei jedem Rollstand, bei dem „Eigener“ zu sehen ist, sonst mit Enter
+            for weiter in (-8..=8).map(Some).chain([None]) {
+                let mut p = zwei_auswahlen(klein, art);
+                p.tun(Befehl::RahmenSetzen(Rahmen::neu("4K", 3840, 2160)));
+                antippen(&mut p, "gtab:bild");
+                if let Some(weiter) = weiter {
+                    hinrollen(&mut p, |p| p.lage("rfneu").unwrap());
+                    rollen(&mut p, 10.0 * weiter as f32);
+                    if !sichtbar(&p).contains(p.lage("rfneu").unwrap().center()) {
+                        continue;
+                    }
+                    antippen(&mut p, "rfneu");
+                } else {
+                    mit_tab(&mut p, "rfneu");
+                    bis_ruhe(&mut p);
+                    p.bild(16.0, taste(Key::Enter, Modifiers::NONE));
+                    bis_ruhe(&mut p);
+                }
+                assert_eq!(gewaehlt(&p), Some(feld("rbr")));
+                let platz = sichtbar(&p).expand(0.5);
+                let merken = p.lage("rfsp").unwrap();
+                // Die Lage eines Felds gibt egui erst ein Bild später heraus
+                p.bild(16.0, vec![]);
+                let breite = p.ctx.read_response(feld("rbr")).unwrap().rect;
+                for lage in [breite, merken] {
+                    if !platz.contains_rect(lage) {
+                        fehler.push(format!("{lage} in {platz}, {klein} {art:?} {weiter:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        fehler.is_empty(),
+        "{}:\n{}",
+        fehler.len(),
+        fehler.join("\n")
+    );
+}
+
+#[test]
+fn eigene_masse_kommen_ins_bild_auch_wenn_das_mausrad_nachlaeuft() {
+    let mut fehler = Vec::new();
+    for art in UEBERGAENGE {
+        for bilder in 1..=20 {
+            let mut p = Programm::neu("ordner-auswahl");
+            p.ctx.add_plugin(KleinesFenster);
+            p.z.einstellungen.aussehen.uebergaenge = art;
+            p.bild(16.0, vec![]);
+            antippen(&mut p, "gtab:bild");
+            mausrad(&mut p, -300.0);
+            for _ in 0..bilder {
+                p.bild(16.0, vec![]);
+            }
+            antippen(&mut p, "rfneu");
+            assert_eq!(gewaehlt(&p), Some(feld("rbr")));
+            let (platz, merken) = (sichtbar(&p).expand(0.5), p.lage("rfsp").unwrap());
+            if !platz.contains_rect(merken) {
+                fehler.push(format!(
+                    "{merken} in {platz}, {art:?} nach {bilder} Bildern"
+                ));
+            }
+        }
+    }
+    assert!(
+        fehler.is_empty(),
+        "{}:\n{}",
+        fehler.len(),
+        fehler.join("\n")
+    );
 }

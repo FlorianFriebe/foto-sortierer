@@ -7,7 +7,7 @@ use kern::{
 };
 
 use super::{
-    karte::{GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift},
+    karte::{GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift, verlauf_beginnen},
     vorlage,
 };
 use crate::{
@@ -28,6 +28,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let Some(auswahl) = z.aktiv() else {
         return;
     };
+    verlauf_beginnen(ui.ctx(), "pname");
     let mut name = auswahl.name.clone();
     if ui
         .add(Textfeld::neu("pname", "Name der Auswahl", &mut name).hoechstens(40))
@@ -132,6 +133,7 @@ fn zielmenge(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
             Align::Min,
             "So viele Bilder will ich",
         );
+        verlauf_beginnen(ui.ctx(), "pzahl:wert");
         let mut menge = auswahl.ziel.unwrap_or(auswahl.ziel_zuletzt);
         let mut rechts = ui.new_child(UiBuilder::new().max_rect(feld));
         let zahl = Zahlenfeld::neu("pzahl", "Anzahl eintippen", &mut menge, 1..=9999);

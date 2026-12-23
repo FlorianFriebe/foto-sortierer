@@ -244,7 +244,20 @@ fn reiterleiste(ui: &Ui, lage: Rect, offen: Reiter, farben: &Farben) -> Option<R
     neu
 }
 
-/// Leert den Speicher eines Felds samt Strg+Z, weil es ab jetzt zu einer anderen Auswahl gehört.
+/// Vor jedem Feld: Strg+Z nimmt nur zurück, was seit dem Betreten getippt wurde. Bis zum nächsten
+/// Mal kann sich der Wert anders geändert haben, dann käme ein alter wieder.
+pub(super) fn verlauf_beginnen(ctx: &Context, teil: &str) {
+    let feld = teile::id(teil);
+    if ctx.memory(|m| m.has_focus(feld)) {
+        return;
+    }
+    if let Some(mut stand) = TextEditState::load(ctx, feld) {
+        stand.clear_undoer();
+        stand.store(ctx, feld);
+    }
+}
+
+/// Leert den Speicher eines Felds samt Strg+Z, weil es ab jetzt etwas anderes bearbeitet.
 pub(super) fn feld_vergessen(ctx: &Context, teil: &str) {
     let feld = teile::id(teil);
     ctx.memory_mut(|m| m.surrender_focus(feld));

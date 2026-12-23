@@ -13,7 +13,9 @@ use kern::{
     rahmen::verhaeltnis_text,
 };
 
-use super::karte::{GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift};
+use super::karte::{
+    GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift, verlauf_beginnen,
+};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -111,7 +113,8 @@ fn sammeln(ui: &mut Ui, jetzt: Sammeln, blatt: &mut Blatt<'_>) {
     }
 }
 
-/// Verwirft, was in einer anderen Auswahl getippt wurde.
+/// Beendet die Eingabe eigener Maße und verwirft alles, was dazu getippt wurde, samt Strg+Z.
+/// Danach gehören die Felder zu einem anderen Rahmen oder einer anderen Auswahl.
 pub(super) fn vergessen(ctx: &Context) {
     for teil in ["rbr", "rho", "rna"] {
         feld_vergessen(ctx, teil);
@@ -136,13 +139,6 @@ fn wird_eingegeben(ui: &Ui) -> bool {
 
 fn eingabe_beginnen(ui: &Ui) {
     ui.data_mut(|d| d.insert_temp(eingabe(), true));
-}
-
-fn eingabe_beenden(ui: &Ui) {
-    ui.data_mut(|d| {
-        d.remove::<bool>(eingabe());
-        d.remove::<String>(neuer_name());
-    });
 }
 
 fn neuer_name() -> Id {
@@ -175,7 +171,7 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
         let hier = gewaehlt == Some(nr);
         let gemerkt = nr.checked_sub(feste.len());
         if rahmenkarte(ui, *lage, nr, rahmen, hier, gemerkt.is_some()).clicked() {
-            eingabe_beenden(ui);
+            vergessen(ui.ctx());
             eigener = false;
             if !hier {
                 blatt.befehl(Befehl::RahmenSetzen((*rahmen).clone()));
@@ -312,9 +308,17 @@ fn rollt() -> Id {
 }
 
 /// Holt die Felder für eigene Maße ganz ins Bild, sobald sie offen sind.
+///
+/// Das Ziel muss als letztes gesetzt sein: Ein Feld, das den Fokus bekommt, holt nur sich selbst
+/// ins Bild, und ein Mausrad, das noch nachläuft, verwirft jedes Ziel.
 fn heranrollen(ui: &Ui, offen: Option<Rect>) {
     let gewuenscht = ui.data(|d| d.get_temp(rollt())).unwrap_or(false);
     if let (true, Some(lage)) = (gewuenscht, offen) {
+        let fokus_folgt = ui.data(|d| d.get_temp::<(u64, &'static str)>(vorgemerkt()).is_some());
+        if fokus_folgt || ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
+            ui.ctx().request_repaint();
+            return;
+        }
         ui.data_mut(|d| d.remove::<bool>(rollt()));
         let weg = if Aussehen::von(ui.ctx()).takt.steht() {
             ScrollAnimation::none()
@@ -374,6 +378,7 @@ fn eigene_masse(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
     let knopf = Schrift::neu(GRUND, Schnitt::Mittel, farben.text).breite(ui, "Merken") + 28.0;
     let links = zeile.with_max_x(zeile.right() - knopf - LUECKE);
     let rechts = unten(zeile.with_min_x(zeile.right() - knopf));
+    verlauf_beginnen(ui.ctx(), "rna");
     let mut name: String = ui.data(|d| d.get_temp(neuer_name())).unwrap_or_default();
     let textfeld = Textfeld::neu("rna", "Name", &mut name)
         .hoechstens(24)
@@ -384,7 +389,7 @@ fn eigene_masse(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
     let merken = Knopf::neu("rfsp", "Merken").art(Art::Normal).hoehe(42.0);
     let antwort = an(ui, rechts, merken.breite(knopf));
     if antwort.clicked() {
-        eingabe_beenden(ui);
+        vergessen(ui.ctx());
         if antwort.has_focus() {
             // Der Knopf verschwindet gleich
             danach_waehlen(ui, "rfneu");
@@ -397,6 +402,7 @@ fn eigene_masse(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
 /// Feld für eine Seite in Pixeln. Was gilt, wirkt sofort. Solange getippt wird, bleibt stehen, was
 /// im Feld steht, auch „19“ oder nichts. Beim Verlassen steht dort wieder der gültige Wert.
 fn seite(ui: &mut Ui, lage: Rect, teil: &str, name: &str, wert: u32) -> Option<u32> {
+    verlauf_beginnen(ui.ctx(), teil);
     let feld = teile::id(teil);
     let merker = feld.with("getippt");
     // Nur wer tippt, sieht seinen Zwischenstand
