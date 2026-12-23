@@ -101,6 +101,9 @@ pub enum Befehl {
     Rueckgaengig,
     /// Klick in der Vorschauleiste (S18, S19)
     FotoZeigen(FotoId),
+    /// Foto aus der Vorschauleiste kurz groß laden, ohne es auszuwählen (S20). `None` lädt wieder
+    /// das aktuelle Foto und seine Nachfolger.
+    VorschauFotoZeigen(Option<FotoId>),
     /// Klick in der Ordnerliste (S21)
     ZuOrdnerSpringen(String),
     /// (S21, S41)

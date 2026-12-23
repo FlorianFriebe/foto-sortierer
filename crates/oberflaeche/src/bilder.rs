@@ -17,6 +17,8 @@ pub enum Fassung {
     Bearbeitet,
     /// wie [`Self::Klein`], mit Licht und Farbe
     KleinBearbeitet,
+    /// wie [`Self::Klein`], in Graustufen für abgelehnte Fotos in der Vorschauleiste
+    KleinGrau,
     /// blass und weich, liegt hinter dem Foto, das gerade dran ist
     Dahinter,
     /// was bei „Ganz“ neben dem Foto zu sehen ist, in der Form des fertigen Bildes
@@ -28,7 +30,10 @@ pub enum Fassung {
 impl Fassung {
     /// Lädt oder rechnet das Programm, sobald eine Ansicht danach fragt.
     const fn auf_anfrage(self) -> bool {
-        matches!(self, Self::Klein | Self::Dahinter | Self::Rand | Self::Text)
+        matches!(
+            self,
+            Self::Klein | Self::KleinGrau | Self::Dahinter | Self::Rand | Self::Text
+        )
     }
 }
 

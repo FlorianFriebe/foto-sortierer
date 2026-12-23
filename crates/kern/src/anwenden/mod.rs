@@ -369,6 +369,7 @@ impl Lauf<'_> {
             Befehl::Entscheiden(..)
             | Befehl::Rueckgaengig
             | Befehl::FotoZeigen(..)
+            | Befehl::VorschauFotoZeigen(..)
             | Befehl::ZuOrdnerSpringen(..)
             | Befehl::Vollansicht(..) => self.befehl_aussuchen(befehl),
             Befehl::VergleichOeffnen
