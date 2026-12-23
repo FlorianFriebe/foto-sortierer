@@ -8,25 +8,12 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 use kern::auswahl::FotoId;
+pub use kern::formate::{ENDUNGEN, ist_foto};
 use kern::namen::natuerlich;
 use kern::zustand::FotoInfo;
 
 use crate::orte::Orte;
 use crate::stand::eigene_dateien;
-
-/// Endungen, die als Foto gelten.
-pub const ENDUNGEN: [&str; 13] = [
-    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff", "gif", "heic", "heif",
-    "avif",
-];
-
-pub fn ist_foto(pfad: &Path) -> bool {
-    pfad.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ENDUNGEN
-            .iter()
-            .any(|bekannt| e.eq_ignore_ascii_case(bekannt))
-    })
-}
 
 #[derive(Debug)]
 pub struct Fund {
@@ -38,6 +25,16 @@ pub struct Fund {
     pub verschlossen: Vec<PathBuf>,
 }
 
+/// Der Ordner, den jemand mit `pfad` meint: er selbst, bei einer Datei der darum. Am Namen ist das
+/// nicht zu erkennen, deshalb sieht das am Datenträger nach und kann dauern.
+pub fn gemeinter_ordner(pfad: &Path) -> &Path {
+    if pfad.is_file() {
+        pfad.parent().unwrap_or(pfad)
+    } else {
+        pfad
+    }
+}
+
 /// Durchsucht `pfad` samt Unterordnern. Versteckte Ordner und `ziele` bleiben außen vor,
 /// ebenso jeder Unterordner, der Ziel einer anderen Auswahl war.
 ///
@@ -47,11 +44,7 @@ pub fn ordner_lesen(
     ziele: &[PathBuf],
     weiter: &mut dyn FnMut() -> bool,
 ) -> io::Result<Fund> {
-    let ordner = if pfad.is_file() {
-        pfad.parent().unwrap_or(pfad)
-    } else {
-        pfad
-    };
+    let ordner = gemeinter_ordner(pfad);
     let mut suche = Suche {
         ziele: ziele.iter().map(|z| vergleichbar(z)).collect(),
         wurzeln: vec![ordner.canonicalize()?],
@@ -197,6 +190,7 @@ fn info(pfad: PathBuf, daten: &Metadata) -> FotoInfo {
         breite: 0,
         hoehe: 0,
         zeit: zeit.naive_local(),
+        geaendert: zeit.timestamp_nanos_opt().unwrap_or_default(),
         aufnahme_bekannt: false,
         aehnlich: None,
         verwackelt: false,

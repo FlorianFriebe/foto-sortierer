@@ -6,7 +6,7 @@ use super::{Lauf, blaettern};
 use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{Schritt, setzen};
-use crate::zustand::{Ansicht, Vergleich};
+use crate::zustand::{Ansicht, Dabei, Vergleich};
 
 impl Lauf<'_> {
     pub(super) fn befehl_vergleich(&mut self, befehl: Befehl) {
@@ -64,9 +64,21 @@ impl Lauf<'_> {
     }
 
     pub(super) fn vergleich_fertig(&mut self) {
-        let Some(v) = self.z.vergleich.take_if(|v| !v.gewaehlt.is_empty()) else {
+        let Some(mut v) = self.z.vergleich.take_if(|v| !v.gewaehlt.is_empty()) else {
             return;
         };
+        // Während des Vergleichs kann sich gezeigt haben, dass ein Foto nicht zur Auswahl gehört.
+        v.fotos.retain(|f| self.dabei(f) != Dabei::Nein);
+        v.gewaehlt.retain(|f| v.fotos.contains(f));
+        if v.gewaehlt.is_empty() {
+            return self.foto_pruefen();
+        }
+        if let Some(grund) = v.gewaehlt.iter().find_map(|f| self.kein_ja(f)) {
+            // Die Gruppe bleibt offen, bis das feststeht oder jemand anders wählt.
+            v.gross.take_if(|f| !v.fotos.contains(f));
+            self.z.vergleich = Some(v);
+            return self.hinweis(grund);
+        }
         let vorher = self.ja_zahl();
         for foto in &v.gewaehlt {
             self.vorschlag_festhalten(foto);

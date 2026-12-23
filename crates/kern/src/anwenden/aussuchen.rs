@@ -1,10 +1,15 @@
 //! Aussuchen: entscheiden, zurücknehmen, springen.
 
 use super::Lauf;
-use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase};
+use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase, Sammeln};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{self, Schritt, setzen};
-use crate::zustand::{Ansicht, Werkzeug, ist_offen};
+use crate::zustand::{Ansicht, Dabei, Werkzeug, ist_offen};
+
+const LAGE_FEHLT: &str =
+    "Ob dieses Foto quer oder hochkant ist, steht erst fest, wenn es geladen ist.";
+const ZEIT_FEHLT: &str =
+    "Wann dieses Foto aufgenommen wurde, steht erst fest, wenn es geladen ist.";
 
 impl Lauf<'_> {
     pub(super) fn befehl_aussuchen(&mut self, befehl: Befehl) {
@@ -51,8 +56,16 @@ impl Lauf<'_> {
         let Some(foto) = self.aktuell() else {
             return;
         };
+        if self.dabei(&foto) == Dabei::Nein {
+            return self.foto_pruefen();
+        }
         if self.z.foto(&foto).is_none() {
             return self.hinweis(Hinweis::FotoNichtDa);
+        }
+        if entscheidung == Entscheidung::Ja
+            && let Some(grund) = self.kein_ja(&foto)
+        {
+            return self.hinweis(grund);
         }
         let vorher = self.ja_zahl();
         if entscheidung == Entscheidung::Ja {
@@ -74,6 +87,24 @@ impl Lauf<'_> {
         {
             self.z.werkzeug = None;
         }
+    }
+
+    /// Warum es für dieses Foto noch kein Ja gibt. Jedes Ja fragt hier nach. Ein Nein geht immer,
+    /// sonst käme an einem beschädigten Foto niemand vorbei.
+    pub(super) fn kein_ja(&self, foto: &FotoId) -> Option<Hinweis> {
+        if self.dabei(foto) == Dabei::Ja {
+            return None;
+        }
+        let Some(info) = self.z.foto(foto) else {
+            return Some(Hinweis::FotoNichtDa);
+        };
+        let eine_lage = self.z.aktiv().is_some_and(|a| a.sammeln != Sammeln::Beides);
+        let grund = if eine_lage && info.lage().is_none() {
+            LAGE_FEHLT
+        } else {
+            ZEIT_FEHLT
+        };
+        Some(Hinweis::Fehler(grund.into()))
     }
 
     /// Geht zum nächsten offenen Foto und meldet einen neuen Ordner.
@@ -136,6 +167,9 @@ impl Lauf<'_> {
             self.hinweis(Hinweis::WiederDa(anzahl));
         }
         match (self.z.ansicht, foto) {
+            (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {
+                self.foto_pruefen();
+            }
             (Ansicht::Aussuchen, Some(foto)) => self.zeigen(Some(foto)),
             (Ansicht::Aussuchen, None) => {
                 if let Some(foto) = self.aktuell() {

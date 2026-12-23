@@ -88,7 +88,14 @@ impl Probe {
     fn befehl(&mut self, b: Befehl) {
         let jetzt = self.z.jetzt;
         for auftrag in anwenden(&mut self.z, b, jetzt) {
-            if let Auftrag::OrdnerLesen { pfad, neu_fuer } = auftrag {
+            if let Auftrag::OrdnerKlaeren(pfade) = auftrag {
+                let klaeren = |pfad: PathBuf| {
+                    let ordner = ablage::suche::gemeinter_ordner(&pfad).to_owned();
+                    (pfad, ordner)
+                };
+                let geklaert = pfade.into_iter().map(klaeren).collect();
+                self.befehl(Befehl::Gemeldet(Meldung::OrdnerGeklaert(geklaert)));
+            } else if let Auftrag::OrdnerLesen { pfad, neu_fuer } = auftrag {
                 let fund = ablage::suche::ordner_lesen(&pfad, &[], &mut || true).unwrap();
                 self.befehl(Befehl::Gemeldet(Meldung::OrdnerGelesen {
                     ordner: fund.ordner.to_string_lossy().into_owned(),
@@ -277,6 +284,10 @@ fn zeitraum_und_lage_begrenzen_die_summe_und_den_start() {
     foto(ort.path(), "a.jpg");
     let mut p = Probe::neu();
     p.ziehen(&[ort.path()]);
+    // Welche Lage ein Foto hat, steht erst mit den Maßen fest.
+    let mut info = p.z.fotos(p.a())[0].clone();
+    (info.breite, info.hoehe) = image::image_dimensions(&info.pfad).unwrap();
+    p.befehl(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
     let alle = p.a().zeitraum;
     let mut frueher = alle;
     frueher.art = ZeitraumArt::Jahr;

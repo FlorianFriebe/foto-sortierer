@@ -28,6 +28,7 @@ fn fotos(ordner: &str, anzahl: i64) -> Vec<FotoInfo> {
             hoehe: 2000,
             zeit: uhr() - Duration::days(n),
             aufnahme_bekannt: true,
+            geaendert: 0,
             aehnlich: None,
             verwackelt: false,
             vorschlag: None,
@@ -63,8 +64,34 @@ impl Test {
     }
 
     fn waehlen(&mut self, ordner: &[&str]) -> Vec<Auftrag> {
+        let auftraege = self.gewaehlt(ordner);
+        self.klaeren(auftraege)
+    }
+
+    /// Gewählt, aber am Datenträger hat noch niemand nachgesehen.
+    fn gewaehlt(&mut self, ordner: &[&str]) -> Vec<Auftrag> {
         let pfade = ordner.iter().map(PathBuf::from).collect();
         self.los(Befehl::OrdnerHinzufuegen(pfade))
+    }
+
+    /// Sieht nach wie der Arbeiter. Fotos sind hier alle Pfade, die auf `.jpg` enden.
+    fn klaeren(&mut self, auftraege: Vec<Auftrag>) -> Vec<Auftrag> {
+        let mut rest = Vec::new();
+        for auftrag in auftraege {
+            let Auftrag::OrdnerKlaeren(pfade) = auftrag else {
+                rest.push(auftrag);
+                continue;
+            };
+            let ordner = |pfad: PathBuf| {
+                let text = pfad.to_str().unwrap();
+                let foto = text.to_lowercase().ends_with(".jpg");
+                let ordner = text.rsplit_once('\\').filter(|_| foto);
+                (pfad.clone(), ordner.map_or(pfad.clone(), |(o, _)| o.into()))
+            };
+            let geklaert = pfade.into_iter().map(ordner).collect();
+            rest.extend(self.los(Befehl::Gemeldet(Meldung::OrdnerGeklaert(geklaert))));
+        }
+        rest
     }
 
     fn gelesen(&mut self, ordner: &str, anzahl: i64, fuer: Option<&AuswahlId>) -> Vec<Auftrag> {
@@ -353,7 +380,7 @@ fn reihenfolge_stimmt_auch_mit_fehlenden_und_leeren_ordnern() {
     assert_eq!(t.ordner(), ["D:\\A", "D:\\B", "D:\\C"]);
 }
 
-/// Pfade sind immer solche von Windows, auch wenn die Tests woanders laufen.
+/// Welcher Ordner gemeint ist, sagt der Arbeiter. Es zählt genau das, vor und nach dem Haus.
 #[test]
 fn ein_foto_meint_seinen_ordner_mit_jedem_trenner() {
     for (foto, ordner) in [
@@ -366,11 +393,21 @@ fn ein_foto_meint_seinen_ordner_mit_jedem_trenner() {
         (r"D:\Rom.2024\Bilder", r"D:\Rom.2024\Bilder"),
         (r"D:\C\.jpg", r"D:\C\.jpg"),
     ] {
-        let mut t = Test::neu(Vec::new());
-        t.los(Befehl::NeueAuswahl);
-        t.waehlen(&[foto]);
-        t.los(Befehl::Startseite);
-        assert_eq!(t.z.auswahlen[0].ordner[0].pfad, ordner, "{foto}");
+        for vorher in [true, false] {
+            let mut t = Test::neu(Vec::new());
+            t.los(Befehl::NeueAuswahl);
+            t.gewaehlt(&[foto]);
+            let geklaert = vec![(PathBuf::from(foto), PathBuf::from(ordner))];
+            let geklaert = Befehl::Gemeldet(Meldung::OrdnerGeklaert(geklaert));
+            if vorher {
+                t.los(geklaert);
+                t.los(Befehl::Startseite);
+            } else {
+                t.los(Befehl::Startseite);
+                t.los(geklaert);
+            }
+            assert_eq!(t.z.auswahlen[0].ordner[0].pfad, ordner, "{foto}");
+        }
     }
 }
 
@@ -386,5 +423,5 @@ fn geschwister_werden_mit_jedem_trenner_erkannt() {
             _ => None,
         })
         .collect();
-    assert_eq!(gelesen, [r"D:\A\1.jpg", r"D:\B\1.jpg"]);
+    assert_eq!(gelesen, [r"D:\A", r"D:\B"]);
 }

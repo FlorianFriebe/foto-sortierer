@@ -1,9 +1,10 @@
 //! Ordner der Auswahl.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::Lauf;
+use super::ersetzen::vergleichbar;
 use crate::auswahl::{AuswahlId, Entscheidung, FotoId, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::namen::natuerlich;
@@ -15,15 +16,9 @@ impl Lauf<'_> {
         match befehl {
             Befehl::OrdnerSuchen => self.auftrag(Auftrag::OrdnerSuchen),
             Befehl::OrdnerHinzufuegen(pfade) => {
-                let neu_fuer = self.z.aktiv().map(|a| a.id.clone());
-                if neu_fuer.is_some() {
-                    for pfad in ohne_geschwister(pfade) {
-                        self.anfordern(&pfad);
-                        self.auftrag(Auftrag::OrdnerLesen {
-                            pfad,
-                            neu_fuer: neu_fuer.clone(),
-                        });
-                    }
+                let neue = self.anfordern(pfade);
+                if !neue.is_empty() {
+                    self.auftrag(Auftrag::OrdnerKlaeren(neue));
                 }
             }
             Befehl::OrdnerUmschalten(pfad) => {
@@ -132,80 +127,179 @@ impl Lauf<'_> {
         });
     }
 
-    /// Merkt sich, in welcher Reihenfolge Ordner gewählt wurden.
-    fn anfordern(&mut self, pfad: &Path) {
-        let pfad = gemeinter_ordner(pfad);
-        let Some(a) = self.z.aktiv() else {
-            return;
+    /// Merkt sich, in welcher Reihenfolge gewählt wurde. Zurück kommt, was davon noch zu klären ist.
+    fn anfordern(&mut self, mut pfade: Vec<PathBuf>) -> Vec<PathBuf> {
+        let Some(auswahl) = self.z.aktiv().map(|a| a.id.clone()) else {
+            return Vec::new();
         };
-        if a.ordner.iter().any(|o| o.pfad == pfad) {
-            return;
-        }
-        let auswahl = a.id.clone();
         let alle = &mut self.z.angefordert;
-        alle.retain(|x| {
-            x.stand == AnforderungStand::Laeuft || x.auswahl != auswahl || x.pfad != pfad
+        let unterwegs = alle.iter().filter(|x| x.auswahl == auswahl && !x.geklaert);
+        let mut unterwegs: HashSet<_> = unterwegs.map(|x| vergleichbar(&x.pfad)).collect();
+        pfade.retain(|pfad| {
+            let pfad = pfad.to_string_lossy().into_owned();
+            let neu = unterwegs.insert(vergleichbar(&pfad));
+            if neu {
+                alle.push(Anforderung {
+                    auswahl: auswahl.clone(),
+                    pfad,
+                    geklaert: false,
+                    stand: AnforderungStand::Laeuft,
+                });
+            }
+            neu
         });
-        let neu = Anforderung {
-            auswahl,
-            pfad,
-            stand: AnforderungStand::Laeuft,
+        pfade
+    }
+
+    /// Erst jetzt steht fest, welche Ordner gewählt sind. Jeder wird einmal gelesen, auch wenn viele
+    /// Fotos daraus und er selbst dabei waren.
+    pub(super) fn ordner_geklaert(&mut self, pfade: Vec<(PathBuf, PathBuf)>) {
+        for (pfad, ordner) in pfade {
+            let pfad = pfad.to_string_lossy();
+            let name = ordner.to_string_lossy();
+            if pfad != name {
+                self.liste_berichtigen(&pfad, &name);
+            }
+            while let Some(nr) = {
+                let mut alle = self.z.angefordert.iter();
+                alle.position(|x| !x.geklaert && x.pfad == pfad)
+            } {
+                if let Some(auftrag) = self.anforderung_geklaert(nr, &ordner) {
+                    self.auftrag(auftrag);
+                }
+            }
+        }
+    }
+
+    /// Die Anforderung meint diesen Ordner. `None`: Er wird für ihre Auswahl schon gelesen.
+    fn anforderung_geklaert(&mut self, nr: usize, ordner: &Path) -> Option<Auftrag> {
+        let mut neu = self.z.angefordert.remove(nr);
+        let mut auswahlen = self.z.auswahlen.iter().chain(&self.z.entwurf);
+        let a = auswahlen.find(|a| a.id == neu.auswahl)?;
+        let name = ordner.to_string_lossy();
+        let gleich = |pfad: &str| vergleichbar(pfad) == vergleichbar(&name);
+        let gelistet = a.ordner.iter().find(|o| gleich(&o.pfad));
+
+        let alle = &mut self.z.angefordert;
+        let mut derselbe = alle
+            .iter_mut()
+            .filter(|x| x.geklaert && x.auswahl == neu.auswahl && gleich(&x.pfad));
+        if let Some(laeuft) = derselbe.find(|x| x.stand != AnforderungStand::Da) {
+            if neu.stand != AnforderungStand::Uebernommen
+                && laeuft.stand == AnforderungStand::Uebernommen
+            {
+                // Noch einmal gewählt, da ist auch eine Antwort fällig.
+                laeuft.stand = AnforderungStand::Erneut;
+            }
+            return None;
+        }
+        // Windows unterscheidet Groß und Klein nicht. Es bleibt bei der Schreibweise der Liste.
+        let pfad = gelistet.map_or_else(|| ordner.to_owned(), |o| PathBuf::from(&o.pfad));
+        neu.pfad = pfad.to_string_lossy().into_owned();
+        neu.geklaert = true;
+        if neu.stand != AnforderungStand::Uebernommen {
+            neu.stand = if gelistet.is_some() {
+                AnforderungStand::Erneut
+            } else {
+                AnforderungStand::Laeuft
+            };
+        }
+        let neu_fuer = Some(neu.auswahl.clone());
+        let veraltet = |x: &Anforderung| {
+            neu.stand == AnforderungStand::Laeuft
+                && x.geklaert
+                && x.auswahl == neu.auswahl
+                && x.pfad == neu.pfad
         };
-        if !alle.contains(&neu) {
-            alle.push(neu);
+        let davor = alle[..nr].iter().filter(|x| veraltet(x)).count();
+        alle.retain(|x| !veraltet(x));
+        alle.insert(nr - davor, neu);
+        Some(Auftrag::OrdnerLesen { pfad, neu_fuer })
+    }
+
+    /// Eine Auswahl wurde verlassen, bevor feststand, dass `pfad` eine Datei ist. In ihre Liste
+    /// gehört der Ordner darum.
+    fn liste_berichtigen(&mut self, pfad: &str, ordner: &str) {
+        self.z.nicht_erreichbar.remove(pfad);
+        let mut geaendert = Vec::new();
+        for a in &mut self.z.auswahlen {
+            if berichtigen(&mut a.ordner, pfad, ordner) {
+                geaendert.push(a.id.clone());
+            }
+        }
+        if let Some(a) = &mut self.z.entwurf {
+            berichtigen(&mut a.ordner, pfad, ordner);
+        }
+        for id in geaendert {
+            self.auftrag(Auftrag::StandSichern(id));
         }
     }
 
     /// Die aktive Auswahl wird verlassen. Was für sie noch gelesen wird, kommt schon jetzt in ihre
-    /// Liste, sonst ginge es verloren.
+    /// Liste, sonst ginge es verloren. Ungeklärtes steht dort so, wie es gewählt wurde.
     pub(super) fn ordner_uebernehmen(&mut self) {
-        let Some(id) = self.z.aktiv().map(|a| a.id.clone()) else {
-            return;
-        };
-        let offene: Vec<_> = self
-            .z
-            .angefordert
-            .iter_mut()
-            .filter(|x| x.auswahl == id && x.stand == AnforderungStand::Laeuft)
-            .map(|x| {
-                x.stand = AnforderungStand::Uebernommen;
-                x.pfad.clone()
-            })
-            .collect();
-        for pfad in offene {
-            self.einordnen(pfad);
-        }
-    }
-
-    /// Trägt einen Ordner in die aktive Auswahl ein, vor allen, die nach ihm gewählt wurden.
-    fn einordnen(&mut self, pfad: String) {
         let Some(a) = self.z.aktiv() else {
             return;
         };
-        let rang = |pfad: &str| {
-            let mut alle = self.z.angefordert.iter();
-            alle.position(|x| x.auswahl == a.id && x.pfad == pfad)
+        let id = a.id.clone();
+        let gelistet: HashSet<_> = a.ordner.iter().map(|o| vergleichbar(&o.pfad)).collect();
+        let mut offene = Vec::new();
+        for x in &mut self.z.angefordert {
+            if x.auswahl != id || x.stand != AnforderungStand::Laeuft {
+                continue;
+            }
+            if gelistet.contains(&vergleichbar(&x.pfad)) {
+                x.stand = AnforderungStand::Erneut;
+            } else {
+                x.stand = AnforderungStand::Uebernommen;
+                offene.push(x.pfad.clone());
+            }
+        }
+        self.einordnen(offene);
+    }
+
+    /// Trägt Ordner in die aktive Auswahl ein, jeden vor allen, die nach ihm gewählt wurden.
+    fn einordnen(&mut self, pfade: Vec<String>) {
+        let Some(a) = self.z.aktiv().filter(|_| !pfade.is_empty()) else {
+            return;
         };
-        let spaeter = rang(&pfad).and_then(|hier| {
-            let mut ordner = a.ordner.iter();
-            ordner.position(|o| rang(&o.pfad).is_some_and(|r| r > hier))
+        let mut raenge: HashMap<String, usize> = HashMap::new();
+        for (nr, x) in self.z.angefordert.iter().enumerate() {
+            let zaehlt = matches!(
+                x.stand,
+                AnforderungStand::Da | AnforderungStand::Uebernommen
+            );
+            if zaehlt && x.auswahl == a.id {
+                raenge.entry(x.pfad.clone()).or_insert(nr);
+            }
+        }
+        self.auswahl(|a| {
+            for pfad in pfade {
+                let hier = raenge.get(&pfad);
+                let spaeter = |o: &OrdnerWahl| hier.is_some() && raenge.get(&o.pfad) > hier;
+                let stelle = a.ordner.iter().position(spaeter);
+                let stelle = stelle.unwrap_or(a.ordner.len());
+                a.ordner.insert(stelle, OrdnerWahl::neu(pfad));
+            }
         });
-        let stelle = spaeter.unwrap_or(a.ordner.len());
-        self.auswahl(|a| a.ordner.insert(stelle, OrdnerWahl::neu(pfad)));
     }
 
     /// Ein Ordner ist gelesen oder nicht erreichbar. Stand er schon vorher in der Liste, weil die
     /// Auswahl verlassen wurde, sagt das `true`. Ohne `fuer` gilt es für alle Auswahlen.
     pub(super) fn anforderung_erledigt(&mut self, pfad: &str, fuer: Option<&AuswahlId>) -> bool {
-        let pfad = gemeinter_ordner(Path::new(pfad));
-        let gemeint = |x: &Anforderung| x.pfad == pfad && fuer.is_none_or(|id| x.auswahl == *id);
-        let alle = &mut self.z.angefordert;
-        let vorher = alle.len();
-        alle.retain(|x| x.stand != AnforderungStand::Uebernommen || !gemeint(x));
-        let uebernommen = alle.len() < vorher;
-        for x in alle.iter_mut().filter(|x| gemeint(x)) {
+        let gemeint = |x: &Anforderung| {
+            x.geklaert && x.pfad == pfad && fuer.is_none_or(|id| x.auswahl == *id)
+        };
+        let mut uebernommen = false;
+        self.z.angefordert.retain_mut(|x| {
+            if !gemeint(x) {
+                return true;
+            }
+            uebernommen |= x.stand == AnforderungStand::Uebernommen;
+            let zaehlt = matches!(x.stand, AnforderungStand::Laeuft | AnforderungStand::Da);
             x.stand = AnforderungStand::Da;
-        }
+            zaehlt
+        });
         uebernommen
     }
 
@@ -217,20 +311,57 @@ impl Lauf<'_> {
         }
     }
 
+    /// Nimmt die Fotos eines Ordners auf. Was über eines schon ermittelt ist, gilt weiter, solange
+    /// sich seine Datei nicht geändert hat.
+    pub(super) fn in_den_bestand(&mut self, ordner: String, mut fotos: Vec<FotoInfo>) {
+        if let Some(bisher) = self.z.bestand.get(&ordner) {
+            let bisher: HashMap<_, _> = bisher.iter().map(|f| (&f.id, f)).collect();
+            for foto in &mut fotos {
+                if let Some(bekannt) = bisher.get(&foto.id)
+                    && bekannt.geaendert == foto.geaendert
+                {
+                    foto.angaben_von(bekannt);
+                }
+            }
+        }
+        // Dasselbe Foto kann auch über einen anderen Ordner bekannt sein, mit altem Inhalt.
+        let neue: HashMap<_, _> = fotos.iter().map(|f| (&f.id, f)).collect();
+        for (_, andere) in self.z.bestand.iter_mut().filter(|(o, _)| **o != ordner) {
+            let mut umsortieren = false;
+            for foto in andere.iter_mut() {
+                if let Some(neu) = neue.get(&foto.id)
+                    && neu.geaendert != foto.geaendert
+                {
+                    foto.angaben_von(neu);
+                    umsortieren = true;
+                }
+            }
+            if umsortieren {
+                sortieren(andere);
+            }
+        }
+        sortieren(&mut fotos);
+        self.z.bestand.insert(ordner, fotos);
+    }
+
     pub(super) fn ordner_gelesen(
         &mut self,
         ordner: String,
-        mut fotos: Vec<FotoInfo>,
+        fotos: Vec<FotoInfo>,
         neu_fuer: Option<AuswahlId>,
     ) {
         let name = OrdnerWahl::neu(ordner.as_str()).name().to_owned();
         let fuer_aktive = neu_fuer.is_some() && self.z.aktiv().map(|a| &a.id) == neu_fuer.as_ref();
         if fuer_aktive && fotos.is_empty() {
+            if let Some(bisher) = self.z.bestand.get_mut(&ordner) {
+                // Er war schon gelesen und ist inzwischen leer.
+                bisher.clear();
+                self.auftrag(Auftrag::Auswerten(ordner));
+            }
             return self.hinweis(Hinweis::OrdnerOhneFotos(name));
         }
         let anzahl = fotos.len();
-        sortieren(&mut fotos);
-        self.z.bestand.insert(ordner.clone(), fotos);
+        self.in_den_bestand(ordner.clone(), fotos);
         self.auftrag(Auftrag::Auswerten(ordner.clone()));
         if fuer_aktive {
             let schon_da = self
@@ -240,72 +371,31 @@ impl Lauf<'_> {
             if schon_da {
                 return self.hinweis(Hinweis::OrdnerSchonDa(name));
             }
-            self.einordnen(ordner);
+            self.einordnen(vec![ordner]);
             self.hinweis(Hinweis::OrdnerDabei {
                 name,
                 fotos: anzahl,
             });
-        } else if self.z.ansicht == Ansicht::Aussuchen {
-            // erst jetzt ist bekannt, welche Fotos es gibt
-            let ort = self.z.aktuell().and_then(|id| self.z.ordner_von(id));
-            let hier = ort == Some(ordner.as_str());
-            let unbekannt = ort.is_none();
-            let alle_da = self.z.aktiv().is_some_and(|a| self.z.alles_gelesen(a));
-            if hier || unbekannt && alle_da {
-                self.foto_pruefen();
-            }
         }
     }
 }
 
-/// Trennt Ordner und Dateiname. Es sind Pfade von Windows, `Path` kennt `\` aber nur dort als
-/// Trenner. Der Ordner endet nur dann mit einem, wenn er sonst etwas anderes hieße, wie bei `D:\`
-/// und der Freigabe `\\nas\fotos\`.
-fn zerlegen(pfad: &str) -> (&str, &str) {
-    const TRENNER: [char; 2] = ['\\', '/'];
-    let Some(stelle) = pfad.rfind(TRENNER) else {
-        return ("", pfad);
+/// Ersetzt `pfad` in der Liste durch den Ordner. Steht der schon darin, bleibt nur ein Eintrag, an
+/// der vorderen Stelle. `false`: `pfad` kam nicht vor.
+fn berichtigen(liste: &mut Vec<OrdnerWahl>, pfad: &str, ordner: &str) -> bool {
+    let Some(nr) = liste.iter().position(|o| o.pfad == pfad) else {
+        return false;
     };
-    let ordner = pfad[..stelle].trim_end_matches(TRENNER);
-    let freigabe = pfad
-        .strip_prefix(r"\\")
-        .or_else(|| pfad.strip_prefix("//"))
-        .is_some_and(|_| {
-            let mut teile = ordner.split(TRENNER).filter(|teil| !teil.is_empty());
-            teile.by_ref().take(2).count() == 2 && teile.next().is_none()
-        });
-    let wurzel = ordner.is_empty() || ordner.ends_with(':') || freigabe;
-    // Der Trenner ist immer ein Byte lang.
-    let ende = ordner.len() + usize::from(wurzel);
-    (&pfad[..ende], &pfad[stelle + 1..])
-}
-
-/// Zieht jemand ein Foto hinein, ist sein Ordner gemeint.
-fn gemeinter_ordner(pfad: &Path) -> String {
-    let pfad = pfad.to_string_lossy();
-    if ist_foto(&pfad) {
-        zerlegen(&pfad).0.to_owned()
+    let gleich = |o: &OrdnerWahl| o.pfad != pfad && vergleichbar(&o.pfad) == vergleichbar(ordner);
+    if let Some(da) = liste.iter().position(gleich) {
+        let gewaehlt = liste[nr].gewaehlt;
+        liste[da].gewaehlt |= gewaehlt;
+        liste.swap(nr.min(da), da);
+        liste.remove(nr.max(da));
     } else {
-        pfad.into_owned()
+        ordner.clone_into(&mut liste[nr].pfad);
     }
-}
-
-fn ist_foto(pfad: &str) -> bool {
-    // Was hier fehlt, wird nur öfter gelesen. Welche Fotos zählen, entscheidet `ablage::suche`.
-    const FOTOS: [&str; 7] = ["jpg", "jpeg", "png", "heic", "webp", "tif", "tiff"];
-    let endung = zerlegen(pfad).1.rsplit_once('.');
-    endung.is_some_and(|(name, e)| {
-        !name.is_empty() && FOTOS.iter().any(|foto| e.eq_ignore_ascii_case(foto))
-    })
-}
-
-/// Von Fotos aus demselben Ordner nur das erste: Es zählt ohnehin der Ordner. Sonst liest das
-/// Programm ihn für jedes gezogene Foto noch einmal.
-fn ohne_geschwister(mut pfade: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut ordner = HashSet::new();
-    pfade
-        .retain(|pfad| !ist_foto(&pfad.to_string_lossy()) || ordner.insert(gemeinter_ordner(pfad)));
-    pfade
+    true
 }
 
 /// Fotos kommen nach Aufnahmezeit, bei gleicher Zeit nach dem Namen.

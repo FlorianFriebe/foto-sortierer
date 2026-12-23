@@ -252,6 +252,9 @@ pub enum Befehl {
 /// Ergebnis eines Arbeiters.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Meldung {
+    /// Zu jedem Pfad der Ordner, der gemeint ist: er selbst oder bei einer Datei der darum. Kommt
+    /// auch, wenn erst das Lesen zeigt, dass ein gemerkter Pfad eine Datei ist.
+    OrdnerGeklaert(Vec<(PathBuf, PathBuf)>),
     OrdnerGelesen {
         ordner: String,
         fotos: Vec<FotoInfo>,
@@ -326,6 +329,8 @@ pub enum Auftrag {
     /// Gespeicherten Stand in den Papierkorb legen
     StandAblegen(AuswahlId),
     EinstellungenSichern,
+    /// Am Datenträger nachsehen, ob das Dateien oder Ordner sind. Der Name verrät es nicht.
+    OrdnerKlaeren(Vec<PathBuf>),
     OrdnerLesen {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,

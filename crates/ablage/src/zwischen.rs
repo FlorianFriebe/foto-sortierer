@@ -45,6 +45,9 @@ pub struct Gemerkt {
     /// 0 solange unbekannt
     pub breite: u32,
     pub hoehe: u32,
+    /// [`FotoInfo::geaendert`] beim Ermitteln. Frühere Fassungen haben das nicht gemerkt.
+    #[serde(default)]
+    pub geaendert: Option<i64>,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -58,12 +61,19 @@ impl From<Kopf> for Gemerkt {
             aufnahme_bekannt: aus_foto,
             breite,
             hoehe,
+            geaendert: None,
             mehr: Mehr::new(),
         }
     }
 }
 
 impl Gemerkt {
+    /// Gelten die Angaben noch, oder hat sich die Datei inzwischen geändert? Die Kennung allein
+    /// genügt nicht, sie kennt nur ganze Sekunden.
+    pub fn gilt_fuer(&self, geaendert: i64) -> bool {
+        self.geaendert == Some(geaendert)
+    }
+
     pub fn eintragen(&self, info: &mut FotoInfo) {
         info.zeit = self.zeit;
         info.aufnahme_bekannt = self.aufnahme_bekannt;

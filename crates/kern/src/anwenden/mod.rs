@@ -9,7 +9,7 @@ mod licht;
 mod meldungen;
 mod ordner;
 mod programm;
-mod start;
+pub(crate) mod start;
 mod text;
 mod uebergabe;
 mod uebernahme;
@@ -19,7 +19,7 @@ mod zuschnitt;
 
 use crate::auswahl::{Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
-use crate::zustand::{Ansehen, Ansicht, Werkzeug, Zeit, Zustand, ist_offen};
+use crate::zustand::{Ansehen, Ansicht, Dabei, Werkzeug, Zeit, Zustand, ist_offen};
 
 /// Längere Pausen zählen nicht zur Dauer des Aussuchens.
 const PAUSE_MS: u64 = 60_000;
@@ -226,24 +226,58 @@ impl Lauf<'_> {
         let Some(auswahl) = self.z.aktiv() else {
             return;
         };
-        let fotos = self.z.fotos(auswahl);
-        if fotos.is_empty() {
-            // noch nicht eingelesen
-            return;
-        }
-        if let Some(id) = auswahl.aktuell.as_ref()
-            && ist_offen(auswahl, id)
-        {
-            if fotos.iter().any(|f| f.id == *id) {
-                return self.zeigen(Some(id.clone()));
+        let gemerkt = auswahl.aktuell.as_ref();
+        let raus = gemerkt.is_some_and(|id| self.z.dabei(auswahl, id) == Dabei::Nein);
+        if !raus {
+            if let Some(id) = gemerkt.filter(|id| ist_offen(auswahl, id)) {
+                // Fehlt es, lädt sein Ordner noch oder ist nicht erreichbar (S12).
+                if self.z.foto(id).is_some() {
+                    self.zeigen(Some(id.clone()));
+                }
+                return;
             }
-            if ordner_noch_offen(self.z, auswahl, id) {
-                // Ordner des gemerkten Fotos lädt noch oder ist nicht erreichbar (S12)
+            if self.z.fotos(auswahl).is_empty() {
+                // noch nicht eingelesen
                 return;
             }
         }
         let foto = self.erstes_offenes();
         self.zeigen(foto);
+    }
+
+    /// Das gemerkte Foto ist eingelesen.
+    fn aktuelles_da(&self) -> bool {
+        self.z.aktuell().is_some_and(|id| self.z.foto(id).is_some())
+    }
+
+    /// Läuft nach jeder Änderung am Bestand: Gibt es ein offenes Foto, ist auch eines aktiv, und
+    /// was nicht mehr zur Auswahl gehört, bleibt nicht stehen. `war_da` ist
+    /// [`Self::aktuelles_da`] von vorher.
+    fn aktives_foto_sichern(&mut self, war_da: bool) {
+        if self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        match &a.aktuell {
+            Some(id) if self.z.dabei(a, id) == Dabei::Nein => {
+                self.z.vergleich = None;
+                self.foto_pruefen();
+            }
+            Some(_) if !war_da && self.aktuelles_da() => self.foto_pruefen(),
+            Some(_) => {}
+            None => {
+                if let Some(foto) = self.erstes_offenes() {
+                    self.zeigen(Some(foto));
+                }
+            }
+        }
+    }
+
+    fn dabei(&self, foto: &FotoId) -> Dabei {
+        let auswahl = self.z.aktiv();
+        auswahl.map_or(Dabei::Nein, |a| self.z.dabei(a, foto))
     }
 
     fn ansicht(&mut self, ansicht: Ansicht) {
@@ -264,8 +298,8 @@ impl Lauf<'_> {
         self.z.ansicht = ansicht;
         if ansicht == Ansicht::Aussuchen {
             match self.aktuell() {
-                Some(foto) => self.laden(foto),
-                None => self.foto_pruefen(),
+                Some(foto) if self.dabei(&foto) != Dabei::Nein => self.laden(foto),
+                _ => self.foto_pruefen(),
             }
         }
     }
@@ -420,18 +454,6 @@ impl Lauf<'_> {
             Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
         }
     }
-}
-
-/// Liegt `id` in einem gewählten Ordner der Auswahl, der noch nicht eingelesen ist?
-fn ordner_noch_offen(z: &Zustand, auswahl: &Auswahl, id: &FotoId) -> bool {
-    let Some((foto_pfad, _)) = start::foto_id_teile(id) else {
-        return false;
-    };
-    auswahl
-        .ordner
-        .iter()
-        .filter(|o| o.gewaehlt && !z.bestand.contains_key(&o.pfad))
-        .any(|o| start::relativ_zu(foto_pfad, &start::ohne_laufwerk(&o.pfad)).is_some())
 }
 
 /// Entfernt den Eintrag, wenn es ihn gibt.

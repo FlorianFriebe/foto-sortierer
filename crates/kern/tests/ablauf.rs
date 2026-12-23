@@ -109,6 +109,7 @@ fn fotos(ordner: &str, anzahl: u32) -> Vec<FotoInfo> {
                 hoehe,
                 zeit: uhr() - Duration::days(400 - i64::from(n) * 30),
                 aufnahme_bekannt: true,
+                geaendert: 0,
                 aehnlich: (ordner.ends_with("Meer") && (2..5).contains(&n)).then_some(1),
                 verwackelt: false,
                 vorschlag: None,
@@ -328,6 +329,7 @@ fn unbekannte_felder_bleiben_auf_allen_ebenen_erhalten() {
     wert["text"]["neu"] = true.into();
     wert["text"]["stil"]["neu"] = 4.into();
     wert["ablage"]["neu"] = 5.into();
+    wert["rahmen"]["neu"] = "acht".into();
     wert["fotos"][&foto]["neu"] = 6.into();
     wert["fotos"][&foto]["bearbeitung"]["neu"] = serde_json::json!({ "tief": [7] });
     let geladen: Auswahl = serde_json::from_value(wert.clone()).unwrap();

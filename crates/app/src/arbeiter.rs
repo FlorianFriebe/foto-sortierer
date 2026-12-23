@@ -5,6 +5,7 @@
 //! [`Arbeiter::verarbeiten`] holt fertige Ergebnisse ab, einmal je gezeichnetem Bild.
 
 mod aehnlich;
+mod lesen;
 mod schlange;
 mod schreiber;
 #[cfg(test)]
@@ -34,6 +35,7 @@ use kern::umzug::Zielkennungen;
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
+use lesen::Neueste;
 use schlange::{Arbeit, Faeden, Schlange, Stufe, kopf};
 use schreiber::{Abgleich, Post, Schreiber};
 use werkstatt::Werkstatt;
@@ -55,13 +57,18 @@ enum Ergebnis {
         vorschlag: Option<[f32; 2]>,
     },
     Horizont(FotoId, Option<f32>),
+    /// Zu jedem gewählten Pfad der Ordner, der gemeint ist
+    Geklaert(Vec<(PathBuf, PathBuf)>),
+    /// `nr` ist die laufende Nummer der Arbeit, auch bei den folgenden.
     Ordner {
+        nr: u64,
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
         fund: io::Result<Fund>,
     },
     /// Ordner, der in dieser Auswahl `alt` ersetzen soll
     Ersatz {
+        nr: u64,
         pfad: PathBuf,
         auswahl: AuswahlId,
         alt: String,
@@ -70,6 +77,7 @@ enum Ergebnis {
     Angaben(Vec<(FotoId, Gemerkt)>),
     /// Der Ordner ist ausgewertet.
     OrdnerBereit {
+        nr: u64,
         ordner: String,
         /// Fotos, deren Angaben sich lesen ließen
         mit_angaben: HashSet<FotoId>,
@@ -129,6 +137,7 @@ pub struct Arbeiter {
     zwischen: Arc<Zwischen>,
     /// Fertig ausgewertete Ordner mit den Fotos, deren Angaben sich lesen ließen
     ausgewertet: HashMap<String, HashSet<FotoId>>,
+    neueste: Neueste,
     /// Auswahlen mit einem Ja, für das noch die Maße des Fotos fehlen
     unvollstaendig: BTreeSet<AuswahlId>,
     /// Auswahlen, deren Zielordner zuletzt nicht erreichbar war
@@ -190,6 +199,7 @@ impl Arbeiter {
             aehnlich,
             zwischen,
             ausgewertet: HashMap::new(),
+            neueste: Neueste::default(),
             unvollstaendig: BTreeSet::new(),
             gescheitert: BTreeSet::new(),
             stoerungen: BTreeMap::new(),
@@ -247,9 +257,9 @@ impl Arbeiter {
                             neu_fuer: None,
                         }
                         .kennung();
-                        if !schlange.starten(kennung.clone()) {
+                        let Some(nr) = schlange.starten(kennung.clone()) else {
                             continue;
-                        }
+                        };
                         let fund = catch_unwind(AssertUnwindSafe(|| {
                             werkstatt.ordner_lesen(&pfad, &ziele, &mut || schlange.weiter())
                         }))
@@ -258,6 +268,7 @@ impl Arbeiter {
                         });
                         schlange.fertig(&kennung);
                         bote.senden(Ergebnis::Ordner {
+                            nr,
                             pfad,
                             neu_fuer: None,
                             fund,
@@ -508,6 +519,7 @@ impl Arbeiter {
                     self.unvollstaendig.remove(&id);
                     self.post.ablegen(id);
                 }
+                Auftrag::OrdnerKlaeren(pfade) => lesen::klaeren(&self.schlange, pfade),
                 Auftrag::OrdnerLesen { pfad, neu_fuer } => {
                     let arbeit = Arbeit::Ordner {
                         pfad,
@@ -528,7 +540,9 @@ impl Arbeiter {
                 Auftrag::Auswerten(ordner) => {
                     self.ausgewertet.remove(&ordner);
                     let fotos = z.bestand.get(&ordner).into_iter().flatten();
-                    let fotos = fotos.map(|f| (f.id.clone(), f.pfad.clone())).collect();
+                    let fotos = fotos
+                        .map(|f| (f.id.clone(), f.pfad.clone(), f.geaendert))
+                        .collect();
                     let arbeit = Arbeit::Angaben { ordner, fotos };
                     self.schlange.einreihen(Stufe::Nebenbei, arbeit);
                 }
@@ -710,23 +724,43 @@ impl Arbeiter {
                 meldungen
             }
             Ergebnis::Horizont(foto, grad) => vec![Meldung::HorizontGefunden { foto, grad }],
+            Ergebnis::Geklaert(pfade) => vec![Meldung::OrdnerGeklaert(pfade)],
             Ergebnis::Ordner {
+                nr,
                 pfad,
                 neu_fuer,
                 fund,
-            } => ordner_meldungen(&pfad, neu_fuer, fund),
+            } => {
+                // Gemerkt war eine Datei, weil das Programm vor dem Klären endete. Das stimmt auch
+                // dann, wenn die Liste der Fotos schon überholt ist.
+                let datei = fund.as_ref().ok().filter(|f| f.ordner != pfad);
+                let geklaert = datei.map(|f| vec![(pfad.clone(), f.ordner.clone())]);
+                let mut meldungen: Vec<_> =
+                    geklaert.map(Meldung::OrdnerGeklaert).into_iter().collect();
+                if let Some(fund) = self.neueste.lesen(z, nr, &pfad, neu_fuer.as_ref(), fund) {
+                    meldungen.extend(ordner_meldungen(&pfad, neu_fuer, fund));
+                }
+                meldungen
+            }
             Ergebnis::Ersatz {
+                nr,
                 pfad,
                 auswahl,
                 alt,
                 fund,
-            } => ersatz_meldungen(&pfad, auswahl, alt, fund),
+            } => {
+                let fund = self.neueste.lesen(z, nr, &pfad, Some(&auswahl), fund);
+                fund.map_or(Vec::new(), |fund| {
+                    ersatz_meldungen(&pfad, auswahl, alt, fund)
+                })
+            }
             Ergebnis::Angaben(angaben) => {
                 let angaben: HashMap<_, _> = angaben.into_iter().collect();
                 let mut gesehen = HashSet::new();
                 let neue = z.bestand.values().flatten().filter_map(|info| {
                     let mut neu = info.clone();
-                    let mut angaben = angaben.get(&info.id)?.clone();
+                    let angaben = angaben.get(&info.id)?;
+                    let mut angaben = angaben.gilt_fuer(info.geaendert).then(|| angaben.clone())?;
                     if angaben.breite == 0 {
                         // Bei HEIC sind die Maße erst nach dem Laden bekannt.
                         (angaben.breite, angaben.hoehe) = (info.breite, info.hoehe);
@@ -744,7 +778,14 @@ impl Arbeiter {
                 self.aehnlich.schaerfe(foto, schaerfe);
                 Vec::new()
             }
+            // Inzwischen neu gelesen, die nächste Auswertung kommt noch.
+            Ergebnis::OrdnerBereit { nr, ordner, .. }
+                if !self.neueste.bereit(&ordner, nr) || self.schlange.wertet_aus(&ordner) =>
+            {
+                Vec::new()
+            }
             Ergebnis::OrdnerBereit {
+                nr: _,
                 ordner,
                 mit_angaben,
                 merkmale,

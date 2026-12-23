@@ -4,34 +4,39 @@ use std::collections::HashMap;
 
 use super::Lauf;
 use super::ordner::sortieren;
-use super::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Hinweis, Meldung};
 use crate::zustand::{Ansicht, FotoInfo, OrdnerFehler};
 
 impl Lauf<'_> {
     pub(super) fn gemeldet(&mut self, meldung: Meldung) {
+        let bestand = matches!(
+            meldung,
+            Meldung::OrdnerGeklaert(_)
+                | Meldung::OrdnerGelesen { .. }
+                | Meldung::ErsatzGelesen { .. }
+                | Meldung::FotoAusgewertet(_)
+                | Meldung::FotosAusgewertet(_)
+        );
+        let war_da = bestand && self.aktuelles_da();
+        self.eintragen(meldung);
+        if bestand {
+            self.aktives_foto_sichern(war_da);
+        }
+    }
+
+    fn eintragen(&mut self, meldung: Meldung) {
         match meldung {
+            Meldung::OrdnerGeklaert(pfade) => self.ordner_geklaert(pfade),
             Meldung::OrdnerGelesen {
                 ordner,
                 fotos,
                 neu_fuer,
             } => {
-                let ordner_norm = ohne_laufwerk(&ordner);
                 let neu_fuer = neu_fuer.filter(|id| !self.anforderung_erledigt(&ordner, Some(id)));
-                let war_neu = neu_fuer.is_some();
                 self.z.nicht_erreichbar.remove(&ordner);
                 self.ordner_gelesen(ordner, fotos, neu_fuer);
                 self.anforderungen_aufraeumen();
-                if !war_neu
-                    && self.z.ansicht == Ansicht::Aussuchen
-                    && let Some(id) = self.z.aktuell()
-                    && self.z.foto(id).is_none()
-                    && foto_id_teile(id)
-                        .is_some_and(|(pfad, _)| relativ_zu(pfad, &ordner_norm).is_some())
-                {
-                    self.foto_pruefen();
-                }
             }
             Meldung::OrdnerNichtErreichbar {
                 ordner,

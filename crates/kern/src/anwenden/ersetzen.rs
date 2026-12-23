@@ -2,17 +2,16 @@
 //!
 //! Wiedererkannt wird ein Foto am Pfad innerhalb des Ordners, an Größe und Änderungszeit.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::Lauf;
-use super::ordner::sortieren;
 use super::start::{ohne_laufwerk, relativ_zu};
 use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::umzug::{bekannte, vertauschen};
 use crate::verlauf::Schritt;
-use crate::zustand::{Ansicht, Ersetzung, FotoInfo, StartSchritt, Zustand};
+use crate::zustand::{Ersetzung, FotoInfo, StartSchritt, Zustand};
 
 impl Lauf<'_> {
     pub(super) fn befehl_ersetzen(&mut self, befehl: Befehl) {
@@ -72,7 +71,7 @@ impl Lauf<'_> {
         id: AuswahlId,
         alt: String,
         neu: String,
-        mut fotos: Vec<FotoInfo>,
+        fotos: Vec<FotoInfo>,
     ) {
         if !self.ersatz_moeglich(&id, &alt, &neu) {
             return;
@@ -90,11 +89,6 @@ impl Lauf<'_> {
             return self.hinweis(Hinweis::OrdnerPasstNicht(name));
         }
 
-        let offen = self.z.ansicht == Ansicht::Aussuchen
-            && self.z.entwurf.is_none()
-            && self.z.offen.as_ref() == Some(&id);
-        let zu_sehen = self.z.aktuell().is_some_and(|f| self.z.foto(f).is_some());
-
         let jetzt = self.z.jetzt.uhr;
         let a = &mut self.z.auswahlen[a_nr];
         let nach = ohne_laufwerk(&neu);
@@ -105,18 +99,7 @@ impl Lauf<'_> {
 
         // Liest eine andere Auswahl den Ordner schon, sind Maße und Aufnahmezeit bekannt. Ohne sie
         // hießen deren fertige Bilder bis zum Auswerten anders.
-        let schon_gelesen = self.z.bestand.remove(&neu).unwrap_or_default();
-        let mut bekannt: HashMap<_, _> = schon_gelesen
-            .into_iter()
-            .map(|f| (f.id.clone(), f))
-            .collect();
-        for foto in &mut fotos {
-            if let Some(schon) = bekannt.remove(&foto.id) {
-                *foto = schon;
-            }
-        }
-        sortieren(&mut fotos);
-        self.z.bestand.insert(neu.clone(), fotos);
+        self.in_den_bestand(neu.clone(), fotos);
         self.z.nicht_erreichbar.remove(&neu);
         let alt_fehler = self.z.nicht_erreichbar.get(&alt).cloned();
         self.vergessen_wenn_unbenutzt(&alt);
@@ -141,9 +124,6 @@ impl Lauf<'_> {
                 schon_entschieden: umzug.schon_entschieden,
             }
         });
-        if offen && !zu_sehen {
-            self.foto_pruefen();
-        }
     }
 
     /// Nimmt nur das Ersetzen zurück. Was danach entschieden wurde, zieht mit zum alten Ordner um.
@@ -223,7 +203,7 @@ fn umstellen(a: &mut Auswahl, nr: usize, pfad: &str, paare: &[(FotoId, FotoId)])
 }
 
 /// Wie [`ohne_laufwerk`], aber mit Laufwerk.
-fn vergleichbar(pfad: &str) -> String {
+pub(super) fn vergleichbar(pfad: &str) -> String {
     let pfad = pfad.replace('/', "\\").to_lowercase();
     pfad.trim_end_matches('\\').to_owned()
 }

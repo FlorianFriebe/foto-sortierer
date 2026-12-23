@@ -30,6 +30,7 @@ fn foto(ordner: &str, innen: &str) -> FotoInfo {
         hoehe: 2000,
         zeit: uhr() + Duration::seconds(wert),
         aufnahme_bekannt: true,
+        geaendert: 0,
         aehnlich: None,
         verwackelt: false,
         vorschlag: None,
