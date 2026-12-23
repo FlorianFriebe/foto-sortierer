@@ -3,6 +3,7 @@
 pub mod aufnahme;
 pub mod auswerten;
 mod farben;
+pub mod fingerabdruck;
 mod groesse;
 pub mod laden;
 pub mod licht;

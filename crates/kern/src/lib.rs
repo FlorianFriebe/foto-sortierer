@@ -6,6 +6,7 @@ pub mod befehl;
 pub mod einstellungen;
 pub mod gesten;
 pub mod groesse;
+pub mod gruppen;
 pub mod namen;
 pub mod rahmen;
 pub mod uebergabe;

@@ -8,7 +8,7 @@ mod schaerfe;
 pub use ausschnitt::{Gesicht, ausschnitt};
 pub use farben::farben;
 pub use horizont::horizont;
-pub use schaerfe::{Urteil, schaerfe, vergleichen};
+pub use schaerfe::{SEITE as SEITE_SCHAERFE, Urteil, schaerfe, vergleichen};
 
 use image::RgbImage;
 

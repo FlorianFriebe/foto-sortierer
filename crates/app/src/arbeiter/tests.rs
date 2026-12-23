@@ -3,6 +3,7 @@
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -23,12 +24,27 @@ struct Probe {
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
     vorschaubilder: AtomicUsize,
+    abdruecke: AtomicUsize,
+    schaerfen: AtomicUsize,
 }
 
 struct Attrappe(Arc<Probe>);
 
 fn name(pfad: &Path) -> String {
     pfad.file_stem().unwrap().to_string_lossy().into_owned()
+}
+
+fn kurzwert(text: &str) -> u64 {
+    let mut wert = DefaultHasher::new();
+    text.hash(&mut wert);
+    wert.finish()
+}
+
+fn aufnahme(pfad: &Path) -> Aufnahme {
+    Aufnahme {
+        zeit: uhr(),
+        aus_foto: !name(pfad).contains("ohne zeit"),
+    }
 }
 
 fn uhr() -> NaiveDateTime {
@@ -51,10 +67,7 @@ impl Werkstatt for Attrappe {
         Ok(Foto {
             bild: RgbImage::new(3, 2),
             groesse: (300, 200),
-            aufnahme: Aufnahme {
-                zeit: uhr(),
-                aus_foto: true,
-            },
+            aufnahme: aufnahme(pfad),
         })
     }
 
@@ -64,10 +77,7 @@ impl Werkstatt for Attrappe {
         }
         let heic = name(pfad).contains("heic");
         Ok(Kopf {
-            aufnahme: Aufnahme {
-                zeit: uhr(),
-                aus_foto: true,
-            },
+            aufnahme: aufnahme(pfad),
             groesse: (!heic).then_some((300, 200)),
         })
     }
@@ -93,6 +103,23 @@ impl Werkstatt for Attrappe {
             rgb: vec![0; 3],
         };
         Ok((vorschau, None))
+    }
+
+    /// „abdruck7“ im Namen gibt den Fingerabdruck vor, sonst sieht jedes Foto anders aus.
+    fn abdruck(&self, _: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)> {
+        self.0.abdruecke.fetch_add(1, Ordering::SeqCst);
+        let vorgabe = foto.name.split_once("abdruck");
+        let abdruck = vorgabe.and_then(|(_, zahl)| zahl.parse().ok());
+        Some((abdruck.unwrap_or_else(|| kurzwert(&foto.name)), None))
+    }
+
+    fn schaerfe(&self, pfad: &Path) -> Option<f32> {
+        self.0.schaerfen.fetch_add(1, Ordering::SeqCst);
+        Some(if name(pfad).contains("unscharf") {
+            10.0
+        } else {
+            100.0
+        })
     }
 
     fn fertig(&self, _: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String> {
@@ -567,4 +594,71 @@ fn text_auf_dem_foto_folgt_den_angaben() {
     stil.an = false;
     t.z.auswahlen[0].text = stil;
     assert_eq!(zeigen(&t), None, "ausgeschaltet verschwindet er sofort");
+}
+
+/// Name des Fotos und ob es ähnliche hat und verwackelt ist
+fn vergleich(t: &Test) -> Vec<(&str, bool, bool)> {
+    let fotos = t.z.bestand.values().flatten();
+    fotos
+        .map(|f| (f.name.as_str(), f.aehnlich.is_some(), f.verwackelt))
+        .collect()
+}
+
+#[test]
+fn aehnliche_und_doppelte_werden_erkannt_und_gemerkt() {
+    let fotos = [
+        "serie a abdruck1.jpg",
+        "serie b unscharf abdruck3.jpg",
+        // Aus dem Dateidatum folgt keine Serie, nur das Bild zählt.
+        "x ohne zeit abdruck4294967295.jpg",
+        "y ohne zeit abdruck4294967294.jpg",
+        "z ohne zeit abdruck18446744069414584320.jpg",
+    ];
+    let mut t = Test::neu(&fotos.map(String::from));
+    t.auswahl_starten();
+    let fertig = |t: &Test| {
+        vergleich(t)
+            == [
+                ("serie a abdruck1", true, false),
+                ("serie b unscharf abdruck3", true, true),
+                ("x ohne zeit abdruck4294967295", true, false),
+                ("y ohne zeit abdruck4294967294", true, false),
+                ("z ohne zeit abdruck18446744069414584320", false, false),
+            ]
+    };
+    // Angesehen wird das erste Foto. Seine Gruppe steht erst nach dem Weitergehen endgültig fest.
+    t.bis("Merkmale", |t| {
+        t.probe.schaerfen.load(Ordering::SeqCst) == 4
+    });
+    t.bis("Gruppen", fertig);
+    let ids: Vec<_> =
+        t.z.bestand
+            .values()
+            .flatten()
+            .map(|f| f.id.clone())
+            .collect();
+    use Urteil::{AmSchaerfsten, Verwackelt};
+    assert_eq!(t.arbeiter().urteile(&ids[..2]), [AmSchaerfsten, Verwackelt]);
+    assert!(
+        t.arbeiter().urteile(&ids).is_empty(),
+        "z ist nicht gemessen"
+    );
+
+    t.los(Befehl::FotoZeigen(ids[2].clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    assert_eq!(
+        t.arbeiter().schon_behalten(&t.z, &ids[3]),
+        Some(ids[2].clone())
+    );
+    assert_eq!(t.arbeiter().schon_behalten(&t.z, &ids[4]), None);
+    assert_eq!(t.arbeiter().schon_behalten(&t.z, &ids[2]), None);
+
+    // Beim nächsten Start ist alles schon bekannt.
+    t.beenden(Duration::from_secs(5));
+    let mut t = Test::in_ordner(t.ordner);
+    let id = t.z.auswahlen[0].id.clone();
+    t.los(Befehl::Weitermachen(id));
+    t.bis("Gruppen nach dem Neustart", fertig);
+    assert_eq!(t.probe.abdruecke.load(Ordering::SeqCst), 0);
+    assert_eq!(t.probe.schaerfen.load(Ordering::SeqCst), 0);
 }
