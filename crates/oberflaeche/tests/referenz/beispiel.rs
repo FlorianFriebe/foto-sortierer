@@ -121,21 +121,26 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
 
 /// Die Beispielfotos, wie die Arbeiter sie liefern würden. Gelesen werden sie nur einmal.
 pub fn bilder(ctx: &Context) -> Bilder {
-    static GELESEN: OnceLock<Vec<Arc<ColorImage>>> = OnceLock::new();
+    static GELESEN: OnceLock<Vec<[(Fassung, Arc<ColorImage>); 2]>> = OnceLock::new();
     let gelesen = GELESEN.get_or_init(|| {
         (0..FOTOS.len())
             .map(|i| {
                 let bild = image::open(bilddatei(i)).unwrap().into_rgb8();
-                let groesse = [bild.width() as usize, bild.height() as usize];
-                Arc::new(ColorImage::from_rgb(groesse, bild.as_raw()))
+                let blass = bild::vorschau::dahinter(&bild, 0.35, true);
+                [(Fassung::Klein, bild), (Fassung::Dahinter, blass)].map(|(art, bild)| {
+                    let groesse = [bild.width() as usize, bild.height() as usize];
+                    (art, Arc::new(ColorImage::from_rgb(groesse, bild.as_raw())))
+                })
             })
             .collect()
     });
     let mut bilder = Bilder::default();
-    for (i, bild) in gelesen.iter().enumerate() {
+    for (i, fassungen) in gelesen.iter().enumerate() {
         let id = foto(i).id;
         // Eins für beide Größen spart Zeit
-        bilder.setzen(ctx, &id, Fassung::Klein, bild.clone());
+        for (art, bild) in fassungen {
+            bilder.setzen(ctx, &id, *art, bild.clone());
+        }
     }
     bilder
 }

@@ -8,6 +8,7 @@ pub mod foto;
 pub mod ordner;
 pub mod programm;
 pub mod stil;
+pub mod toene;
 pub mod uebergabe;
 pub mod uebernahme;
 
@@ -74,12 +75,13 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
     match auftrag {
         Auftrag::Hinweis(hinweis) => w.hinweise.push(hinweis),
         Auftrag::Vollbild(an) => w.ctx.send_viewport_cmd(ViewportCommand::Fullscreen(an)),
-        Auftrag::Vorschau(foto) => foto::vorschau(&foto, w),
         Auftrag::OrdnerSuchen => ordner::suchen(w),
         Auftrag::ZielordnerSuchen => ordner::ziel_suchen(w),
         Auftrag::OrdnerOeffnen(pfad) => ordner::oeffnen(&pfad, w),
         Auftrag::Exportieren(fotos) => export::exportieren(&fotos, w),
         Auftrag::Aussen(befehl) => aussen(*befehl, w),
+        // Was sich am Bild ändert, merkt `foto::Anzeige` vor dem nächsten Zeichnen selbst
+        Auftrag::Vorschau(_) => {}
         // Das erledigen die Arbeiter selbst und geben es nie zurück
         Auftrag::Laden(_)
         | Auftrag::Abgleichen(_)

@@ -518,13 +518,17 @@ impl Merk {
 
         let weg = self.weg.wert(jetzt);
         let platz = ziel.lage.translate(vec2(weg, 0.0));
-        let antwort = ui.interact(platz, Id::unique("karte"), Sense::CLICK | Sense::DRAG);
+        // Die ganze Bühne nimmt an, was kein anderes Teil will. Die Karte selbst wäre nach dem
+        // Wegfliegen noch ein Bild lang an der alten Stelle, und ein schneller Griff ginge daneben.
+        let buehne = Id::unique("buehne");
+        let buehne = ui.interact(flaeche, buehne, Sense::CLICK | Sense::DRAG);
+        let antwort = ui.interact(platz, Id::unique("karte"), Sense::hover());
         let name = z.foto(foto).map_or("", |f| f.name.as_str());
         let name = format!("Aktuelles Foto {name}");
         antwort.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
         kennung(&ctx, &antwort, "karte", &name);
 
-        let gerollt = self.gesten(ui, blatt, &antwort, &zuschnitt, flaeche);
+        let gerollt = self.gesten(ui, blatt, (&buehne, platz), &zuschnitt, flaeche);
         let weg = self.weg.wert(jetzt);
         self.schein_malen(ui, z, jetzt);
         self.dahinter(ui, blatt, foto, flaeche, weg, sofort);
@@ -824,7 +828,7 @@ impl Merk {
         &mut self,
         ui: &Ui,
         blatt: &mut Blatt<'_>,
-        antwort: &Response,
+        (buehne, platz): (&Response, Rect),
         zuschnitt: &Zuschnitt,
         flaeche: Rect,
     ) -> f32 {
@@ -856,7 +860,7 @@ impl Merk {
             zuschnitt_offen: offen,
             zoom: bearbeitung.zoom,
             ganz: zuschnitt.ganz,
-            foto: als_flaeche(if offen { foto } else { antwort.rect }),
+            foto: als_flaeche(if offen { foto } else { platz }),
             ausschnitt: als_flaeche(ausschnitt),
             wischweg: z.einstellungen.bedienung.wischweg,
             doppeltippen: z.einstellungen.bedienung.doppeltippen,
@@ -880,7 +884,9 @@ impl Merk {
                 Bereich::Sonst
             }
         };
-        let auf_foto = antwort.hovered() || antwort.is_pointer_button_down_on();
+        let frei = buehne.hovered() || buehne.is_pointer_button_down_on();
+        // Dann gehört der Zeiger der Linie für den Horizont
+        let zeichnet = z.horizont && offen;
         let ms = ctx.input(|i| i.time) * 1000.0;
         let mut gesten = self.gesten.eingabe(Eingabe::Zeit, ms, &umfeld);
         for ereignis in ctx.input(|i| i.events.clone()) {
@@ -888,8 +894,9 @@ impl Merk {
             let Some(eingabe) = self.leser.lesen(&ereignis, bereich, griff) else {
                 continue;
             };
-            let zeichnet = z.horizont && offen;
-            if matches!(eingabe, Eingabe::Ab { .. }) && (!auf_foto || zeichnet) {
+            if let Eingabe::Ab { ort, .. } = eingabe
+                && (!frei || zeichnet || !platz.contains(ort.into()))
+            {
                 continue;
             }
             gesten.extend(self.gesten.eingabe(eingabe, ms, &umfeld));
@@ -911,10 +918,11 @@ impl Merk {
                 &mut gerollt,
             );
         }
-        if antwort.hovered() || antwort.dragged() {
+        let gezogen = buehne.is_pointer_button_down_on();
+        if gezogen || buehne.hover_pos().is_some_and(|ort| platz.contains(ort)) {
             ctx.set_cursor_icon(match () {
-                () if z.horizont && offen => CursorIcon::Crosshair,
-                () if antwort.is_pointer_button_down_on() => CursorIcon::Grabbing,
+                () if zeichnet => CursorIcon::Crosshair,
+                () if gezogen => CursorIcon::Grabbing,
                 () if offen => CursorIcon::Move,
                 () => CursorIcon::Grab,
             });

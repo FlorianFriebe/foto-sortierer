@@ -14,7 +14,7 @@ use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
-use crate::auftraege::{self, Rueckweg, Werkzeug, foto};
+use crate::auftraege::{self, Rueckweg, Werkzeug, foto::Anzeige, toene::Horcher};
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
 const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
@@ -25,6 +25,7 @@ pub struct Programm {
     zustand: Zustand,
     fenster: Fenster,
     bilder: Bilder,
+    anzeige: Anzeige,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
@@ -50,6 +51,7 @@ impl Programm {
             zustand: Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn)),
             fenster,
             bilder: Bilder::default(),
+            anzeige: Anzeige::starten(ctx.clone())?,
             arbeiter: Some(Arbeiter::starten(orte, ablage, Echt, move || {
                 wecken.request_repaint();
             })?),
@@ -67,7 +69,10 @@ impl Programm {
         };
         let mut auftraege = Vec::new();
         for befehl in befehle {
-            auftraege.extend(arbeiter.befehl(&mut self.zustand, befehl, zeit(self.beginn)));
+            let horcher = Horcher::neu(&self.zustand);
+            let neue = arbeiter.befehl(&mut self.zustand, befehl, zeit(self.beginn));
+            horcher.spielen(&self.zustand, &neue, &self.rueckweg);
+            auftraege.extend(neue);
         }
         self.erledigen(ctx, auftraege);
     }
@@ -106,7 +111,8 @@ impl Programm {
         let post: Vec<_> = self.post.try_iter().collect();
         self.ausfuehren(ctx, post);
         if let Some(arbeiter) = &self.arbeiter {
-            foto::nachfuehren(ctx, arbeiter, &mut self.bilder);
+            self.anzeige
+                .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
         }
     }
 }
@@ -157,7 +163,8 @@ impl eframe::App for Programm {
             self.ausfuehren(&ctx, [Befehl::FensterMerken(groesse)]);
         }
         if let Some(arbeiter) = &mut self.arbeiter {
-            foto::vorschaubilder(&ctx, &self.zustand, arbeiter, &mut self.bilder);
+            self.anzeige
+                .nachliefern(&ctx, &self.zustand, arbeiter, &mut self.bilder);
             if let Some(wann) = arbeiter.wecken_um() {
                 let warten = wann.saturating_sub(zeit(self.beginn).ms).max(100);
                 ctx.request_repaint_after(Duration::from_millis(warten));

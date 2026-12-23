@@ -51,7 +51,7 @@ pub fn noetige_seite(zuschnitt: &Zuschnitt, ziel: (u32, u32)) -> u32 {
     quer.max(quer / zuschnitt.foto).ceil() as u32
 }
 
-fn ausschneiden(foto: &RgbImage, z: &Zuschnitt, ziel: (u32, u32)) -> RgbImage {
+pub(crate) fn ausschneiden(foto: &RgbImage, z: &Zuschnitt, ziel: (u32, u32)) -> RgbImage {
     if z.begradigen != 0.0 {
         return schraeg(foto, z, ziel);
     }
