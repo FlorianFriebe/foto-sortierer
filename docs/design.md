@@ -126,9 +126,9 @@ Referenz `einstellungen-*`. Links sechs Bereiche, rechts Zeilen im Raster: Text 
 | Eingabe | Wirkung | Grenze |
 |---|---|---|
 | Foto ziehen | Ja rechts, Nein links | 110 Punkte, oder 45 Punkte bei über 0,7 Punkten je ms |
-| Zwei Finger seitlich | wie Ziehen, auch im Zuschnitt | 190 Punkte, danach gesperrt, bis die Bewegung endet oder neu ansetzt |
+| Zwei Finger seitlich | wie Ziehen, auch im Zuschnitt | 190 Punkte, danach gesperrt, bis die Bewegung endet oder nach dem Abklingen neu ansetzt. Ein Schwung entscheidet genau ein Foto |
 | Zwei Finger hoch oder runter, Mausrad | Zoom im Zuschnitt | Faktor `exp(-Δ·0,004)` |
-| Zwei Finger spreizen, Strg + Mausrad | öffnet den Zuschnitt und zoomt | Faktor `exp(-Δ·0,01)` |
+| Zwei Finger spreizen, Strg + Mausrad | öffnet den Zuschnitt und zoomt | Faktor `exp(-Δ·0,0015)`, eingestellt nach einer Touchpad-Aufzeichnung: Windows meldet das Spreizen in Rasten zu 100 Punkten |
 | Doppeltippen | öffnet oder schließt den Zuschnitt | 400 ms |
 | Doppeltippen und halten | greift den Ausschnitt; außen an einer Ecke ändert es die Größe | Ecke: über 30 % aus der Mitte in beide Richtungen |
 | in der Vorschauleiste wischen | blättert nur dort | eine Geste gehört 180 ms lang dem Bereich, in dem sie begann |

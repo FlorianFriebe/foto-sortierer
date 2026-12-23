@@ -10,7 +10,7 @@ mod zeichnen;
 
 pub use inhalt::{Angaben, datum, inhalt};
 
-use kern::auswahl::{Ausrichtung, Hintergrund, TextStil, Umbruch};
+use kern::auswahl::{Ausrichtung, Hintergrund, TextEinst, TextStil, Umbruch};
 use umbruch::{Gemessen, ZEILE, Zeile};
 
 /// Schriftgröße bei 100 %
@@ -52,6 +52,21 @@ struct Masse {
     /// Breite für den Text
     breite: f32,
     kasten: [f32; 2],
+}
+
+/// Der Text eines Fotos, fertig gesetzt. Ein eigener Stil des Ordners und ein eigener Platz des
+/// Fotos gehen vor. `None`, wenn nichts im Bild stehen soll.
+pub fn fuer_foto(
+    einst: &TextEinst,
+    ordnerstil: Option<&TextStil>,
+    eigener_platz: Option<[f32; 2]>,
+    angaben: &Angaben,
+    verhaeltnis: f32,
+) -> Option<Satz> {
+    let stil = ordnerstil.unwrap_or(&einst.stil);
+    let text = inhalt(einst, stil, angaben)?;
+    let platz = eigener_platz.unwrap_or(einst.platz);
+    Some(setzen(&text, stil, platz, verhaeltnis))
 }
 
 /// Setzt `text` in ein Bild mit dem Seitenverhältnis `verhaeltnis` (Breite durch Höhe).

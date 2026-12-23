@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bild::text::{Angaben, datum, inhalt, setzen};
+use bild::text::{Angaben, datum, fuer_foto, inhalt, setzen};
 use chrono::NaiveDate;
 use image::{Rgb, RgbImage};
 use kern::auswahl::{
@@ -259,7 +259,9 @@ fn inhalt_wie_eingestellt() {
         notiz: true,
         ..Default::default()
     };
-    let text = |einst: &TextEinst, angaben: &Angaben| inhalt(einst, angaben).unwrap_or_default();
+    let text = |einst: &TextEinst, angaben: &Angaben| {
+        inhalt(einst, &einst.stil, angaben).unwrap_or_default()
+    };
     assert_eq!(
         text(&einst, &angaben),
         "5. Juli 2025 · Sankt Peter-Ording\nMit Oma\nam Meer"
@@ -280,13 +282,39 @@ fn inhalt_wie_eingestellt() {
     };
     assert_eq!(text(&einst, &strasse), "5. JULI 2025 · STRASSE");
     einst.ort = false;
-    assert_eq!(inhalt(&einst, &ohne_datum), None);
+    assert_eq!(inhalt(&einst, &einst.stil, &ohne_datum), None);
     einst.an = false;
-    assert_eq!(inhalt(&einst, &angaben), None);
+    assert_eq!(inhalt(&einst, &einst.stil, &angaben), None);
 
     let tag = tag.unwrap();
     assert_eq!(datum(tag, Datumsformat::Lang), "5. Juli 2025");
     assert_eq!(datum(tag, Datumsformat::Kurz), "05.07.2025");
     assert_eq!(datum(tag, Datumsformat::Monat), "Juli 2025");
     assert_eq!(datum(tag, Datumsformat::Jahr), "2025");
+}
+
+#[test]
+fn eigener_stil_und_platz_gehen_vor() {
+    let angaben = Angaben {
+        ort: "Föhr",
+        ..Default::default()
+    };
+    let mut einst = TextEinst {
+        an: true,
+        ..Default::default()
+    };
+    let gross = TextStil {
+        grossbuchstaben: true,
+        groesse: 200,
+        ..Default::default()
+    };
+    let satz = fuer_foto(&einst, None, None, &angaben, 1.5).unwrap();
+    assert_eq!(satz.zeilen().collect::<Vec<_>>(), ["Föhr"]);
+    assert_eq!(satz.kasten[0], 0.0);
+    let satz = fuer_foto(&einst, Some(&gross), Some([1.0, 0.0]), &angaben, 1.5).unwrap();
+    assert_eq!(satz.zeilen().collect::<Vec<_>>(), ["FÖHR"]);
+    assert!((satz.kasten[0] + satz.kasten[2] - 1.0).abs() < 1e-4 && satz.kasten[1] == 0.0);
+    assert!((satz.groesse - 8.8).abs() < 1e-4);
+    einst.an = false;
+    assert!(fuer_foto(&einst, None, None, &angaben, 1.5).is_none());
 }

@@ -16,9 +16,11 @@ const ERLAUBT: [(&str, &[&str]); 6] = [
 ];
 
 /// Nur hier darf das Verbot aus clippy.toml aufgehoben werden.
-const DARF_SCHREIBEN: [&str; 3] = [
+const DARF_SCHREIBEN: [&str; 4] = [
     "crates/ablage/src/ausgabe",
     "crates/ablage/src/stand",
+    // legt nur Testdateien an und gehört nicht zum Programm
+    "crates/app/src/arbeiter/tests.rs",
     "crates/system/src/",
 ];
 

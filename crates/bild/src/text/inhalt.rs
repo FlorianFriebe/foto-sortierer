@@ -1,7 +1,7 @@
 //! Was im Bild steht: „Datum · Ort“ und darunter die Notiz.
 
 use chrono::{Datelike, NaiveDate};
-use kern::auswahl::{Datumsformat, TextEinst};
+use kern::auswahl::{Datumsformat, TextEinst, TextStil};
 
 const MONATE: [&str; 12] = [
     "Januar",
@@ -26,8 +26,8 @@ pub struct Angaben<'a> {
     pub notiz: &'a str,
 }
 
-/// Der Text für ein Foto. `None`, wenn nichts im Bild stehen soll.
-pub fn inhalt(einst: &TextEinst, angaben: &Angaben) -> Option<String> {
+/// Der Text für ein Foto, Großbuchstaben nach `stil`. `None`, wenn nichts im Bild stehen soll.
+pub fn inhalt(einst: &TextEinst, stil: &TextStil, angaben: &Angaben) -> Option<String> {
     if !einst.an {
         return None;
     }
@@ -50,7 +50,7 @@ pub fn inhalt(einst: &TextEinst, angaben: &Angaben) -> Option<String> {
     let text = zeilen.join("\n");
     if text.is_empty() {
         None
-    } else if einst.stil.grossbuchstaben {
+    } else if stil.grossbuchstaben {
         Some(text.to_uppercase())
     } else {
         Some(text)

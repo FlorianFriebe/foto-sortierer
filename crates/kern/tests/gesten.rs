@@ -3,7 +3,7 @@
 
 use kern::auswahl::Entscheidung::{Ja, Nein};
 use kern::einstellungen::{Doppeltippen, Wischweg};
-use kern::gesten::{Bereich, Eingabe, Geste, Gesten, Umfeld};
+use kern::gesten::{Bereich, Eingabe, Geste, Gesten, PUNKTE_JE_ZEILE, Umfeld};
 
 struct Test {
     g: Gesten,
@@ -266,11 +266,11 @@ fn spreizen_oeffnet_den_zuschnitt_und_zoomt() {
     let mut t = Test::neu();
     assert_eq!(
         t.rad_in(16.0, 0.0, 10.0, true, Bereich::Foto),
-        [Geste::ZuschnittOeffnen, Geste::ZoomMal((0.1f32).exp())]
+        [Geste::ZuschnittOeffnen, Geste::ZoomMal((0.015f32).exp())]
     );
     assert_eq!(
         t.rad_in(16.0, 0.0, 10.0, true, Bereich::Foto),
-        [Geste::ZoomMal((0.1f32).exp())]
+        [Geste::ZoomMal((0.015f32).exp())]
     );
     // zwei Finger auf einem Touchbildschirm
     let mut t = Test::neu();
@@ -427,4 +427,84 @@ fn unsinnige_eingaben_schaden_nicht() {
             assert!(z.is_finite());
         }
     }
+}
+
+/// Spielt einen Schritt der Aufzeichnung ab und gibt den Test danach zurück.
+fn abspielen(schritt: &str) -> Test {
+    let text = include_str!("../../../tests/gesten/touchpad-1.txt");
+    let mut t = if schritt == "3" {
+        Test::zuschnitt()
+    } else {
+        Test::neu()
+    };
+    t.u.foto = [160.0, 150.0, 960.0, 570.0];
+    let foto = t.u.foto;
+    let auf_foto =
+        |ort: [f32; 2]| (0..2).all(|a| ort[a] >= foto[a] && ort[a] <= foto[a] + foto[a + 2]);
+    let mut dran = false;
+    for zeile in text.lines().filter(|z| !z.starts_with('#')) {
+        let teile: Vec<_> = zeile.split(' ').collect();
+        let zahl = |nr: usize| teile[nr].parse::<f32>().unwrap();
+        let ms: f64 = teile[0].parse().unwrap();
+        if teile[1] == "schritt" {
+            dran = teile[2] == schritt;
+            t.ms = if dran { ms } else { t.ms };
+            continue;
+        }
+        if !dran {
+            continue;
+        }
+        let finger = 0;
+        let eingabe = match teile[1] {
+            "rad" => Eingabe::Rad {
+                um: [zahl(2), zahl(3)].map(|v| v / 120.0 * PUNKTE_JE_ZEILE),
+                strg: teile[4] == "1",
+                bereich: Bereich::Foto,
+            },
+            "ab" if auf_foto([zahl(2), zahl(3)]) => Eingabe::Ab {
+                finger,
+                ort: [zahl(2), zahl(3)],
+                ecke: false,
+            },
+            "ab" => continue,
+            "nach" => Eingabe::Bewegt {
+                finger,
+                ort: [zahl(2), zahl(3)],
+            },
+            _ => Eingabe::Auf { finger },
+        };
+        // wie im Programm: erst die fällige Zeit, dann das Ereignis
+        while let Some(wann) = t.g.wecken().filter(|w| *w < ms) {
+            t.los(wann - t.ms, Eingabe::Zeit);
+        }
+        t.los(ms - t.ms, eingabe);
+    }
+    t
+}
+
+#[test]
+fn aufgezeichnetes_wischen_entscheidet_je_schwung_ein_foto() {
+    let (ja, nein) = (Geste::Entscheiden(Ja), Geste::Entscheiden(Nein));
+    assert_eq!(abspielen("1").entschieden(), [nein, ja, ja, ja, ja, ja, ja]);
+    // drei Schwünge mit zwei Fingern, viermal mit gedrückter Taste gezogen
+    assert_eq!(abspielen("2").entschieden(), [nein; 7]);
+}
+
+#[test]
+fn aufgezeichnetes_spreizen_zoomt_massvoll() {
+    let t = abspielen("4");
+    // jede Bewegung für sich, in eine Richtung: weit gespreizt ist gut das Drei- bis Vierfache
+    let mut weiten = vec![1.0f32];
+    for geste in &t.aus {
+        if let Geste::ZoomMal(f) = geste {
+            let letzte = weiten.last_mut().unwrap();
+            if (*letzte > 1.0) == (*f > 1.0) {
+                *letzte *= f;
+            } else {
+                weiten.push(*f);
+            }
+        }
+    }
+    let weiteste = weiten.iter().copied().fold(1.0, f32::max);
+    assert!((2.5..12.0).contains(&weiteste), "{weiten:?}");
 }

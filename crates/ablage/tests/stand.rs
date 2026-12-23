@@ -1,0 +1,235 @@
+//! Stand und Einstellungen überstehen Neustart, Beschädigung und Laufwerkswechsel.
+#![allow(clippy::unwrap_used)]
+#![allow(clippy::disallowed_methods)] // legt Testdateien an
+
+use std::fs;
+use std::path::Path;
+
+use ablage::orte::{Orte, laufwerke_anpassen};
+use ablage::sperre::{Start, sperren};
+use ablage::stand::{Ablage, Takt, Was};
+use chrono::{NaiveDate, NaiveDateTime};
+use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl};
+use kern::verlauf::Schritt;
+
+fn uhr(minute: u32) -> NaiveDateTime {
+    let tag = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+    tag.and_hms_opt(10, minute, 0).unwrap()
+}
+
+fn auswahl(id: &str, minute: u32) -> Auswahl {
+    let mut a = Auswahl::neu(AuswahlId(id.into()), uhr(minute));
+    a.name = format!("Auswahl {id}");
+    a.ordner = vec![OrdnerWahl::neu(r"E:\Fotos\Rom")];
+    for nr in 0..5 {
+        a.fotos.insert(foto('E', nr), ja());
+    }
+    a
+}
+
+fn ja() -> FotoStand {
+    FotoStand {
+        entscheidung: Some(Entscheidung::Ja),
+        ..FotoStand::default()
+    }
+}
+
+fn foto(laufwerk: char, nr: u32) -> FotoId {
+    FotoId::neu(&format!(r"{laufwerk}:\Fotos\Rom\{nr}.jpg"), 1000, 77)
+}
+
+fn json(pfad: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(pfad).unwrap()).unwrap()
+}
+
+#[test]
+fn neustart_geht_an_derselben_stelle_weiter() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path().join("neu"));
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    assert!(geladen.auswahlen.is_empty() && geladen.meldungen.is_empty());
+    geladen.einstellungen.zielordner = "Z".into();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    let (a, b) = (auswahl("a", 1), auswahl("b", 2));
+    ablage.auswahl_sichern(&a).unwrap();
+    ablage.auswahl_sichern(&b).unwrap();
+    ablage.auswahl_sichern(&a).unwrap();
+
+    let (ablage, wieder) = Ablage::laden(orte.clone());
+    assert_eq!(wieder.einstellungen, geladen.einstellungen);
+    assert_eq!(wieder.auswahlen, [b, a], "zuletzt benutzte zuerst");
+    assert!(wieder.meldungen.is_empty(), "{:?}", wieder.meldungen);
+
+    // entfernt heißt: aus der Liste, aber noch da
+    ablage.auswahl_ablegen(&AuswahlId("a".into())).unwrap();
+    assert_eq!(Ablage::laden(orte.clone()).1.auswahlen.len(), 1);
+    assert!(orte.abgelegt().join("a.json").exists());
+    assert!(orte.abgelegt().join("a.vorher.json").exists());
+}
+
+#[test]
+fn unbekannte_felder_bleiben_beim_speichern() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path());
+    let a = auswahl("a", 1);
+    let mut wert = serde_json::to_value(&a).unwrap();
+    // wie von einer späteren Fassung geschrieben
+    wert["version"] = 2.into();
+    wert["neu"] = "eins".into();
+    wert["ordner"][0]["neu"] = "zwei".into();
+    wert["ablage"]["neu"] = "drei".into();
+    wert["text"]["stil"]["neu"] = "vier".into();
+    wert["fotos"][foto('E', 1).als_text()]["neu"] = 5.into();
+    fs::create_dir_all(orte.auswahlen()).unwrap();
+    fs::write(orte.auswahl(&a.id), wert.to_string()).unwrap();
+    fs::write(
+        orte.einstellungen(),
+        r#"{"version":1,"neu":1,"aussehen":{"neu":2},"bedienung":{"neu":3}}"#,
+    )
+    .unwrap();
+
+    let (ablage, geladen) = Ablage::laden(orte.clone());
+    ablage.auswahl_sichern(&geladen.auswahlen[0]).unwrap();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    assert_eq!(json(&orte.auswahl(&a.id)), wert);
+    let e = json(&orte.einstellungen());
+    assert_eq!((&e["neu"], &e["aussehen"]["neu"]), (&1.into(), &2.into()));
+    assert_eq!(e["bedienung"]["neu"], 3);
+}
+
+#[test]
+fn beschaedigter_stand_kommt_aus_voriger_fassung_oder_zielordner() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path().join("eigen"));
+    let ziel = ordner.path().join("Rahmen");
+    fs::create_dir(&ziel).unwrap();
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    geladen.einstellungen.zielordner = ziel.to_string_lossy().into();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    let mut a = auswahl("a", 1);
+    a.ablage.ort = geladen.einstellungen.zielordner;
+    ablage.auswahl_sichern(&a).unwrap();
+    ablage.auswahl_sichern(&a).unwrap();
+    ablage.kopie_sichern(&a).unwrap();
+    ablage.kopie_sichern(&auswahl("b", 1)).unwrap();
+
+    fs::write(orte.auswahl(&a.id), "kaputt").unwrap();
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, [a.clone()]);
+    assert_eq!(geladen.meldungen.len(), 1);
+
+    for datei in ["a.json", "a.vorher.json"] {
+        fs::write(orte.auswahlen().join(datei), "kaputt").unwrap();
+    }
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, [a]);
+    assert!(geladen.meldungen[0].contains("Zielordner"));
+}
+
+#[test]
+fn neuere_fassung_wird_nie_ueberschrieben() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path());
+    let text = r#"{"version":7,"aussehen":"ganz anders"}"#;
+    fs::write(orte.einstellungen(), text).unwrap();
+    let (ablage, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.meldungen.len(), 1);
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    assert_eq!(fs::read_to_string(orte.einstellungen()).unwrap(), text);
+}
+
+#[test]
+fn kopie_wird_nicht_ohne_zielordner_angelegt() {
+    let ordner = tempfile::tempdir().unwrap();
+    let ablage = Ablage::laden(Orte::in_ordner(ordner.path().join("e"))).0;
+    let mut a = auswahl("a", 1);
+    a.ablage.ort = ordner.path().join("fehlt").to_string_lossy().into();
+    ablage.kopie_sichern(&a).unwrap();
+    assert!(!ordner.path().join("fehlt").exists());
+}
+
+#[test]
+fn neuer_laufwerksbuchstabe_behaelt_alle_entscheidungen() {
+    let mut a = auswahl("a", 1);
+    a.ablage.ort = r"E:\Rahmen".into();
+    a.verlauf = vec![Schritt::OrdnerZurueck {
+        ordner: r"E:\Fotos\Rom".into(),
+        vorher: Vec::new(),
+    }];
+    let da = |liste: &'static [&str]| move |p: &str| liste.contains(&p);
+
+    // nichts verändert, solange der alte Ort da ist
+    let alles = &[r"E:\Fotos\Rom", r"E:\Rahmen", r"F:\Fotos\Rom", r"F:\Rahmen"];
+    assert!(!laufwerke_anpassen(&mut a, da(alles), |_, _| true));
+
+    // zwei mögliche Orte: lieber gar nicht raten
+    let zwei = &[r"F:\Fotos\Rom", r"G:\Fotos\Rom", r"E:\Rahmen"];
+    assert!(!laufwerke_anpassen(&mut a, da(zwei), |_, _| true));
+
+    let neu = &[r"F:\Fotos\Rom", r"F:\Rahmen"];
+    // ein fremder gleichnamiger Ordner wird nicht zum Ziel
+    assert!(laufwerke_anpassen(&mut a, da(neu), |_, _| false));
+    assert_eq!(a.ordner[0].pfad, r"F:\Fotos\Rom");
+    assert_eq!(a.ablage.ort, r"E:\Rahmen");
+    assert!(laufwerke_anpassen(&mut a, da(neu), |_, id| id.0 == "a"));
+    assert_eq!(a.ablage.ort, r"F:\Rahmen");
+    assert!(matches!(&a.verlauf[0],
+        Schritt::OrdnerZurueck { ordner, .. } if ordner == r"F:\Fotos\Rom"));
+
+    for nr in 0..5 {
+        assert_eq!(a.entscheidung(&foto('F', nr)), Some(Entscheidung::Ja));
+    }
+
+    // Netzwerkpfade und leere Orte haben keinen Buchstaben
+    a.ordner = vec![OrdnerWahl::neu(r"\\server\Fotos")];
+    a.ablage.ort = String::new();
+    assert!(!laufwerke_anpassen(&mut a, da(neu), |_, _| true));
+}
+
+#[test]
+fn hoechstens_alle_zwei_sekunden() {
+    let a = Was::Auswahl(AuswahlId("a".into()));
+    let mut takt = Takt::default();
+    assert_eq!(takt.wecken(), None);
+    takt.geaendert(a.clone());
+    assert_eq!(takt.faellig(100), std::slice::from_ref(&a));
+    for ms in 101..2100 {
+        takt.geaendert(a.clone());
+        assert_eq!(takt.faellig(ms), []);
+    }
+    assert_eq!(takt.wecken(), Some(2100));
+    // eine andere Datei wartet nicht mit
+    takt.geaendert(Was::Einstellungen);
+    assert_eq!(takt.faellig(2099), [Was::Einstellungen]);
+    assert_eq!(takt.faellig(2100), std::slice::from_ref(&a));
+    assert_eq!(takt.wecken(), None);
+    // Pause und Ende warten nicht
+    takt.geaendert(a.clone());
+    assert_eq!(takt.alles(2101), std::slice::from_ref(&a));
+    takt.geaendert(a.clone());
+    takt.vergessen(&a);
+    assert_eq!(takt.alles(9999), []);
+}
+
+#[test]
+fn zweites_programm_erfaehrt_vom_ersten() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path().join("neu"));
+    let Start::Frei(erste) = sperren(&orte).unwrap() else {
+        panic!();
+    };
+    let Start::Laeuft(nummer) = sperren(&orte).unwrap() else {
+        panic!();
+    };
+    assert_eq!(nummer, Some(std::process::id()));
+    drop(erste);
+    assert!(matches!(sperren(&orte).unwrap(), Start::Frei(_)));
+}

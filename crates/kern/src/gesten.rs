@@ -30,6 +30,17 @@ const ACHSE_MS: f64 = 150.0;
 const RUHE_MS: f64 = 130.0;
 /// Pause, nach der wieder entschieden werden darf.
 const SPERRE_MS: f64 = 110.0;
+/// Nach einer Entscheidung läuft der Schwung oft noch schneller weiter. Neu angesetzt ist erst,
+/// wenn er auf diesen Teil seiner Spitze gefallen war und dann deutlich zunimmt.
+const ABGEKLUNGEN: f32 = 0.35;
+const ZUNAHME: f32 = 2.2;
+/// Kleinere Bewegungen zählen dabei nicht, auch nicht das Zurückrollen der Finger.
+const RUCK: f32 = 25.0;
+/// Zoom je Punkt beim Spreizen. Windows meldet es in ganzen Rasten zu 100 Punkten, eine weite
+/// Bewegung sind sieben bis neun davon.
+const SPREIZEN: f32 = 0.0015;
+/// Zoom je Punkt beim Hoch- und Runterwischen
+const HOCHWISCHEN: f32 = 0.004;
 /// Doppeltippen und halten vergrößert mindestens so weit, damit sich etwas bewegen lässt.
 const GREIF_ZOOM: f32 = 1.25;
 
@@ -147,6 +158,54 @@ struct Zug {
     greift: bool,
 }
 
+/// Tempo eines Schwungs in Punkten je 16 ms.
+#[derive(Clone, Copy, Debug, Default)]
+struct Nachlauf {
+    zeit: f64,
+    abstand: f64,
+    /// Weg zur Zeit `zeit`, ein Bild der Oberfläche kann mehrere Meldungen enthalten
+    weg: f32,
+    /// Tempo bis dahin. Geglättet, weil Meldungen auch mal ein Bild zu spät ankommen.
+    bisher: f32,
+    spitze: f32,
+    tief: f32,
+}
+
+impl Nachlauf {
+    fn neu(weg: f32, ms: f64) -> Self {
+        Self {
+            zeit: ms,
+            abstand: 16.0,
+            weg,
+            bisher: weg,
+            spitze: 0.0,
+            tief: 0.0,
+        }
+    }
+
+    fn tempo(&self) -> f32 {
+        (self.bisher + self.weg * (16.0 / self.abstand.max(8.0)) as f32) / 2.0
+    }
+
+    /// Nimmt eine Meldung auf. `true`, wenn die Finger neu angesetzt haben.
+    fn weiter(&mut self, weg: f32, ms: f64) -> bool {
+        if ms > self.zeit {
+            let tempo = self.tempo();
+            self.bisher = tempo;
+            if tempo >= self.spitze {
+                (self.spitze, self.tief) = (tempo, tempo);
+            } else {
+                self.tief = self.tief.min(tempo);
+            }
+            self.abstand = ms - self.zeit;
+            self.zeit = ms;
+            self.weg = 0.0;
+        }
+        self.weg += weg;
+        self.tief <= self.spitze * ABGEKLUNGEN && self.tempo() > self.tief * ZUNAHME + RUCK
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Gesten {
     finger: BTreeMap<u64, [f32; 2]>,
@@ -160,7 +219,7 @@ pub struct Gesten {
     weg: f32,
     /// nach einer Entscheidung: der Nachlauf des Touchpads zählt nicht
     gesperrt: bool,
-    nachlauf: f32,
+    nachlauf: Nachlauf,
     richtung: f32,
     danach: Option<(Danach, f64)>,
 }
@@ -405,13 +464,12 @@ impl Gesten {
             }
             Bereich::Foto => {}
         }
-        let zoom = |je_punkt: f32| Geste::ZoomMal((y.clamp(-60.0, 60.0) * je_punkt).exp());
         if strg {
             self.achse = Some((Achse::Hoch, ms + ACHSE_MS));
             if !u.zuschnitt_offen {
                 aus.push(Geste::ZuschnittOeffnen);
             }
-            aus.push(zoom(0.01));
+            aus.push(Geste::ZoomMal((y.clamp(-300.0, 300.0) * SPREIZEN).exp()));
             return;
         }
         let neu = if x.abs() > y.abs() {
@@ -428,7 +486,7 @@ impl Gesten {
         self.achse = Some((achse, ms + ACHSE_MS));
         if achse == Achse::Hoch {
             if u.zuschnitt_offen {
-                aus.push(zoom(0.004));
+                aus.push(Geste::ZoomMal((y.clamp(-60.0, 60.0) * HOCHWISCHEN).exp()));
             }
             return;
         }
@@ -436,10 +494,11 @@ impl Gesten {
             return;
         }
         if self.gesperrt {
-            // neu angesetzt: andere Richtung oder deutlich schneller als der Nachlauf
-            let angesetzt = x.signum() != self.richtung && x.abs() > 6.0
-                || x.abs() > self.nachlauf * 1.6 + 10.0;
-            self.nachlauf = self.nachlauf * 0.7 + x.abs() * 0.3;
+            let angesetzt = if x.signum() == self.richtung {
+                self.nachlauf.weiter(x.abs(), ms)
+            } else {
+                x.abs() > RUCK
+            };
             if !angesetzt {
                 self.danach = Some((Danach::Entsperren, ms + SPERRE_MS));
                 return;
@@ -452,7 +511,7 @@ impl Gesten {
         if self.weg.abs() > WISCHEN * faktor(u.wischweg) {
             aus.push(nach(self.weg));
             self.richtung = x.signum();
-            self.nachlauf = x.abs();
+            self.nachlauf = Nachlauf::neu(x.abs(), ms);
             self.gesperrt = true;
             self.weg = 0.0;
             self.danach = Some((Danach::Entsperren, ms + SPERRE_MS));
