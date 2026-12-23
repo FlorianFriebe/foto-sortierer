@@ -3,6 +3,7 @@
 //! Gerechnet wird in Hundertsteln der kurzen Bildseite. So steht der Text in der kleinen Vorschau
 //! genauso wie in der fertigen Datei.
 
+mod auflage;
 mod inhalt;
 mod umbruch;
 mod weich;

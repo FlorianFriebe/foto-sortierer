@@ -204,6 +204,11 @@ impl Satz {
         }
     }
 
+    /// Wie stark das Bild in dieser Höhe weichgezeichnet ist, 0 bis 1.
+    pub(super) fn weichgezeichnet(&self, y: f32, hoehe: f32) -> f32 {
+        self.verlauf(y, hoehe).clamp(0.0, 1.0)
+    }
+
     /// Deckkraft des Verlaufs in einer Höhe: am Rand voll, nach der Hälfte noch 55 %.
     /// In der Mitte des Bildes fällt er nach beiden Seiten gerade ab.
     fn verlauf(&self, y: f32, hoehe: f32) -> f32 {

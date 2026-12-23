@@ -18,6 +18,7 @@ use kern::einstellungen::NaechstesFoto;
 use kern::zustand::Zustand;
 use oberflaeche::bilder::{Bilder, Fassung};
 
+use super::text::Texte;
 use crate::arbeiter::Arbeiter;
 
 /// So viele Zusätze entstehen höchstens zwischen zwei Bildern, der Rest danach.
@@ -28,7 +29,7 @@ fn als_bild(bild: &RgbImage) -> ColorImage {
     ColorImage::from_rgb(groesse, bild.as_raw())
 }
 
-fn als_foto(v: &Vorschau) -> Option<RgbImage> {
+pub(super) fn als_foto(v: &Vorschau) -> Option<RgbImage> {
     RgbImage::from_raw(v.breite, v.hoehe, v.rgb.clone())
 }
 
@@ -60,12 +61,14 @@ pub struct Anzeige {
     fertig: Receiver<Belichtet>,
     /// was der Faden zuletzt rechnen sollte
     bestellt: Vec<(FotoId, Licht)>,
+    texte: Texte,
 }
 
 impl Anzeige {
     pub fn starten(ctx: Context) -> io::Result<Self> {
         let (faden, bestellungen) = channel::<Vec<Belichten>>();
         let (sender, fertig) = channel();
+        let texte = Texte::starten(ctx.clone())?;
         std::thread::Builder::new()
             .name("licht".into())
             .spawn(move || belichten(&bestellungen, &sender, &ctx))?;
@@ -74,6 +77,7 @@ impl Anzeige {
             faden,
             fertig,
             bestellt: Vec::new(),
+            texte,
         })
     }
 
@@ -142,6 +146,7 @@ impl Anzeige {
         bilder: &mut Bilder,
     ) {
         let gebraucht = bilder.gebraucht();
+        self.texte.nachliefern(ctx, z, arbeiter, bilder, &gebraucht);
         let klein = |art: &Fassung| *art == Fassung::Klein;
         let infos: Vec<_> = gebraucht
             .iter()

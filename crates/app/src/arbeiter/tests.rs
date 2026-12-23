@@ -522,3 +522,49 @@ fn echte_werkstatt_macht_ein_fertiges_bild() {
     assert!(anders(0..80, 150..180) > 30);
     assert_eq!(anders(160..320, 0..90), 0);
 }
+
+#[test]
+fn text_auf_dem_foto_folgt_den_angaben() {
+    use crate::auftraege::text::Texte;
+    use kern::auswahl::TextTeil;
+    use oberflaeche::bilder::{Bilder, Fassung};
+
+    let mut t = Test::neu(&namen(2));
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    t.bis("Foto geladen", |t| t.arbeiter().foto(&foto).is_some());
+    let info = t.z.foto(&foto).unwrap().clone();
+    t.arbeiter
+        .as_mut()
+        .unwrap()
+        .vorschaubilder_wuenschen(&[&info]);
+    t.bis("Vorschaubild", |t| {
+        t.arbeiter().vorschaubild(&foto).is_some()
+    });
+
+    let ctx = eframe::egui::Context::default();
+    let (mut texte, mut bilder) = (Texte::starten(ctx.clone()).unwrap(), Bilder::default());
+    let gebraucht = [(foto.clone(), Fassung::Text)];
+    let mut zeigen = |t: &Test| {
+        texte.nachliefern(&ctx, &t.z, t.arbeiter(), &mut bilder, &gebraucht);
+        bilder.holen(&foto, Fassung::Text).map(|bild| bild.size)
+    };
+    assert_eq!(zeigen(&t), None, "ohne Text gibt es keinen");
+    t.los(Befehl::TextTeilTippen(TextTeil::Datum));
+    assert!(t.a().text.an);
+    let bis = Instant::now() + Duration::from_secs(20);
+    let groesse = loop {
+        if let Some(groesse) = zeigen(&t) {
+            break groesse;
+        }
+        assert!(Instant::now() < bis, "Text fehlt");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let rahmen = &t.a().rahmen;
+    let form = rahmen.breite as f32 / rahmen.hoehe as f32;
+    assert!((groesse.x / groesse.y - form).abs() < 0.01, "{groesse:?}");
+    let mut stil = t.a().text.clone();
+    stil.an = false;
+    t.z.auswahlen[0].text = stil;
+    assert_eq!(zeigen(&t), None, "ausgeschaltet verschwindet er sofort");
+}
