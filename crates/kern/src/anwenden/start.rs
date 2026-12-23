@@ -3,12 +3,10 @@
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
 
-use chrono::NaiveDateTime;
-
 use super::Lauf;
 use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, auswahl_name};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
-use crate::zustand::{Ansicht, StartSchritt};
+use crate::zustand::{Ansicht, StartSchritt, Zeit};
 
 impl Lauf<'_> {
     pub(super) fn befehl_start(&mut self, befehl: Befehl) {
@@ -25,7 +23,7 @@ impl Lauf<'_> {
     pub(super) fn neue_auswahl(&mut self) {
         self.entwurf_behalten();
         let uhr = self.z.jetzt.uhr;
-        let mut neu = Auswahl::neu(neue_kennung(uhr), uhr);
+        let mut neu = Auswahl::neu(neue_kennung(self.z.jetzt), uhr);
         if self.z.einstellungen.wie_zuletzt
             && let Some(letzte) = self.z.auswahlen.first()
         {
@@ -202,15 +200,19 @@ impl Lauf<'_> {
     }
 }
 
-/// Eine Kennung, die es noch nie gab: der Zeitpunkt zum Wiederfinden und eine Zufallszahl.
+/// Eine Kennung, die es noch nie gab: der Zeitpunkt und eine Zufallszahl.
 ///
 /// Der Zeitpunkt allein genügt nicht. Die Uhr lässt sich zurückstellen, und eine frühere Kennung
 /// steckt noch in vielem, das `kern` nicht sieht: entfernte Auswahlen im eigenen Papierkorb,
 /// unlesbare Stände, fertige Bilder im Zielordner und Ordner, die gerade gelesen werden.
-fn neue_kennung(uhr: NaiveDateTime) -> AuswahlId {
+///
+/// Zuletzt gleichzeitig geänderte Auswahlen ordnet das Laden nach der Kennung. Mit `ms` stehen sie
+/// auch dann so, wie sie angelegt wurden.
+fn neue_kennung(jetzt: Zeit) -> AuswahlId {
     // Jeder `RandomState` hat eigene, vom Betriebssystem gewürfelte Schlüssel.
     let zufall = RandomState::new().build_hasher().finish();
-    AuswahlId(format!("{}-{zufall:016x}", uhr.format("%Y%m%d-%H%M%S")))
+    let tag = jetzt.uhr.format("%Y%m%d-%H%M%S");
+    AuswahlId(format!("{tag}-{:010}-{zufall:016x}", jetzt.ms))
 }
 
 /// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.

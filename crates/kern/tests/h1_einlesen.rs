@@ -160,6 +160,18 @@ fn nach_einem_neustart_kommt_keine_kennung_wieder() {
     assert!(vorher.0.chars().all(erlaubt), "{}", vorher.0);
 }
 
+/// Danach ordnet das Laden, was zuletzt gleichzeitig geändert wurde.
+#[test]
+fn kennungen_derselben_sekunde_ordnen_sich_nach_dem_anlegen() {
+    let mut t = Test::neu();
+    let mut ids = vec![t.id()];
+    for ms in [3, 40, 500, 6000, 70_000] {
+        anwenden(&mut t.z, Befehl::NeueAuswahl, Zeit { ms, uhr: uhr() });
+        ids.push(t.id());
+    }
+    assert!(ids.is_sorted());
+}
+
 // ---- Befund 6: Lage noch unbekannt ----
 
 #[test]
