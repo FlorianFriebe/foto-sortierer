@@ -27,6 +27,10 @@ thiserror.workspace = true
 zune-core.workspace = true
 zune-jpeg.workspace = true
 
+# Nur für die Prüfungen auf Linux: So braucht der Bau dort kein Entwicklerpaket von fontconfig
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, features = ["fontconfig-dlopen"] }
+
 [dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true

@@ -420,6 +420,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "fast_image_resize",
+ "fontique",
  "hypher",
  "image",
  "jpeg-encoder",
