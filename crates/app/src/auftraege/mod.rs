@@ -8,6 +8,7 @@ pub mod foto;
 pub mod ordner;
 pub mod programm;
 pub mod stil;
+pub mod text;
 pub mod toene;
 pub mod uebergabe;
 pub mod uebernahme;

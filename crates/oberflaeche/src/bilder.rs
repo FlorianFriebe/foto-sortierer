@@ -21,14 +21,14 @@ pub enum Fassung {
     Dahinter,
     /// was bei „Ganz“ neben dem Foto zu sehen ist, in der Form des fertigen Bildes
     Rand,
-    /// Text auf dem Foto in Anzeigegröße, sonst durchsichtig
+    /// Text auf dem fertigen Bild, sonst durchsichtig
     Text,
 }
 
 impl Fassung {
     /// Lädt oder rechnet das Programm, sobald eine Ansicht danach fragt.
     const fn auf_anfrage(self) -> bool {
-        matches!(self, Self::Klein | Self::Dahinter | Self::Rand)
+        matches!(self, Self::Klein | Self::Dahinter | Self::Rand | Self::Text)
     }
 }
 

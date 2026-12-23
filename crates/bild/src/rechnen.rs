@@ -23,8 +23,19 @@ pub fn rechnen(
     rahmen: &Rahmen,
     ziel: (u32, u32),
 ) -> RgbImage {
+    rechnen_aus(&foto.bild, foto.groesse, bearbeitung, rahmen, ziel)
+}
+
+/// Wie [`rechnen`], aus einem schon verkleinerten Bild. `groesse` ist die des Fotos in der Datei.
+pub fn rechnen_aus(
+    foto: &RgbImage,
+    groesse: (u32, u32),
+    bearbeitung: &Bearbeitung,
+    rahmen: &Rahmen,
+    ziel: (u32, u32),
+) -> RgbImage {
     let ziel = (ziel.0.max(1), ziel.1.max(1));
-    let zuschnitt = lage(foto.groesse, bearbeitung, rahmen);
+    let zuschnitt = lage(groesse, bearbeitung, rahmen);
     let [x, y, breite, hoehe] = zuschnitt.foto_im_bild();
     let innen = if zuschnitt.ganz {
         let gross = |anteil: f32, ganz: u32| ((anteil * ganz as f32).round() as u32).max(1);
@@ -32,8 +43,8 @@ pub fn rechnen(
     } else {
         ziel
     };
-    let mut bild = ausschneiden(&foto.bild, &zuschnitt, innen);
-    let tonwerte = Tonwerte::aus(&foto.bild);
+    let mut bild = ausschneiden(foto, &zuschnitt, innen);
+    let tonwerte = Tonwerte::aus(foto);
     licht::anwenden(&mut bild, &bearbeitung.licht, tonwerte);
     if innen == ziel {
         return bild;

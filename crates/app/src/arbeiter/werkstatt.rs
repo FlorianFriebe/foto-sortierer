@@ -7,8 +7,10 @@ use ablage::ausgabe::Bild;
 use ablage::zwischen::{Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::auswerten;
+use bild::fingerabdruck::fingerabdruck;
 use bild::laden::{Bedarf, Foto, Fremdbild, Fremdfehler, Ladefehler};
 use bild::schreiben::{Packen, packen};
+use bild::text::Angaben;
 use image::RgbImage;
 use kern::auswahl::Auswahl;
 use kern::rahmen::ausgabe;
@@ -28,6 +30,10 @@ pub trait Werkstatt: Send + Sync + 'static {
         zwischen: &Zwischen,
         foto: &FotoInfo,
     ) -> Result<(Vorschau, Option<Kopf>), Ladefehler>;
+    /// Fingerabdruck aus dem Vorschaubild, dazu die Maße, wenn das Foto dafür gelesen wurde
+    fn abdruck(&self, zwischen: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)>;
+    /// Schärfe für den Vergleich ähnlicher Fotos
+    fn schaerfe(&self, pfad: &Path) -> Option<f32>;
     /// Das fertige JPEG für den Zielordner
     fn fertig(&self, auswahl: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String>;
     /// Freier Platz in Bytes
@@ -86,6 +92,17 @@ impl Werkstatt for Echt {
         zwischen.vorschau(foto, &fremd)
     }
 
+    fn abdruck(&self, zwischen: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)> {
+        let (klein, kopf) = zwischen.vorschau(foto, &fremd).ok()?;
+        let bild = RgbImage::from_raw(klein.breite, klein.hoehe, klein.rgb)?;
+        Some((fingerabdruck(&bild), kopf))
+    }
+
+    fn schaerfe(&self, pfad: &Path) -> Option<f32> {
+        let foto = self.laden(pfad, auswerten::SEITE_SCHAERFE).ok()?;
+        Some(auswerten::schaerfe(&foto.bild))
+    }
+
     fn fertig(&self, auswahl: &Auswahl, fertig: &Bild) -> Result<Vec<u8>, String> {
         let rahmen = &auswahl.rahmen;
         let b = &fertig.bearbeitung;
@@ -101,7 +118,23 @@ impl Werkstatt for Echt {
         let foto = bild::laden::laden(&fertig.info.pfad, Bedarf::Mindestens(&seite), &fremd)
             .map_err(|e| e.to_string())?;
         let (_, ziel) = groesse(foto.groesse);
-        let gerechnet = bild::rechnen::rechnen(&foto, b, rahmen, ziel);
+        let mut gerechnet = bild::rechnen::rechnen(&foto, b, rahmen, ziel);
+        let angaben = Angaben {
+            datum: Some(foto.aufnahme.zeit.date()),
+            ort: &fertig.ort,
+            notiz: &b.notiz,
+        };
+        let verhaeltnis = ziel.0 as f32 / ziel.1.max(1) as f32;
+        let text = bild::text::fuer_foto(
+            &auswahl.text,
+            fertig.stil.as_ref(),
+            b.textplatz,
+            &angaben,
+            verhaeltnis,
+        );
+        if let Some(text) = text {
+            text.zeichnen(&mut gerechnet);
+        }
         let ablage = &auswahl.ablage;
         let wie = Packen {
             qualitaet: ablage.qualitaet,
