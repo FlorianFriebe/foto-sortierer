@@ -285,7 +285,8 @@ impl Default for Einstellungen {
 }
 
 impl Einstellungen {
-    pub(crate) fn begrenzen(&mut self) {
+    /// Hält alle Werte in ihren Grenzen, auch solche aus einer geänderten Datei.
+    pub fn begrenzen(&mut self) {
         let a = &mut self.aussehen;
         a.schriftgroesse = a.schriftgroesse.clamp(80, 140);
         a.vorschau_hoehe = begrenzt(a.vorschau_hoehe, 30.0, 130.0, 44.0);

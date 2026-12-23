@@ -13,6 +13,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Projektgerüst mit sechs Paketen, leeres Fenster, Testbilder, Prüfungen auf Windows und Linux
 - Fotos lesen: JPG, PNG, WebP, BMP, TIFF, GIF, dazu HEIC und AVIF über Windows. Aufrecht, in den richtigen Farben, mit Aufnahmedatum und verständlichen Fehlern
 - `probe.exe`: Touchpad-Probe in fünf Schritten, legt eine Textdatei mit den Fingerbewegungen neben sich ab
+- Stand und Einstellungen werden laufend gesichert, die vorige Fassung bleibt erhalten; das Programm läuft nur einmal
 - Oberfläche: Farbtafel mit fünf Akzenten in Hell und Dunkel, Inter, Phosphor-Symbole, federnde Bewegung
 - Vergleich mit der Vorlage: Jede fertige Ansicht wird Teil für Teil mit den freigegebenen Bildern abgeglichen
 - Bauteile wie im Prototyp: Knöpfe, Umschaltungen, Regler, Felder, Listen, Karten, Fortschritt und Fotos, dazu eine Musterseite
