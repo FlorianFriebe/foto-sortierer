@@ -481,8 +481,11 @@ fn zeichnen(
     let aus = anteil(g.ende, takt.dauer(Uebergang::MeldungAus));
     let deckkraft = (ein * (1.0 - aus)).clamp(0.0, 1.0);
 
-    let breite = ctx.content_rect().width() - 40.0;
+    // Neben der Karte ist weniger Platz: Eine lange Meldung bricht um, statt auf ihr zu liegen.
     let (seite, stelle) = ort;
+    let fenster = ctx.content_rect();
+    let neben = (stelle.x - fenster.left()).min(fenster.right() - stelle.x);
+    let breite = 2.0 * neben - 40.0;
     let antwort = Area::new(Id::unique(("meldung", g.beginn.to_bits())))
         .order(Order::Foreground)
         .pivot(seite)
