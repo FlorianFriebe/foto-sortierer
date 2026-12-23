@@ -4,6 +4,7 @@ use super::*;
 
 fn vorbereiten(t: &mut Test) {
     t.los(Befehl::NeueAuswahl);
+    t.ziel_waehlen();
     t.los(Befehl::NameSetzen("Oma".into()));
     let fotos = t.ordner.path().join("fotos");
     t.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
