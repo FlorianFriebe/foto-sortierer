@@ -36,8 +36,8 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | S12 | Karte setzt an derselben Stelle fort | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20) | |
 | S13 | Umbenennen und aus der Liste nehmen über das Kartenmenü | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20) | |
 | S14 | Ab der neunten Auswahl „Alle zeigen“ und „Weniger zeigen“. Es gibt keine Höchstzahl. | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20) | |
-| S58 | Im Zielordner gelöschte Bilder gelten als Nein | [A11](https://github.com/FlorianFriebe/foto-sortierer/issues/12) | |
-| S59 | Neuer Laufwerksbuchstabe: Fortschritt bleibt | [A9](https://github.com/FlorianFriebe/foto-sortierer/issues/10) | |
+| S58 | Im Zielordner gelöschte Bilder gelten als Nein | [A11](https://github.com/FlorianFriebe/foto-sortierer/issues/12) | ✓ |
+| S59 | Neuer Laufwerksbuchstabe: Fortschritt bleibt | [A9](https://github.com/FlorianFriebe/foto-sortierer/issues/10) | ✓ |
 | N10 | Stand und Einstellungen aus dem Bilderrahmen-Swiper übernehmen | [E45](https://github.com/FlorianFriebe/foto-sortierer/issues/46) | |
 
 ## Aussuchen
