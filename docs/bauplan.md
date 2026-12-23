@@ -238,8 +238,8 @@ Der Vorgänger wird in Paket [A1](https://github.com/FlorianFriebe/foto-sortiere
 7. **Grenzen achten.** Ein Paket ändert nur die Dateien, die es nennt. Braucht es eine andere Schnittstelle, wird zuerst diese geändert, in einem eigenen kleinen Pull Request.
 8. **Keine Abkürzungen:** kein `unwrap` außerhalb von Tests, kein `todo!`, kein abgeschalteter Test, keine stillen Fehler.
 
-**Zusammenführen:** Pakete gehen in den Zweig `bau`, sobald alle Prüfungen grün sind. Danach wird das Issue von Hand geschlossen, weil GitHub das nur bei `main` selbst tut.
-Nach jeder Etappe geht `bau` als ein Pull Request nach `main`, mit einer `.exe` zum Ausprobieren. Den gibt der Besitzer frei.
+**Zusammenführen:** Pakete gehen in den Zweig `bau`, sobald alle Prüfungen grün sind und eine andere KI sie [gegengeprüft](#gegenseitige-kontrolle) hat. Danach wird das Issue von Hand geschlossen, weil GitHub das nur bei `main` selbst tut.
+An jedem [Haltepunkt](#haltepunkte) mit dem Besitzer geht `bau` als ein Pull Request nach `main`, mit einer `.exe` zum Ausprobieren. Den gibt der Besitzer frei.
 
 ### Gleichzeitig bauen
 
@@ -253,11 +253,44 @@ Regeln ab dem Startpunkt, für jede KI gleich:
 - **Reservieren:** `python tools/pakete.py` zeigt, was frei ist. `python tools/pakete.py nehmen B19` reserviert das Paket und legt den Zweig `paket/b19` von `bau` an. Gibt es den Zweig schon, ist das Paket vergeben.
 - **Ein Arbeitsordner je Paket** (`git worktree`), nie zwei KIs im selben Ordner.
 - **Nur eigene Dateien:** die aus dem Issue, dazu Tests in `crates/*/tests/<paket>.rs` mit ihren Vorlagen, die eigenen Dateien der Referenzprüfung und der Bericht `docs/pakete/<paket>.md`.
-- **Bericht statt gemeinsamer Listen:** `CHANGELOG.md` und die Häkchen in der Funktionsliste ändert kein Paket. Beides steht im Bericht: was Nutzer bemerken, welche Funktionen fertig sind, womit belegt. Übertragen wird es am Ende der Etappe.
+- **Bericht statt gemeinsamer Listen:** `CHANGELOG.md` und die Häkchen in der Funktionsliste ändert kein Paket. Beides steht im Bericht: was Nutzer bemerken, welche Funktionen fertig sind, womit belegt. Übertragen wird es am nächsten Haltepunkt mit dem Besitzer.
 - **Fremde Datei nötig?** Zuerst ein eigener kleiner Pull Request „Schnittstelle: …“ nach `bau`, der nur das ändert. Das gilt auch für neue Pakete in `Cargo.toml`.
 - **Vor dem Zusammenführen** `bau` in den eigenen Zweig holen und alle Prüfungen noch einmal laufen lassen.
 - **Einstellungen** liest jedes Teil selbst aus dem Zustand, auch wenn die Seite zum Ändern noch fehlt.
-- **Abgebrochen?** Zweig `paket/…` auf GitHub löschen, dann ist das Paket wieder frei.
+- **Fremde Dateien finden:** `python tools/pakete.py dateien` zeigt, was der Zweig ändert, obwohl es nicht zum Paket gehört.
+- **Speicherplatz:** Ein Arbeitsordner wird schnell über 40 GB groß. Die Umgebungsvariablen `CARGO_PROFILE_DEV_DEBUG=0` und `CARGO_INCREMENTAL=0` halten ihn klein.
+- **Abgebrochen?** Zweig `paket/…` auf GitHub löschen, dann ist das Paket wieder frei. Vorher nachsehen, ob dort noch brauchbare Arbeit liegt.
+
+### Gegenseitige Kontrolle
+
+Kein Pull Request geht nach `bau`, bevor eine **andere KI** ihn geprüft hat als die, die ihn gebaut hat. Das gilt auch für „Schnittstelle: …“ und Korrekturen.
+
+1. Wer prüft, liest zuerst das Issue und die Vorlage, erst danach die Änderung und den Bericht.
+2. Jeder Punkt der Abnahme wird selbst nachgeprüft, nicht dem Bericht geglaubt: Test lesen und laufen lassen, Vergleichsbilder ansehen, `python tools/pakete.py dateien`.
+3. Besonders achten auf: Tests, die nichts beweisen, neue Einträge in `ausnahmen/`, Nachgebautes statt vorhandener Bauteile, stille Fehler, Weggelassenes, Dazuerfundenes.
+4. Das Ergebnis steht als Kommentar am Pull Request, erste Zeile `Gegenprüfung B19 durch Codex, Stand 1a2b3c4: bestanden` oder `… : nicht bestanden`. Darunter je Befund Datei, Zeile und was falsch ist.
+5. Wer gebaut hat, behebt die Befunde im selben Pull Request. Danach prüft dieselbe KI nach und schreibt einen neuen Kommentar.
+
+Zusammengeführt wird nur, wenn die Gegenprüfung für den letzten Stand bestanden ist und alle Prüfungen grün sind. Wurde danach nur `bau` ohne Konflikt hineingeholt, reichen grüne Prüfungen.
+Sind sich zwei KIs nach zwei Runden nicht einig, entscheidet die Vorlage. Gibt sie nichts her, entscheidet der Besitzer.
+
+### Haltepunkte
+
+Nach jedem Abschnitt steht ein Haltepunkt, damit eine falsche Richtung sofort auffällt. Es ist ein Issue wie ein Paket, und alles dahinter braucht es: Solange es offen ist, gibt `tools/pakete.py` nichts Weiteres frei.
+
+1. Warten, bis alle Pakete davor in `bau` und ihre Zweige weg sind. Dann den Haltepunkt reservieren, zum Beispiel `python tools/pakete.py nehmen H1`.
+2. Alle Prüfungen auf dem Stand von `bau` laufen lassen.
+3. Zwei verschiedene KIs prüfen unabhängig das Zusammenspiel, nicht noch einmal jedes Paket für sich. Eine vergleicht Aussehen und Bedienung mit [design.md](design.md) und den Bildern, die andere Verhalten und Code mit [funktionen.md](funktionen.md) und diesem Bauplan.
+4. Befunde behebt ein eigener Pull Request je Sache, mit Gegenprüfung. Betrifft ein Befund spätere Pakete, wird er dort ins Issue geschrieben.
+5. Der Bericht `docs/pakete/h1.md` sagt, was geprüft wurde, was gefunden wurde und was offen ist.
+
+**Nur KIs:** Ist alles sauber und keine Frage offen, wird das Issue geschlossen und es geht weiter. Der Besitzer bekommt eine kurze Meldung.
+
+**Mit dem Besitzer:** Die Berichte der Pakete werden in `CHANGELOG.md` und Funktionsliste übertragen. Dann bekommt der Besitzer den Link zur `.exe` und höchstens fünf Dinge zum Ausprobieren. Erst nach seinem „weiter“:
+
+1. Pull Request `bau` nach `main` zusammenführen. GitHub löscht `bau` dabei.
+2. `bau` neu anlegen: `git fetch origin`, dann `git push origin origin/main:refs/heads/bau`.
+3. Issue schließen.
 
 ### Fertig heißt
 
@@ -305,13 +338,15 @@ Ordner wählen, Ja und Nein, fertige Bilder im Zielordner. Erste Fassung zum Aus
 |---|---|---|
 | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20) | Startseite | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
 | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | Ordner wählen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [B21](https://github.com/FlorianFriebe/foto-sortierer/issues/22) | Zeitraum wählen | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) |
+| [B21](https://github.com/FlorianFriebe/foto-sortierer/issues/22) | Zeitraum wählen | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21), [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) |
 | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23) | Karte: Auswahl und Rahmen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [B23](https://github.com/FlorianFriebe/foto-sortierer/issues/24) | Karte: Ablage und Qualität | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23) |
+| [B23](https://github.com/FlorianFriebe/foto-sortierer/issues/24) | Karte: Ablage und Qualität | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23), [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) |
 | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | Foto zeigen, wischen, entscheiden | [A5](https://github.com/FlorianFriebe/foto-sortierer/issues/6), [A12](https://github.com/FlorianFriebe/foto-sortierer/issues/13), [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15), [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19), [A51](https://github.com/FlorianFriebe/foto-sortierer/issues/59) |
 | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | Untere Leiste | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) |
-| [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27) | Vorschauleiste | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) | Zähler, Ordnerliste, Hinweise | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
+| [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27) | Vorschauleiste | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) |
+| [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) | Zähler, Ordnerliste, Hinweise | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) |
+| [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) | **Haltepunkt:** Probelauf | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20), [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21), [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23) |
+| [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75) | **Haltepunkt:** Aussuchen vollständig | [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74), [B21](https://github.com/FlorianFriebe/foto-sortierer/issues/22), [B23](https://github.com/FlorianFriebe/foto-sortierer/issues/24), [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27), [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) |
 
 ### C: Bearbeiten
 
@@ -319,14 +354,16 @@ Zuschnitt, Anpassen, Text, Vollansicht.
 
 | Paket | Inhalt | braucht |
 |---|---|---|
-| [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | Ausschnitt auf dem Foto ziehen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | Leiste für den Zuschnitt | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) |
-| [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | Horizont gerade richten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) |
-| [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | Anpassen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | Leiste für den Text | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | Text auf dem Foto verschieben und umbrechen | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) |
-| [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | Schriftart, Farbauswahl, Stile | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) |
+| [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | Ausschnitt auf dem Foto ziehen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75) |
+| [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | Leiste für den Zuschnitt | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) |
+| [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | Horizont gerade richten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) |
+| [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | Anpassen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75) |
+| [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | Leiste für den Text | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75) |
+| [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | Text auf dem Foto verschieben und umbrechen | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33), [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) |
+| [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | Schriftart, Farbauswahl, Stile | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33), [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) |
 | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36) | Vollansicht | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27), [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32), [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) |
+| [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) | **Haltepunkt:** Grundlage für das Bearbeiten | [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75), [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32), [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) |
+| [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) | **Haltepunkt:** Bearbeiten vollständig | [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76), [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30), [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31), [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34), [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35), [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36) |
 
 ### D: Vergleichen und Ansehen
 
@@ -334,10 +371,11 @@ Zuschnitt, Anpassen, Text, Vollansicht.
 
 | Paket | Inhalt | braucht |
 |---|---|---|
-| [D36](https://github.com/FlorianFriebe/foto-sortierer/issues/37) | Ähnliche Fotos vergleichen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
+| [D36](https://github.com/FlorianFriebe/foto-sortierer/issues/37) | Ähnliche Fotos vergleichen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) |
 | [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38) | Abschluss, letzte Kontrolle, zwei Durchgänge | [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28), [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30), [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) |
-| [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | Fertige Bilder ansehen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
+| [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | Fertige Bilder ansehen | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) |
 | [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40) | Groß ansehen und Diashow | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) |
+| [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) | **Haltepunkt:** Vergleichen und Ansehen vollständig | [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77), [D36](https://github.com/FlorianFriebe/foto-sortierer/issues/37), [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38), [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40), [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42), [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43) |
 
 ### E: Rund ums Programm
 
@@ -345,12 +383,13 @@ Einstellungen, Tasten, Hilfe, Vorlagen, Updates, Übernahme vom Vorgänger.
 
 | Paket | Inhalt | braucht |
 |---|---|---|
-| [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | Einstellungen: Aussehen und Bedienung | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27), [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34), [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40) |
-| [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42) | Tasten zeigen und ändern | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43) | So geht’s und Einführung | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [E43](https://github.com/FlorianFriebe/foto-sortierer/issues/44) | Vorlagen und Vorgaben für neue Auswahlen | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23), [B23](https://github.com/FlorianFriebe/foto-sortierer/issues/24) |
-| [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | Updates, Verknüpfung, Melden, Absturz | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) |
-| [E45](https://github.com/FlorianFriebe/foto-sortierer/issues/46) | Stand aus dem Bilderrahmen-Swiper übernehmen | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20), [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) |
+| [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | Einstellungen: Aussehen und Bedienung | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27), [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29), [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34), [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40), [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) |
+| [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42) | Tasten zeigen und ändern | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) |
+| [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43) | So geht’s und Einführung | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) |
+| [E43](https://github.com/FlorianFriebe/foto-sortierer/issues/44) | Vorlagen und Vorgaben für neue Auswahlen | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23), [B23](https://github.com/FlorianFriebe/foto-sortierer/issues/24), [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) |
+| [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | Updates, Verknüpfung, Melden, Absturz | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26), [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) |
+| [E45](https://github.com/FlorianFriebe/foto-sortierer/issues/46) | Stand aus dem Bilderrahmen-Swiper übernehmen | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20), [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35), [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) |
+| [H6](https://github.com/FlorianFriebe/foto-sortierer/issues/79) | **Haltepunkt:** Alle Funktionen da | [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78), [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41), [E43](https://github.com/FlorianFriebe/foto-sortierer/issues/44), [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45), [E45](https://github.com/FlorianFriebe/foto-sortierer/issues/46) |
 
 ### F: Fertigstellen
 
@@ -358,8 +397,8 @@ Geschwindigkeit, Bedienbarkeit, Erprobung, Version 1.0.
 
 | Paket | Inhalt | braucht |
 |---|---|---|
-| [F46](https://github.com/FlorianFriebe/foto-sortierer/issues/47) | Übergabe mit Foto-Collage | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23), [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) |
-| [F47](https://github.com/FlorianFriebe/foto-sortierer/issues/48) | Geschwindigkeit sichern | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36), [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40) |
+| [F46](https://github.com/FlorianFriebe/foto-sortierer/issues/47) | Übergabe mit Foto-Collage | [B22](https://github.com/FlorianFriebe/foto-sortierer/issues/23), [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39), [H6](https://github.com/FlorianFriebe/foto-sortierer/issues/79) |
+| [F47](https://github.com/FlorianFriebe/foto-sortierer/issues/48) | Geschwindigkeit sichern | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36), [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40), [H6](https://github.com/FlorianFriebe/foto-sortierer/issues/79) |
 | [F48](https://github.com/FlorianFriebe/foto-sortierer/issues/49) | Kleine und große Fenster, Vorlesen, Kontrast | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36), [D36](https://github.com/FlorianFriebe/foto-sortierer/issues/37), [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38), [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42), [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43), [E43](https://github.com/FlorianFriebe/foto-sortierer/issues/44), [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45), [E45](https://github.com/FlorianFriebe/foto-sortierer/issues/46), [F46](https://github.com/FlorianFriebe/foto-sortierer/issues/47), [F47](https://github.com/FlorianFriebe/foto-sortierer/issues/48) |
 | [F49](https://github.com/FlorianFriebe/foto-sortierer/issues/50) | Gesamtprüfung und Erprobung | [F48](https://github.com/FlorianFriebe/foto-sortierer/issues/49) |
 | [F50](https://github.com/FlorianFriebe/foto-sortierer/issues/51) | Version 1.0 veröffentlichen | [F49](https://github.com/FlorianFriebe/foto-sortierer/issues/50) |
@@ -368,27 +407,20 @@ Geschwindigkeit, Bedienbarkeit, Erprobung, Version 1.0.
 
 **Grundstruktur:** Nach A1 drei Bahnen: **Rechnen** (A2 bis A5), **Bild** (A6 bis A8, A13, A14) und **Oberfläche** (A15 bis A17). Dann A9 bis A12 und A18, danach nacheinander A51, B24, B25.
 
-**Ab dem Startpunkt** sind 13 Pakete sofort frei. Ein Pfeil heißt „danach“:
+**Ab dem Startpunkt** geht es in Abschnitten. Innerhalb eines Abschnitts laufen Pakete gleichzeitig, dahinter steht ein [Haltepunkt](#haltepunkte).
+Ein Pfeil heißt „danach“:
 
-| Bahn | Pakete |
-|---|---|
-| Start | B19 → E45 (braucht auch C34) |
-| Ordner | B20 → B21 |
-| Karte | B22 → B23 → E43 |
-| Vorschau | B26 |
-| Hinweise | B27 |
-| Zuschnitt | C28 → C29 und C30 |
-| Anpassen | C31 |
-| Text | C32 → C33 und C34 |
-| Vergleich | D36 |
-| Ansehen | D38 → D39 |
-| Tasten | E41 |
-| Hilfe | E42 |
-| Programm | E44 |
+| Abschnitt | Gleichzeitig | Haltepunkt | Wer prüft |
+|---|---|---|---|
+| 1 | B19, B20, B22 | [H1](https://github.com/FlorianFriebe/foto-sortierer/issues/74) Probelauf | nur KIs |
+| 2 | B21, B23, B26, B27 | [H2](https://github.com/FlorianFriebe/foto-sortierer/issues/75) Aussuchen vollständig | mit dem Besitzer |
+| 3 | C28, C31, C32 | [H3](https://github.com/FlorianFriebe/foto-sortierer/issues/76) Grundlage für das Bearbeiten | nur KIs |
+| 4 | C29, C30, C33 → C35, C34 | [H4](https://github.com/FlorianFriebe/foto-sortierer/issues/77) Bearbeiten vollständig | mit dem Besitzer |
+| 5 | D36, D38 → D37 und D39, E41, E42 | [H5](https://github.com/FlorianFriebe/foto-sortierer/issues/78) Vergleichen und Ansehen vollständig | mit dem Besitzer |
+| 6 | E40, E43, E44, E45 | [H6](https://github.com/FlorianFriebe/foto-sortierer/issues/79) Alle Funktionen da | mit dem Besitzer |
+| 7 | F46, F47, dann nacheinander F48, F49, F50 | F49 ist selbst die Gesamtprüfung | mit dem Besitzer |
 
-Aus mehreren Bahnen speisen sich C35, D37, E40 und F46. F47 bis F50 kommen zum Schluss, F48 bis F50 nacheinander.
-
-Für den Anfang reichen drei bis vier KIs. Mehr begrenzt vor allem der Rechner: Jeder Arbeitsordner übersetzt für sich.
+Drei KIs gleichzeitig passen dazu. Mehr bringt wenig und belastet den Rechner: Jeder Arbeitsordner übersetzt für sich.
 
 ## 8. Risiken
 
