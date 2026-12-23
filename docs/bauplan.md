@@ -147,7 +147,7 @@ Ein Vorrat aus `min(Kerne − 1, 6)` Fäden, eine Warteschlange mit drei Stufen:
 | Ort | Inhalt |
 |---|---|
 | `%LOCALAPPDATA%\Foto-Sortierer\einstellungen.json` | Aussehen, Bedienung, Tasten, eigene Rahmen, Formate, Stile, Vorlagen |
-| `…\auswahlen\<id>.json` | eine Auswahl, dazu `<id>.vorher.json` |
+| `…\auswahlen\<id>.json` | eine Auswahl, dazu `<id>.vorher.json` und `<id>.sicherung-N.json`, wenn ein anderer Stand neuer war |
 | `…\zwischen\` | Vorschaubilder (höchstens 200 MB), Aufnahmedaten, Fingerabdrücke, darf jederzeit gelöscht werden |
 | `…\protokoll.log` | Fehler, ohne Bildinhalte |
 | `<Ziel>\Quer`, `\Hochkant` | fertige Bilder |
@@ -156,6 +156,10 @@ Ein Vorrat aus `min(Kerne − 1, 6)` Fäden, eine Warteschlange mit drei Stufen:
 
 Jede JSON-Datei hat `"version": 1`, wird neu geschrieben und dann umbenannt. Unlesbares wird zur Seite gelegt, die vorige Fassung geladen und gemeldet.
 Unbekannte Felder bleiben erhalten.
+
+Stand und Einstellungen sichert ein eigener Faden, Bilder und Kopie im Zielordner ein zweiter. Jede gesicherte Änderung erhöht `folge` in der Auswahl. Danach,
+nicht nach der Uhr, entscheidet sich, welcher Stand neuer ist. Ist es die Kopie, gilt sie beim Start. Lässt sich der Stand beim Schließen nicht sichern, bleibt
+das Fenster offen und fragt nach: „Noch einmal“ oder „Trotzdem schließen“.
 
 ## 4. Was übernommen wird
 

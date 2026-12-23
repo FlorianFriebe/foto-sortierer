@@ -650,6 +650,10 @@ pub struct Auswahl {
     pub name: String,
     /// zuletzt daran gearbeitet, örtliche Zeit
     pub geaendert: NaiveDateTime,
+    /// Zählt jede Änderung, die gesichert wird. Ordnet zwei Stände auch dann richtig, wenn die Uhr
+    /// verstellt wurde.
+    #[serde(default)]
+    pub folge: u64,
     pub ordner: Vec<OrdnerWahl>,
     pub zeitraum: Zeitraum,
     #[serde(default)]
@@ -696,6 +700,7 @@ impl Auswahl {
             id,
             name: OHNE_NAMEN.into(),
             geaendert: jetzt,
+            folge: 0,
             ordner: Vec::new(),
             zeitraum: Zeitraum::neu(jetzt.date()),
             sammeln: Sammeln::default(),
@@ -713,6 +718,12 @@ impl Auswahl {
             dauer_ms: 0,
             mehr: Mehr::new(),
         }
+    }
+
+    /// Ist das ein späterer Stand derselben Auswahl? Die Uhrzeit entscheidet nur bei gleicher Folge,
+    /// also bei Ständen, die noch keine haben.
+    pub fn neuer_als(&self, andere: &Self) -> bool {
+        (self.folge, self.geaendert) > (andere.folge, andere.geaendert)
     }
 
     /// Bringt Werte aus einer Datei in die Grenzen, die sonst jeder Befehl einhält.

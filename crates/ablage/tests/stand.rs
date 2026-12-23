@@ -3,7 +3,7 @@
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ablage::orte::{Orte, laufwerke_anpassen};
 use ablage::sperre::{Start, sperren};
@@ -271,6 +271,173 @@ fn befund_4_neuerer_stand_im_papierkorb_gewinnt_gegen_aeltere_kopie_im_zielordne
     let (_, wieder) = Ablage::laden(orte);
     assert_eq!(wieder.auswahlen[0].name, "Neuer aus Ziel");
     assert_eq!(wieder.auswahlen[0].geaendert, uhr(9));
+}
+
+/// Eigener Ordner und Zielordner, eine gesicherte Auswahl „a“ mit fünf Ja und ihre Kopie.
+fn mit_kopie(ordner: &Path) -> (Orte, PathBuf, Auswahl) {
+    let orte = Orte::in_ordner(ordner.join("eigen"));
+    let ziel = ordner.join("Rahmen");
+    fs::create_dir(&ziel).unwrap();
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    geladen.einstellungen.zielordner = ziel.to_string_lossy().into();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    let mut a = auswahl("a", 5);
+    a.folge = 3;
+    a.ablage.ort = geladen.einstellungen.zielordner;
+    ablage.auswahl_sichern(&a).unwrap();
+    assert_eq!(ablage.kopie_sichern(&a).unwrap(), None);
+    (orte, ziel, a)
+}
+
+fn namen(ordner: &Path) -> Vec<String> {
+    let eintraege = fs::read_dir(ordner).unwrap();
+    let mut namen: Vec<_> = eintraege
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    namen.sort();
+    namen
+}
+
+/// Befund 4 aus dem zweiten Teil des Probelaufs
+#[test]
+fn gerettete_auswahl_ist_auch_ohne_zielordner_nach_mehreren_starts_da() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, ziel, a) = mit_kopie(ordner.path());
+    fs::write(orte.auswahl(&a.id), "kaputt").unwrap();
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, std::slice::from_ref(&a));
+    assert_eq!(geladen.meldungen.len(), 1);
+    // Der Stick ist abgezogen.
+    fs::rename(&ziel, ordner.path().join("weg")).unwrap();
+    for _ in 0..3 {
+        let (_, geladen) = Ablage::laden(orte.clone());
+        assert_eq!(geladen.auswahlen, std::slice::from_ref(&a));
+        assert_eq!(geladen.meldungen, [""; 0]);
+    }
+}
+
+#[test]
+fn auswahl_wird_gerettet_sobald_der_zielordner_wieder_da_ist() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, ziel, a) = mit_kopie(ordner.path());
+    let weg = ordner.path().join("weg");
+    fs::rename(&ziel, &weg).unwrap();
+    fs::write(orte.auswahl(&a.id), "kaputt").unwrap();
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert!(geladen.auswahlen.is_empty());
+    assert!(geladen.meldungen[0].contains("nicht mehr lesbar"));
+    assert_eq!(Ablage::laden(orte.clone()).1.meldungen, [""; 0]);
+
+    fs::rename(&weg, &ziel).unwrap();
+    let (ablage, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, std::slice::from_ref(&a));
+    // Danach entfernt, bleibt sie weg.
+    ablage.auswahl_ablegen(&a.id).unwrap();
+    assert!(Ablage::laden(orte).1.auswahlen.is_empty());
+}
+
+/// Befund 3 aus dem zweiten Teil des Probelaufs
+#[test]
+fn neuere_kopie_gilt_und_der_aeltere_stand_bleibt_liegen() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, _, alt) = mit_kopie(ordner.path());
+    let ablage = Ablage::laden(orte.clone()).0;
+    let mut neu = alt.clone();
+    neu.name = "Flur".into();
+    neu.folge = 4;
+    // Die Uhr wurde dazwischen zurückgestellt.
+    neu.geaendert = uhr(1);
+    ablage.kopie_sichern(&neu).unwrap();
+
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, std::slice::from_ref(&neu));
+    assert_eq!(geladen.meldungen.len(), 1);
+    assert!(geladen.meldungen[0].contains("Flur"));
+    assert!(geladen.meldungen[0].contains("sicherung-1"));
+    let sicherung = json(&orte.auswahlen().join("a.sicherung-1.json"));
+    assert_eq!(sicherung, serde_json::to_value(&alt).unwrap());
+
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, [neu]);
+    assert_eq!(geladen.meldungen, [""; 0]);
+}
+
+#[test]
+fn aeltere_kopie_aendert_nichts() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, _, mut a) = mit_kopie(ordner.path());
+    let ablage = Ablage::laden(orte.clone()).0;
+    a.folge = 4;
+    a.geaendert = uhr(1);
+    ablage.auswahl_sichern(&a).unwrap();
+    let vorher = namen(&orte.auswahlen());
+    let (_, geladen) = Ablage::laden(orte.clone());
+    assert_eq!(geladen.auswahlen, [a]);
+    assert_eq!(geladen.meldungen, [""; 0]);
+    assert_eq!(namen(&orte.auswahlen()), vorher);
+}
+
+/// Der Zielordner fehlte beim Start und kommt erst danach wieder.
+#[test]
+fn neuerer_stand_im_ziel_wird_nie_still_ersetzt() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, _, a) = mit_kopie(ordner.path());
+    let ablage = Ablage::laden(orte.clone()).0;
+    let mut dort = a.clone();
+    dort.name = "Flur".into();
+    dort.folge = 9;
+    ablage.kopie_sichern(&dort).unwrap();
+    let ort = ablage.kopie_sichern(&a).unwrap().unwrap();
+    assert_eq!(json(&ort), serde_json::to_value(&dort).unwrap());
+    assert_eq!(ort.parent(), Some(orte.auswahlen().as_path()));
+    assert_eq!(ablage.kopie_sichern(&a).unwrap(), None);
+}
+
+#[test]
+fn fremde_dateien_im_zielordner_bleiben_unberuehrt() {
+    let ordner = tempfile::tempdir().unwrap();
+    let (orte, ziel, mut a) = mit_kopie(ordner.path());
+    let fremd = [
+        (".foto-sortierer.neu.json", "Einkaufsliste"),
+        (
+            ".foto-sortierer.vorher.json",
+            r#"{"version":1,"auswahlen":[]}"#,
+        ),
+        (".foto-sortierer.vorher-2.json", r#"{"version":1}"#),
+    ];
+    for (name, inhalt) in fremd {
+        fs::write(ziel.join(name), inhalt).unwrap();
+    }
+    let ablage = Ablage::laden(orte.clone()).0;
+    for folge in 4..8 {
+        a.folge = folge;
+        ablage.kopie_sichern(&a).unwrap();
+    }
+    for (name, inhalt) in fremd {
+        assert_eq!(fs::read_to_string(ziel.join(name)).unwrap(), inhalt);
+    }
+    assert_eq!(
+        namen(&ziel),
+        [
+            ".foto-sortierer.json",
+            ".foto-sortierer.neu.json",
+            ".foto-sortierer.vorher-2.json",
+            ".foto-sortierer.vorher-3.json",
+            ".foto-sortierer.vorher.json",
+        ],
+        "eigene Nebenfassungen häufen sich nicht"
+    );
+
+    // Die vorige eigene Fassung hilft weiter, auch unter ihrem anderen Namen.
+    fs::remove_file(ziel.join(".foto-sortierer.json")).unwrap();
+    fs::write(orte.auswahl(&a.id), "kaputt").unwrap();
+    let (_, geladen) = Ablage::laden(orte);
+    assert_eq!(geladen.auswahlen[0].folge, 6);
+    for (name, inhalt) in fremd {
+        assert_eq!(fs::read_to_string(ziel.join(name)).unwrap(), inhalt);
+    }
 }
 
 #[test]

@@ -52,6 +52,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     {
         lauf.auftrag(Auftrag::Nummerieren(id));
     }
+    lauf.folge_zaehlen();
     lauf.auftraege
 }
 
@@ -64,6 +65,18 @@ impl Lauf<'_> {
     fn auftrag(&mut self, auftrag: Auftrag) {
         if !self.auftraege.contains(&auftrag) {
             self.auftraege.push(auftrag);
+        }
+    }
+
+    /// Jeder Stand, der gesichert wird, ist neuer als alle davor. Hier, damit es keine Änderung
+    /// vergisst, auch nicht Umbenennen oder Zurücknehmen.
+    fn folge_zaehlen(&mut self) {
+        for auswahl in &mut self.z.auswahlen {
+            let gesichert = self.auftraege.iter().any(|auftrag| {
+                matches!(auftrag, Auftrag::StandSichern(id) | Auftrag::StandSofortSichern(id)
+                    if *id == auswahl.id)
+            });
+            auswahl.folge += u64::from(gesichert);
         }
     }
 
