@@ -151,7 +151,7 @@ pub fn eindeutig(name: &str, belegt: impl Fn(&str) -> bool) -> String {
     }
 }
 
-fn mit_anhang(name: &str, nr: u32) -> String {
+pub(crate) fn mit_anhang(name: &str, nr: u32) -> String {
     let anhang = format!(" ({nr})");
     let platz = LAENGSTENS - anhang.len();
     let vorn: String = name.chars().take(platz).collect();

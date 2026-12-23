@@ -87,6 +87,8 @@ pub enum Befehl {
     /// (N6)
     ZielordnerSuchen,
     ZielordnerSetzen(String),
+    /// Nach einem vollen oder gesperrten Zielordner: ablegen, was noch aussteht
+    NochEinmalAblegen,
     /// Zielordner, Dateiname, Qualität (N6 bis N8)
     AblageSetzen(AblageEinst),
     /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
@@ -289,6 +291,13 @@ pub enum Meldung {
         auswahl: AuswahlId,
         fotos: Vec<FotoId>,
     },
+    /// Lässt sich im Zielordner gerade nichts ablegen? `None`: Es geht wieder.
+    ZielGestoert {
+        auswahl: AuswahlId,
+        /// Gilt nur, solange das noch ihr Zielordner ist
+        ort: String,
+        grund: Option<String>,
+    },
     BilderMitHinweis(Vec<FotoId>),
     Fehler(String),
 }
@@ -304,6 +313,13 @@ pub enum Auftrag {
     Abgleichen(AuswahlId),
     /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
     Nummerieren(AuswahlId),
+    /// Jeden Abgleich wiederholen, der zuletzt am Zielordner scheiterte
+    NochEinmalAblegen,
+    /// Schon vor dem ersten Bild sagen, ob der Zielordner taugt
+    ZielPruefen {
+        auswahl: AuswahlId,
+        ort: String,
+    },
     StandSichern(AuswahlId),
     /// Sofort sichern, ohne den 2-Sekunden-Takt abzuwarten (S11)
     StandSofortSichern(AuswahlId),
@@ -366,6 +382,8 @@ pub enum Hinweis {
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
+    ZielordnerFehlt,
     FotoNichtDa,
     ZielErreicht(u32),
     WeiterMitOrdner(String),

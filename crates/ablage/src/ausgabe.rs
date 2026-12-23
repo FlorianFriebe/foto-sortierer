@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_methods)] // schreibt nur in den Zielordner
 
 mod papierkorb;
+pub mod probe;
 #[cfg(test)]
 mod tests;
 mod ziel;
@@ -335,7 +336,7 @@ impl Lauf<'_> {
                 })
             });
             let ordner = match bild.bearbeitung.lage {
-                _ if !self.auswahl.ablage.getrennt => "",
+                _ if !self.auswahl.eigene_ordner() => "",
                 Lage::Hochkant => "Hochkant/",
                 Lage::Quer | Lage::Ganz => "Quer/",
             };

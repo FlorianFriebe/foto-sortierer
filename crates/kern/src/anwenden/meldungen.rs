@@ -102,6 +102,20 @@ impl Lauf<'_> {
                     self.auftrag(Auftrag::StandSichern(auswahl));
                 }
             }
+            Meldung::ZielGestoert {
+                auswahl,
+                ort,
+                grund,
+            } => {
+                let mut alle = self.z.auswahlen.iter().chain(&self.z.entwurf);
+                if !alle.any(|a| a.id == auswahl && a.ablage.ort == ort) {
+                    return;
+                }
+                match grund {
+                    Some(grund) => self.z.ziel_gestoert.insert(auswahl, grund),
+                    None => self.z.ziel_gestoert.remove(&auswahl),
+                };
+            }
             Meldung::BilderMitHinweis(fotos) => {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }

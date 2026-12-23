@@ -8,6 +8,7 @@ use chrono::{Duration, NaiveDate, NaiveDateTime};
 use kern::anwenden;
 use kern::auswahl::*;
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
+use kern::einstellungen::Einstellungen;
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand};
 
 fn uhr() -> NaiveDateTime {
@@ -35,6 +36,14 @@ fn fotos(ordner: &str, anzahl: i64) -> Vec<FotoInfo> {
     (0..anzahl).map(foto).collect()
 }
 
+/// Ohne Zielordner beginnt kein Aussuchen.
+fn einstellungen() -> Einstellungen {
+    Einstellungen {
+        zielordner: "D:\\Bilderrahmen".into(),
+        ..Einstellungen::default()
+    }
+}
+
 struct Test {
     z: Zustand,
     ms: u64,
@@ -43,7 +52,7 @@ struct Test {
 impl Test {
     fn neu(auswahlen: Vec<Auswahl>) -> Self {
         let jetzt = Zeit { ms: 0, uhr: uhr() };
-        let z = Zustand::neu(Default::default(), auswahlen, jetzt);
+        let z = Zustand::neu(einstellungen(), auswahlen, jetzt);
         Self { z, ms: 0 }
     }
 

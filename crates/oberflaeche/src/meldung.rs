@@ -112,6 +112,11 @@ impl From<Hinweis> for Inhalt {
                 "Hier gibt es noch keine Fotos.".into(),
                 false,
             ),
+            Hinweis::ZielordnerFehlt => (
+                Bild::Symbol(Symbol::OrdnerOffen),
+                "Wähl zuerst, wohin die fertigen Bilder sollen.".into(),
+                false,
+            ),
             Hinweis::FotoNichtDa => (
                 Bild::Symbol(Symbol::Bild),
                 "Dieses Foto ist gerade nicht da.".into(),
