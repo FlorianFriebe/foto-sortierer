@@ -4,7 +4,6 @@ use std::fs;
 use std::io;
 
 use kern::auswahl::AuswahlId;
-use kern::namen::eindeutig;
 
 use super::ziel::Ziel;
 use super::{Fehler, Papierkorb};
@@ -18,28 +17,14 @@ pub(super) fn liegt_darin(pfad: &str) -> bool {
 
 impl Ziel<'_> {
     /// Merkt vor, eine eigene Datei in den Papierkorb zu legen.
-    pub(super) fn wegwerfen(&mut self, pfad: &str, jetzt: i64) {
+    pub(super) fn wegwerfen(&mut self, pfad: &str, jetzt: i64) -> Result<(), Fehler> {
         let name = pfad.rsplit('/').next().unwrap_or(pfad);
-        let name = name.strip_suffix(".jpg").unwrap_or(name);
-        let ort = |name: &str| format!("{ORDNER}{name}.jpg");
-        // Lässt sich ein Ort nicht prüfen, meldet das spätestens das Verschieben.
-        let frei = eindeutig(name, |name| {
-            let ort = ort(name);
-            self.kennt(&ort) || self.wurzel.join(&ort).try_exists().unwrap_or(false)
-        });
-        // Nur was wirklich unverändert ist, darf Rückgängig später wiederbringen.
-        let unveraendert = self.unveraendert(pfad);
-        let ort = ort(&frei);
+        let ort = self.freier_name(&format!("{ORDNER}{name}"))?;
         self.vormerken(pfad, &ort);
         if let Some(eintrag) = self.eintrag(&ort) {
             eintrag.entfernt = Some(jetzt);
-            if !unveraendert {
-                eintrag.rezept.clear();
-            }
         }
-        if !unveraendert {
-            self.abdruck_erneuern(&ort);
-        }
+        Ok(())
     }
 
     pub(super) fn im_papierkorb(&self, auswahl: &AuswahlId) -> Papierkorb {
@@ -48,8 +33,9 @@ impl Ziel<'_> {
                 liegt_darin(pfad)
                     && d.auswahl == *auswahl
                     && d.von.is_none()
+                    && d.entfernt.is_some()
                     && !d.rezept.is_empty()
-                    && self.unveraendert(pfad)
+                    && self.kennt_inhalt(pfad)
             })
             .map(|(pfad, d)| ((d.foto.clone(), d.rezept.clone()), pfad.clone()))
             .collect()
@@ -63,13 +49,15 @@ impl Ziel<'_> {
             .filter(|(pfad, d)| {
                 liegt_darin(pfad)
                     && d.von.is_none()
-                    && d.entfernt.is_some_and(|w| jetzt - w > TAGE * 24 * 3600)
+                    && !d.rezept.is_empty()
+                    && d.entfernt
+                        .is_some_and(|w| jetzt.saturating_sub(w) > TAGE * 24 * 3600)
             })
             .map(|(pfad, _)| pfad.clone())
             .collect();
         for pfad in alte {
-            if self.unveraendert(&pfad) {
-                (self.halt)().map_err(|e| Fehler::aus(&self.wurzel, e))?;
+            (self.halt)().map_err(|e| Fehler::aus(&self.wurzel, e))?;
+            if self.unveraendert(&pfad)? {
                 let ort = self.wurzel.join(&pfad);
                 match fs::remove_file(&ort) {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => {

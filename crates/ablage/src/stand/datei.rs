@@ -198,7 +198,9 @@ pub(crate) fn ersetzen(pfad: &Path, inhalt: &[u8]) -> io::Result<()> {
 /// etwas endgültig löscht, deshalb nur mit bekannter Endung und direkt in `zwischen`.
 pub(crate) fn zwischen_entfernen(zwischen: &Path, pfad: &Path) -> io::Result<()> {
     let endung = pfad.extension().and_then(|e| e.to_str());
-    if pfad.parent() != Some(zwischen) || !matches!(endung, Some("vorschau" | "daten" | "teil")) {
+    if pfad.parent() != Some(zwischen)
+        || !matches!(endung, Some("vorschau" | "daten" | "teil" | "merkmale"))
+    {
         return Err(ErrorKind::InvalidInput.into());
     }
     fs::remove_file(pfad)

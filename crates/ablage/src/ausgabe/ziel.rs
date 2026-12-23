@@ -5,11 +5,11 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use kern::auswahl::{Auswahl, AuswahlId, FotoId, Mehr};
+use kern::auswahl::{Auswahl, AuswahlId, FotoId};
 
 use super::papierkorb::liegt_darin;
 use super::{Fehler, kennzahl};
@@ -19,7 +19,8 @@ use crate::stand::{Abdruck, Geschrieben, Zielstand};
 
 const EIGENE_ORDNER: [&str; 2] = ["Quer/", "Hochkant/"];
 const VORN: &str = ".foto-sortierer-";
-const TEIL: &str = ".teil";
+const ARBEIT: &str = ".foto-sortierer-arbeit";
+const INHALT: &str = "inhalt_fnv128";
 
 pub(super) struct Ziel<'a> {
     pub wurzel: PathBuf,
@@ -36,19 +37,60 @@ pub(super) fn zwischenname(auswahl: &AuswahlId, foto: &FotoId) -> String {
     format!("{VORN}{kennzahl}.jpg")
 }
 
+/// Eine angefangene Ausgabe darf nur aus dem Arbeitsordner kommen. Auch im
+/// Arbeitsordner ist ein Name allein kein Grund, eine Datei anzufassen.
 fn ist_teil(pfad: &str) -> bool {
-    pfad.starts_with(VORN) && pfad.ends_with(TEIL)
+    pfad.split_once('/').is_some_and(|(ordner, name)| {
+        ordner == ARBEIT && name.ends_with(".teil") && !name.contains(['/', '\\', ':'])
+    })
 }
 
-/// Pfade kommen aus einer Datei, die jeder ändern kann. Es gelten nur Orte, die das Programm
-/// selbst benutzt, nie einer außerhalb des Zielordners.
 fn erlaubt(pfad: &str) -> bool {
     let name = EIGENE_ORDNER
         .iter()
         .chain(&[".papierkorb/"])
         .find_map(|o| pfad.strip_prefix(o))
         .unwrap_or(pfad);
-    name.ends_with(".jpg") && !name.contains(['/', '\\', ':']) || ist_teil(name) && name == pfad
+    name.ends_with(".jpg") && !name.contains(['/', '\\', ':'])
+}
+
+/// FNV-1a wie im Zwischenspeicher. Beim Schreiben zählen die erzeugten Bytes,
+/// beim Prüfen lesen wir die Datei stückweise, auch bei voller Auflösung.
+fn inhalt(mut quelle: impl Read) -> io::Result<String> {
+    let mut wert = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128;
+    let mut puffer = [0; 16384];
+    loop {
+        let n = quelle.read(&mut puffer)?;
+        if n == 0 {
+            return Ok(format!("{wert:032x}"));
+        }
+        for &byte in &puffer[..n] {
+            wert =
+                (wert ^ u128::from(byte)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+        }
+    }
+}
+
+fn ordner_pruefen(pfad: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(pfad) {
+        Ok(daten) => {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                // Auch Verzeichnisverbindungen (Junctions) führen womöglich aus dem Ziel.
+                if daten.file_attributes() & 0x400 != 0 {
+                    return Err(io::Error::other("Der Unterordner ist eine Verknüpfung."));
+                }
+            }
+            if daten.is_dir() {
+                Ok(())
+            } else {
+                Err(io::Error::other("Hier fehlt ein normaler Unterordner."))
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn abdruck(pfad: &Path) -> io::Result<Option<Abdruck>> {
@@ -90,6 +132,10 @@ impl<'a> Ziel<'a> {
             }
             fs::create_dir(&wurzel).map_err(|e| Fehler::aus(&wurzel, e))?;
         }
+        for name in ["Quer", "Hochkant", ".papierkorb", ARBEIT] {
+            let ort = wurzel.join(name);
+            ordner_pruefen(&ort).map_err(|e| Fehler::aus(&ort, e))?;
+        }
         let gelesen = datei::lesen::<Zielstand>(&Orte::kopie(&wurzel));
         let (mut stand, liste_sicher) = match gelesen.map_err(Fehler::Stand)? {
             Gelesen::Da(stand) => (stand, true),
@@ -98,7 +144,10 @@ impl<'a> Ziel<'a> {
         };
         let vorher = stand.dateien.len();
         stand.dateien.retain(|pfad, d| {
-            erlaubt(pfad) && !ist_teil(pfad) && d.von.as_deref().is_none_or(erlaubt)
+            erlaubt(pfad)
+                && d.von
+                    .as_deref()
+                    .is_none_or(|von| erlaubt(von) || ist_teil(von))
         });
         let mut ziel = Self {
             geaendert: stand.dateien.len() != vorher,
@@ -108,10 +157,6 @@ impl<'a> Ziel<'a> {
             halt,
         };
         ziel.nachholen()?;
-        ziel.reste_entfernen()?;
-        if !liste_sicher {
-            ziel.wiederfinden(auswahl)?;
-        }
         Ok(ziel)
     }
 
@@ -165,29 +210,61 @@ impl<'a> Ziel<'a> {
         }
     }
 
-    /// Hat seit dem Schreiben niemand die Datei geändert?
-    pub fn unveraendert(&self, pfad: &str) -> bool {
-        self.stand.dateien.get(pfad).is_some_and(
-            |d| matches!(self.abdruck(pfad), Ok(Some(jetzt)) if gleich(jetzt, d.abdruck)),
-        )
+    /// Prüft den beim Schreiben gemerkten Inhalt. Ein neuer Abdruck am alten
+    /// Pfad belegt nichts, selbst bei gleicher Länge und Änderungszeit.
+    fn passt(&self, pfad: &str, d: &Geschrieben) -> Result<bool, Fehler> {
+        let Some(soll) = d.mehr.get(INHALT).and_then(|v| v.as_str()) else {
+            return Ok(false);
+        };
+        if !self.abdruck(pfad)?.is_some_and(|a| gleich(a, d.abdruck)) {
+            return Ok(false);
+        }
+        let ist = File::open(self.wurzel.join(pfad))
+            .and_then(inhalt)
+            .map_err(|e| self.fehler(pfad, e))?;
+        Ok(ist == soll)
     }
 
-    /// Merkt sich eine Datei so, wie sie noch am alten Platz liegt.
-    pub fn abdruck_erneuern(&mut self, pfad: &str) {
-        let Some(von) = self.stand.dateien.get(pfad).and_then(|d| d.von.clone()) else {
-            return;
-        };
-        if let (Ok(Some(jetzt)), Some(d)) = (self.abdruck(&von), self.eintrag(pfad)) {
-            d.abdruck = jetzt;
+    pub fn unveraendert(&self, pfad: &str) -> Result<bool, Fehler> {
+        match self.stand.dateien.get(pfad) {
+            Some(d) => self.passt(pfad, d),
+            None => Ok(false),
         }
     }
 
-    /// Einträge, zu denen es keine Datei mehr gibt.
-    pub fn verschwundene(&self, auswahl: &AuswahlId) -> Vec<(String, FotoId)> {
-        self.eigene(auswahl)
-            .filter(|(pfad, _)| matches!(self.abdruck(pfad), Ok(None)))
-            .map(|(pfad, d)| (pfad.clone(), d.foto.clone()))
-            .collect()
+    /// Fremde Dateien geben nur ihren Eintrag frei, nie ihren Platz. Eine
+    /// tatsächlich fehlende Datei muss der Aufrufer gesondert behandeln (S58).
+    pub fn bestand(&mut self, auswahl: &AuswahlId) -> Result<Vec<(String, FotoId)>, Fehler> {
+        let mut fehlt = Vec::new();
+        let mut fremd = Vec::new();
+        for (pfad, d) in self.eigene(auswahl) {
+            match self.abdruck(pfad)? {
+                None if self.nichts_unter(pfad)? => fehlt.push((pfad.clone(), d.foto.clone())),
+                Some(a) if gleich(a, d.abdruck) && !d.rezept.is_empty() => {}
+                _ => fremd.push(pfad.clone()),
+            }
+        }
+        for pfad in fremd {
+            self.vergessen(&pfad);
+        }
+        Ok(fehlt)
+    }
+
+    /// Frühere Listen haben nur Größe und Zeit. Für ein noch unverändertes
+    /// Rezept kann die Werkstatt den Beleg aus dem Original nachliefern.
+    pub fn kennt_inhalt(&self, pfad: &str) -> bool {
+        self.stand
+            .dateien
+            .get(pfad)
+            .is_some_and(|d| d.mehr.contains_key(INHALT))
+    }
+
+    pub fn inhalt_merken(&mut self, pfad: &str, bild: &[u8]) -> Result<(), Fehler> {
+        let wert = inhalt(bild).map_err(|e| self.fehler(pfad, e))?;
+        if let Some(d) = self.eintrag(pfad) {
+            d.mehr.insert(INHALT.into(), wert.into());
+        }
+        Ok(())
     }
 
     /// Kleingeschriebene Pfade von allem, was nicht zu dieser Auswahl gehört.
@@ -243,45 +320,57 @@ impl<'a> Ziel<'a> {
         }
     }
 
-    /// Schreibt ein Bild neben seinen Platz und merkt das Verschieben dorthin vor. Eine ältere
-    /// Fassung wird ersetzt. Hat jemand sie geändert, kommt sie in den Papierkorb.
+    /// Findet einen freien Namen auch dann, wenn jemand dort schon eine
+    /// gleichnamige Datei oder eine Verknüpfung abgelegt hat.
+    pub fn freier_name(&self, wunsch: &str) -> Result<String, Fehler> {
+        let mut name = wunsch.to_owned();
+        let mut nr = 2;
+        while self.kennt(&name) || !self.nichts_unter(&name)? {
+            name = format!("{}-{nr}.jpg", wunsch.strip_suffix(".jpg").unwrap_or(wunsch));
+            nr += 1;
+        }
+        Ok(name)
+    }
+
+    /// Nur eine frisch angelegte Datei beschreiben. Unbekannte Reste eines
+    /// Abbruchs bleiben stehen, auch wenn sie wie unsere Arbeitsdateien heißen.
+    fn beginnen(&self, pfad: &str) -> io::Result<(String, File)> {
+        fs::create_dir_all(self.wurzel.join(ARBEIT))?;
+        let stamm = kennzahl(pfad);
+        for nr in 0_u64.. {
+            let teil = format!("{ARBEIT}/{stamm}-{nr}.teil");
+            match File::create_new(self.wurzel.join(&teil)) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                ergebnis => return ergebnis.map(|datei| (teil, datei)),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
     pub fn hinlegen(
         &mut self,
         pfad: &str,
-        inhalt: &[u8],
+        bild: &[u8],
         jetzt: i64,
         neu: impl FnOnce(Abdruck) -> Geschrieben,
     ) -> Result<(), Fehler> {
-        let teil = format!("{VORN}{}{TEIL}", kennzahl(pfad));
-        let ort = self.wurzel.join(&teil);
         let mut schreiben = || {
             (self.halt)()?;
-            let mut datei = File::create(&ort)?;
-            datei.write_all(inhalt)?;
+            let (teil, mut datei) = self.beginnen(pfad)?;
+            datei.write_all(bild)?;
             datei.sync_all()?;
             drop(datei);
-            abdruck(&ort)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            let stand = abdruck(&self.wurzel.join(&teil))?.ok_or(io::ErrorKind::NotFound)?;
+            Ok((teil, stand))
         };
-        let abdruck = match schreiben() {
-            Ok(abdruck) => abdruck,
-            Err(e) => {
-                // Bei vollem Datenträger soll nicht noch ein halbes Bild Platz wegnehmen.
-                let _ = fs::remove_file(&ort);
-                return Err(self.fehler(pfad, e));
-            }
-        };
-        let mut eintrag = neu(abdruck);
-        eintrag.von = Some(teil);
+        let (teil, stand) = schreiben().map_err(|e| self.fehler(pfad, e))?;
         if self.kennt(pfad) {
-            if self.unveraendert(pfad) && self.rezept(pfad).is_some_and(|r| !r.is_empty()) {
-                eintrag.ersetzt = self.stand.dateien.get(pfad).map(|d| d.abdruck);
-            } else {
-                self.wegwerfen(pfad, jetzt);
-            }
+            self.wegwerfen(pfad, jetzt)?;
         }
+        let mut eintrag = neu(stand);
+        eintrag.von = Some(teil);
         self.stand.dateien.insert(pfad.to_owned(), eintrag);
-        self.geaendert = true;
-        Ok(())
+        self.inhalt_merken(pfad, bild)
     }
 
     /// Schreibt die Liste und verschiebt danach alles Vorgemerkte.
@@ -315,43 +404,28 @@ impl<'a> Ziel<'a> {
         let Some(von) = eintrag.von.clone() else {
             return Ok(());
         };
-        let hier = |a: Option<Abdruck>| a.is_some_and(|a| gleich(a, eintrag.abdruck));
-        let quelle = self.abdruck(&von)?;
-        let platz = self.abdruck(nach)?;
-        let neues_bild = ist_teil(&von);
-        // Ein neues Bild kann dem alten zufällig gleichen, dann zählt, ob es noch danebenliegt.
-        let schon_da = hier(platz) && !(neues_bild && hier(quelle));
-
-        let mut danach = eintrag.clone();
+        let mut danach = eintrag;
         danach.von = None;
         danach.ersetzt = None;
-        if schon_da {
+        if self.passt(nach, &danach)? && !self.passt(&von, &danach)? {
+            // Der Abbruch lag zwischen Verschieben und Bestätigen. Am alten
+            // Platz kann bereits die nächste Fassung liegen.
             self.ersetzen(nach, Some((nach, danach)));
             return Ok(());
         }
-        let alte_da = match (platz, eintrag.ersetzt) {
-            (Some(da), Some(alte)) => gleich(da, alte),
-            _ => false,
-        };
-        let nichts_da = platz.is_none() && self.nichts_unter(nach)?;
-        if hier(quelle) && (nichts_da || alte_da) {
-            if let Some((ordner, _)) = nach.rsplit_once('/') {
-                fs::create_dir_all(self.wurzel.join(ordner)).map_err(|e| self.fehler(nach, e))?;
-            }
-            (self.halt)()
-                .and_then(|()| umbenennen(&self.wurzel.join(&von), &self.wurzel.join(nach)))
+        if let Some((ordner, _)) = nach.rsplit_once('/') {
+            fs::create_dir_all(self.wurzel.join(ordner)).map_err(|e| self.fehler(nach, e))?;
+        }
+        (self.halt)().map_err(|e| self.fehler(nach, e))?;
+        let eigene = self.passt(&von, &danach)?;
+        if eigene && self.nichts_unter(nach)? {
+            umbenennen(&self.wurzel.join(&von), &self.wurzel.join(nach))
                 .map_err(|e| self.fehler(nach, e))?;
             self.ersetzen(nach, Some((nach, danach)));
-        } else if neues_bild {
-            // Der Platz ist inzwischen vergeben oder das neue Bild ist weg. Liegt da noch eine
-            // eigene Fassung, gilt sie als geändert und kommt beim nächsten Mal in den Papierkorb.
-            danach.rezept.clear();
-            danach.abdruck = platz.unwrap_or(danach.abdruck);
-            let eigene = eintrag.ersetzt.is_some() && platz.is_some();
-            self.ersetzen(nach, eigene.then_some((nach, danach)));
         } else {
-            // Entweder ist die Datei ganz weg, oder am Ziel liegt Fremdes und sie bleibt, wo sie ist.
-            let bleibt = hier(quelle) && !self.kennt(&von);
+            // Ein inzwischen belegter Platz gehört uns nicht. Nur ein noch
+            // nachweisbares eigenes Bild darf am bisherigen Ort gemerkt bleiben.
+            let bleibt = eigene && !ist_teil(&von) && !self.kennt(&von);
             self.ersetzen(nach, bleibt.then_some((&von, danach)));
         }
         Ok(())
@@ -372,45 +446,5 @@ impl<'a> Ziel<'a> {
         if let Some((pfad, eintrag)) = neu {
             self.stand.dateien.insert(pfad.to_owned(), eintrag);
         }
-    }
-
-    /// Halbe Bilder eines abgebrochenen Laufs.
-    fn reste_entfernen(&mut self) -> Result<(), Fehler> {
-        let eintraege = fs::read_dir(&self.wurzel).map_err(|e| self.fehler("", e))?;
-        for eintrag in eintraege.flatten() {
-            if ist_teil(&eintrag.file_name().to_string_lossy()) {
-                (self.halt)().map_err(|e| self.fehler("", e))?;
-                fs::remove_file(eintrag.path()).map_err(|e| self.fehler("", e))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Ging die Liste verloren, sagt der Stand der Auswahl, welche Dateien von ihr stammen.
-    /// Ohne Rezept werden sie neu gerechnet, die alten kommen in den Papierkorb.
-    fn wiederfinden(&mut self, auswahl: &Auswahl) -> Result<(), Fehler> {
-        for (foto, stand) in &auswahl.fotos {
-            let Some(pfad) = &stand.datei else { continue };
-            let bekannt =
-                self.kennt(pfad) || self.eigene(&auswahl.id).any(|(_, d)| d.foto == *foto);
-            if bekannt || !erlaubt(pfad) || pfad.starts_with('.') {
-                continue;
-            }
-            if let Some(abdruck) = self.abdruck(pfad)? {
-                let eintrag = Geschrieben {
-                    auswahl: auswahl.id.clone(),
-                    foto: foto.clone(),
-                    rezept: String::new(),
-                    abdruck,
-                    nummer: None,
-                    von: None,
-                    ersetzt: None,
-                    entfernt: None,
-                    mehr: Mehr::new(),
-                };
-                self.ersetzen(pfad, Some((pfad, eintrag)));
-            }
-        }
-        Ok(())
     }
 }

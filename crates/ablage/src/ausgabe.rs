@@ -203,7 +203,7 @@ struct Lauf<'a> {
 impl Lauf<'_> {
     fn los(&mut self, ziel: &mut Ziel, bilder: &[Bild], neu_zaehlen: bool) -> Result<(), Fehler> {
         ziel.papierkorb_leeren(self.umgebung.jetzt)?;
-        self.geloeschte(ziel);
+        self.geloeschte(ziel)?;
 
         let ja = |foto: &FotoId| self.auswahl.entscheidung(foto) == Some(Entscheidung::Ja);
         let mut dabei = HashSet::new();
@@ -231,14 +231,64 @@ impl Lauf<'_> {
             })
             .map(|(pfad, _)| pfad.clone())
             .collect();
-        let soll = self.planen(ziel, fertige, &weg, neu_zaehlen)?;
+        // Unveränderte Bilder müssen wir nicht bei jeder Entscheidung neu lesen.
+        // Wird ein Platz doch gebraucht, vor dem Planen der Bewegungen prüfen.
+        let soll = loop {
+            let plan = self.planen(ziel, &fertige, &weg, neu_zaehlen)?;
+            if !self.fremde_aussondern(ziel, &plan, &weg, bilder)? {
+                break plan;
+            }
+        };
         self.ordnen(ziel, &soll, &weg)?;
         self.schreiben(ziel, &soll)
     }
 
+    /// Ein fremdes Bild belegt seinen Namen. Dann braucht der Plan einen
+    /// anderen Platz. Die Schleife verliert je Wiederholung mindestens einen Eintrag.
+    fn fremde_aussondern(
+        &self,
+        ziel: &mut Ziel,
+        plan: &[Soll],
+        weg: &[String],
+        bilder: &[Bild],
+    ) -> Result<bool, Fehler> {
+        let soll: HashMap<_, _> = plan.iter().map(|s| (&s.bild.info.id, s)).collect();
+        let mut pruefen = Vec::new();
+        for (pfad, d) in ziel.eigene(&self.auswahl.id) {
+            let bild = soll.get(&d.foto);
+            let anders = bild.is_some_and(|s| s.pfad != *pfad || s.rezept != d.rezept);
+            let alt = !ziel.kennt_inhalt(pfad);
+            if anders || weg.contains(pfad) || alt && bild.is_some() {
+                // Auch beim ersten Nein nach einem Update kann das Original
+                // noch da sein, obwohl das Foto im Plan schon fehlt.
+                let original = if alt {
+                    bild.map(|s| s.bild)
+                        .or_else(|| bilder.iter().find(|b| b.info.id == d.foto))
+                        .filter(|b| rezept(self.auswahl, b) == d.rezept)
+                } else {
+                    None
+                };
+                pruefen.push((pfad.clone(), original));
+            }
+        }
+        let mut neu = false;
+        for (pfad, original) in pruefen {
+            if let Some(bild) = original
+                && let Ok(bytes) = (self.umgebung.rechnen)(bild)
+            {
+                ziel.inhalt_merken(&pfad, &bytes)?;
+            }
+            if !ziel.unveraendert(&pfad)? {
+                ziel.vergessen(&pfad);
+                neu = true;
+            }
+        }
+        Ok(neu)
+    }
+
     /// Fehlt eine Datei, die laut Stand da ist, hat sie jemand gelöscht (S58).
-    fn geloeschte(&mut self, ziel: &mut Ziel) {
-        for (pfad, foto) in ziel.verschwundene(&self.auswahl.id) {
+    fn geloeschte(&mut self, ziel: &mut Ziel) -> Result<(), Fehler> {
+        for (pfad, foto) in ziel.bestand(&self.auswahl.id)? {
             let stand = self.auswahl.fotos.get(&foto);
             if ziel.liste_sicher && stand.is_some_and(|s| s.datei.is_some()) {
                 // Der Eintrag bleibt, bis der Stand davon weiß. Sonst käme das Bild zurück,
@@ -248,13 +298,14 @@ impl Lauf<'_> {
                 ziel.vergessen(&pfad);
             }
         }
+        Ok(())
     }
 
     /// Legt für jedes Bild Nummer und Namen fest.
     fn planen<'b>(
         &self,
         ziel: &Ziel,
-        fertige: Vec<&'b Bild>,
+        fertige: &[&'b Bild],
         weg: &[String],
         neu_zaehlen: bool,
     ) -> Result<Vec<Soll<'b>>, Fehler> {
@@ -275,7 +326,7 @@ impl Lauf<'_> {
             hoechste.map_or(0, |n| n.saturating_add(1))
         };
         let mut wuensche = Vec::new();
-        for bild in fertige {
+        for &bild in fertige {
             let bisher = jetzige.get(&bild.info.id);
             let nummer = mit_nummer.then(|| {
                 let alte = bisher.and_then(|(_, nr)| *nr).filter(|_| !neu_zaehlen);
@@ -340,7 +391,7 @@ impl Lauf<'_> {
     /// Namen, geht das über einen Zwischennamen.
     fn ordnen(&self, ziel: &mut Ziel, soll: &[Soll], weg: &[String]) -> Result<(), Fehler> {
         for pfad in weg {
-            ziel.wegwerfen(pfad, self.umgebung.jetzt);
+            ziel.wegwerfen(pfad, self.umgebung.jetzt)?;
         }
         let jetzige: HashMap<_, _> = ziel
             .eigene(&self.auswahl.id)
@@ -357,13 +408,15 @@ impl Lauf<'_> {
                     continue;
                 }
                 if besetzt.contains(&s.pfad.to_lowercase()) {
-                    let zwischen = ziel::zwischenname(&self.auswahl.id, foto);
+                    let zwischen = ziel.freier_name(&ziel::zwischenname(&self.auswahl.id, foto))?;
                     ziel.vormerken(jetzt, &zwischen);
                     spaeter.push((zwischen, s));
                 } else {
                     ziel.vormerken(jetzt, &s.pfad);
                 }
-            } else if let Some(alt) = papierkorb.get(&(foto.clone(), s.rezept.clone())) {
+            } else if let Some(alt) = papierkorb.get(&(foto.clone(), s.rezept.clone()))
+                && ziel.unveraendert(alt)?
+            {
                 spaeter.push((alt.clone(), s));
             }
         }
