@@ -1,8 +1,10 @@
 //! Beispieldaten des Prototyps: 14 Fotos, 4 Ordner, zwei Auswahlen. Und der Weg zu jedem Zustand.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use chrono::{NaiveDate, NaiveDateTime};
+use egui::{ColorImage, Context};
 use kern::{
     anwenden,
     auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl, Rahmen, TextTeil},
@@ -10,6 +12,7 @@ use kern::{
     einstellungen::Einstellungen,
     zustand::{Ansicht, Bereich, FotoInfo, Werkzeug, Zeit, Zustand},
 };
+use oberflaeche::bilder::{Bilder, Fassung};
 
 const ORDNER: [(&str, &str); 4] = [
     ("D:\\Fotos\\Urlaub\\Sommer am Meer", "Cinque Terre"),
@@ -44,6 +47,8 @@ const NOTIZ: &str =
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handgriff {
     Klick(&'static str),
+    /// Maus darauf stehen lassen
+    Zeigen(&'static str),
     /// drücken, ziehen und gedrückt lassen
     Ziehen(&'static str, [f32; 2]),
 }
@@ -96,6 +101,27 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/design/prototyp/bilder")
         .join(format!("{}.jpg", FOTOS[nummer].1))
+}
+
+/// Die Beispielfotos, wie die Arbeiter sie liefern würden. Gelesen werden sie nur einmal.
+pub fn bilder(ctx: &Context) -> Bilder {
+    static GELESEN: OnceLock<Vec<Arc<ColorImage>>> = OnceLock::new();
+    let gelesen = GELESEN.get_or_init(|| {
+        (0..FOTOS.len())
+            .map(|i| {
+                let bild = image::open(bilddatei(i)).unwrap().into_rgb8();
+                let groesse = [bild.width() as usize, bild.height() as usize];
+                Arc::new(ColorImage::from_rgb(groesse, bild.as_raw()))
+            })
+            .collect()
+    });
+    let mut bilder = Bilder::default();
+    for (i, bild) in gelesen.iter().enumerate() {
+        let id = foto(i).id;
+        // Eins für beide Größen spart Zeit
+        bilder.setzen(ctx, &id, Fassung::Klein, bild.clone());
+    }
+    bilder
 }
 
 fn fotos_in(ordner: usize) -> Vec<FotoInfo> {
@@ -172,7 +198,7 @@ pub fn start() -> Zustand {
 
 /// Derselbe Weg wie in tools/design/referenz.js.
 pub fn ausgang(zustand: &str) -> Option<Ausgang> {
-    use Handgriff::{Klick, Ziehen};
+    use Handgriff::{Klick, Zeigen, Ziehen};
     use Werkzeug::{Anpassen, Text, Zuschnitt};
 
     let weiter = || Befehl::Weitermachen(AuswahlId("Wohnzimmer".into()));
@@ -274,12 +300,12 @@ pub fn ausgang(zustand: &str) -> Option<Ausgang> {
             .concat(),
             vec![],
         ),
-        "einstellungen-aussehen" => (einst(Bereich::Aussehen), vec![]),
-        "einstellungen-bedien" => (einst(Bereich::Bedienung), vec![]),
-        "einstellungen-hilfe" => (einst(Bereich::SoGehts), vec![]),
-        "einstellungen-tasten" => (einst(Bereich::Tasten), vec![]),
-        "einstellungen-neue" => (einst(Bereich::NeueAuswahlen), vec![]),
-        "einstellungen-ueber" => (einst(Bereich::Ueber), vec![]),
+        "einstellungen-aussehen" => (einst(Bereich::Aussehen), vec![Zeigen("ek:aussehen")]),
+        "einstellungen-bedien" => (einst(Bereich::Bedienung), vec![Zeigen("ek:bedien")]),
+        "einstellungen-hilfe" => (einst(Bereich::SoGehts), vec![Zeigen("ek:hilfe")]),
+        "einstellungen-tasten" => (einst(Bereich::Tasten), vec![Zeigen("ek:tasten")]),
+        "einstellungen-neue" => (einst(Bereich::NeueAuswahlen), vec![Zeigen("ek:neue")]),
+        "einstellungen-ueber" => (einst(Bereich::Ueber), vec![Zeigen("ek:ueber")]),
         _ => return None,
     };
 

@@ -185,6 +185,8 @@ pub(crate) struct Schrift {
     farbe: Color32,
     /// Zeilenhöhe im Verhältnis zur Größe
     zeile: f32,
+    /// zusätzlicher Abstand zwischen Buchstaben im Verhältnis zur Größe
+    sperrung: f32,
 }
 
 /// So weit liegt die Grundlinie von Inter unter der Mitte der Zeile, im Verhältnis zur Größe.
@@ -197,11 +199,17 @@ impl Schrift {
             schnitt,
             farbe,
             zeile: 1.45,
+            sperrung: 0.0,
         }
     }
 
     fn zeile_hoch(self, zeile: f32) -> Self {
         Self { zeile, ..self }
+    }
+
+    /// Buchstabenabstand wie `letter-spacing` in em, bei Überschriften leicht negativ.
+    pub(crate) fn gesperrt(self, sperrung: f32) -> Self {
+        Self { sperrung, ..self }
     }
 
     fn hoehe(self) -> f32 {
@@ -211,6 +219,7 @@ impl Schrift {
     fn format(self) -> TextFormat {
         TextFormat {
             line_height: Some(self.hoehe()),
+            extra_letter_spacing: self.sperrung * self.groesse,
             ..TextFormat::simple(schrift(self.groesse, self.schnitt), self.farbe)
         }
     }
@@ -334,7 +343,7 @@ pub(crate) fn taster_mit(
     antwort
 }
 
-fn id(teil: &str) -> Id {
+pub(crate) fn id(teil: &str) -> Id {
     Id::unique(("teil", teil))
 }
 
@@ -388,7 +397,7 @@ pub(crate) fn gefaerbt(ctx: &Context, id: Id, farbe: Color32) -> Color32 {
 }
 
 /// Ecken, die beim Drücken und Wählen runder werden.
-fn gerundet(ctx: &Context, id: Id, ecken: f32) -> f32 {
+pub(crate) fn gerundet(ctx: &Context, id: Id, ecken: f32) -> f32 {
     bewegt(ctx, id.with("ecken"), ecken, Uebergang::Druecken)
 }
 

@@ -1,4 +1,4 @@
-# Gewollte Abweichungen von docs/design/zustaende, je mit einem Satz.
+# Gewollte Abweichungen von docs/design/zustaende, je mit einem Satz. Jedes Paket hat seine eigene Datei.
 #
 # [[ausnahme]]
 # zustand = "text-notiz"   # oder "*" für alle

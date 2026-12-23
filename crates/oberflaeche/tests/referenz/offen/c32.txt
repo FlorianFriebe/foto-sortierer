@@ -1,0 +1,17 @@
+text-datum crop
+text-datum zus z-text
+text-farbe crop
+text-farbe zus z-text
+text-hintergrund crop
+text-hintergrund pop
+text-hintergrund zus z-text
+text-notiz crop
+text-notiz zus z-text
+text-ort crop
+text-ort zus z-text
+text-schriftart crop
+text-schriftart zus z-text
+text-stile crop
+text-stile zus z-text
+text-umbruch crop
+text-umbruch zus z-text

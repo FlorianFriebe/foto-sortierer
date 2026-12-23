@@ -233,7 +233,7 @@ pub fn flaeche(
 }
 
 /// Platz für eine Fläche, deren Größe erst feststeht, wenn ihr Inhalt gezeichnet ist.
-pub struct Platzhalter([ShapeIdx; 6]);
+pub struct Platzhalter([ShapeIdx; 8]);
 
 impl Platzhalter {
     pub fn neu(maler: &Painter) -> Self {
@@ -267,14 +267,18 @@ fn formen(
     tiefe: Tiefe,
     farben: &Farben,
 ) -> Vec<(Rect, RectShape)> {
-    let mut formen = Vec::with_capacity(6);
+    let mut formen = Vec::with_capacity(8);
     if tiefe == Tiefe::Schwebend {
         for (versatz, weich, groesser, farbe) in [
             ([0.0, 1.0], 2.0, 0.0, farben.schatten_nah),
             ([0.0, 10.0], 28.0, -6.0, farben.schatten_weit),
         ] {
             let form = schattenform(lage, ecken, versatz, weich, groesser, farbe);
-            formen.extend(form.map(|form| (Rect::EVERYTHING, form)));
+            formen.extend(
+                form.into_iter()
+                    .flatten()
+                    .map(|form| (Rect::EVERYTHING, form)),
+            );
         }
     }
     let (oben, unten): (Streifen<'_>, Streifen<'_>) = match tiefe {
@@ -327,11 +331,12 @@ pub fn schatten(
     groesser: f32,
     farbe: Color32,
 ) {
-    if let Some(form) = schattenform(lage, ecken, versatz, weich, groesser, farbe) {
-        maler.add(form);
-    }
+    let formen = schattenform(lage, ecken, versatz, weich, groesser, farbe);
+    maler.extend(formen.into_iter().flatten().map(Shape::from));
 }
 
+/// Ein Browser lässt Schatten in einer Glockenkurve auslaufen, egui geradlinig. Zwei halb so dunkle
+/// Lagen, eine enger und eine weiter, kommen der Kurve sehr nahe.
 pub(crate) fn schattenform(
     lage: Rect,
     ecken: f32,
@@ -339,11 +344,15 @@ pub(crate) fn schattenform(
     weich: f32,
     groesser: f32,
     farbe: Color32,
-) -> Option<RectShape> {
+) -> Option<[RectShape; 2]> {
     let lage = lage.translate(versatz.into()).expand(groesser);
     let ecken = rund((ecken + groesser).max(0.0));
-    lage.is_positive()
-        .then(|| RectShape::filled(lage, ecken, farbe).with_blur_width(weich))
+    // Übereinander sollen beide so stark decken wie die Farbe allein
+    let halb = 1.0 - (1.0 - f32::from(farbe.a()) / 255.0).sqrt();
+    let farbe = farbe.to_opaque().gamma_multiply(halb);
+    lage.is_positive().then(|| {
+        [1.0, 1.7].map(|mal| RectShape::filled(lage, ecken, farbe).with_blur_width(weich * mal))
+    })
 }
 
 /// Eckenrundung aus einer Kommazahl, zum Beispiel mitten in einer Bewegung.

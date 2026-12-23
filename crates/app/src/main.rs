@@ -12,6 +12,7 @@ use kern::anwenden::anwenden;
 use kern::befehl::{Auftrag, Befehl, Hinweis};
 use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
+use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
@@ -20,6 +21,8 @@ const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
 struct Programm {
     zustand: Zustand,
     fenster: Fenster,
+    /// gefüllt von den Arbeitern
+    bilder: Bilder,
     ablage: Ablage,
     takt: Takt,
     /// Sichern misslang zuletzt. Gemeldet wird es nur einmal.
@@ -37,6 +40,7 @@ impl Programm {
         Self {
             zustand: Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn)),
             fenster,
+            bilder: Bilder::default(),
             ablage,
             takt: Takt::default(),
             gestoert: false,
@@ -124,7 +128,7 @@ fn zeit(beginn: Instant) -> Zeit {
 impl eframe::App for Programm {
     fn ui(&mut self, ui: &mut eframe::egui::Ui, rahmen: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let befehle = self.fenster.zeichnen(ui, &self.zustand);
+        let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
         let mut hinweise: Vec<Hinweis> = befehle
             .into_iter()
             .flat_map(|befehl| self.ausfuehren(&ctx, befehl))

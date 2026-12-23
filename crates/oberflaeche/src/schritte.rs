@@ -8,6 +8,7 @@ use kern::{
 
 use crate::{
     Aussehen,
+    ansicht::Blatt,
     bewegung::{Uebergang, bewegt},
     farben::{Tiefe, flaeche, rund},
     kennung::{Merkmal, melden},
@@ -64,7 +65,8 @@ pub(crate) fn vergessen(ctx: &Context) {
 }
 
 /// Zeichnet die Schritte um `mitte`.
-pub fn zeigen(ui: &mut Ui, mitte: egui::Pos2, z: &Zustand, befehle: &mut Vec<Befehl>) -> Rect {
+pub fn zeigen(ui: &mut Ui, mitte: egui::Pos2, blatt: &mut Blatt<'_>) -> Rect {
+    let z = blatt.z;
     let farben = Aussehen::von(ui.ctx()).farben;
     let innen = if ui.ctx().content_rect().width() < crate::rahmen::ENG {
         10.0
@@ -149,7 +151,7 @@ pub fn zeigen(ui: &mut Ui, mitte: egui::Pos2, z: &Zustand, befehle: &mut Vec<Bef
                 fokusring(ui, knopf, 14.0, 2.0);
             }
             if antwort.clicked() && !hier {
-                befehle.push(Befehl::AnsichtOeffnen(ansicht));
+                blatt.befehl(Befehl::AnsichtOeffnen(ansicht));
             }
         });
     }

@@ -55,7 +55,7 @@ impl Programm {
 }
 
 fn zeichnen(ui: &mut Ui, p: &mut Programm) {
-    let befehle = p.fenster.zeichnen(ui, &p.zustand);
+    let befehle = p.fenster.zeichnen(ui, &p.zustand, &Default::default());
     if p.probe {
         let lage = Rect::from_min_size(pos2(600.0, 600.0), vec2(200.0, 100.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(lage), |ui| {
@@ -181,7 +181,7 @@ fn kopfzeile_wie_in_der_vorlage() {
             let ist = nur_rahmen(aufgezeichnet(&h.ctx), start);
             let soll = nur_rahmen(soll.teile, start);
             assert!(soll.len() >= 4, "{name}-{art}: {}", soll.len());
-            bilder::ablegen("rahmen", name, art, &h.render().unwrap());
+            bilder::ablegen("rahmen", name, art, &h.render().unwrap(), &[]);
             fehler.extend(
                 vergleichen(&soll, &ist)
                     .into_iter()
@@ -328,7 +328,7 @@ fn eine_meldung_zur_zeit_und_rueckgaengig_nur_solange_es_passt() {
         .ausfuehren(&ctx, Befehl::BildEntfernen(foto.clone()));
     h.run_steps(60);
     assert!(text(&h, "Entfernt."));
-    bilder::ablegen("meldung", "ansehen", "hell", &h.render().unwrap());
+    bilder::ablegen("meldung", "ansehen", "hell", &h.render().unwrap(), &[]);
     let toast = lage(&h, "toast bar").unwrap();
     assert!((toast.bottom() - (768.0 - 98.0)).abs() < 1.0);
     assert!((toast.center().x - 640.0).abs() < 1.0);

@@ -8,8 +8,11 @@ use kern::{
 };
 
 use crate::{
-    Aussehen, NAME, aufklapp,
+    Aussehen, NAME,
+    ansicht::{self, Blatt, aussuchen},
+    aufklapp,
     bewegung::{Takt, Uebergang, bewegt},
+    bilder::Bilder,
     farben::Farben,
     flug::Fluege,
     meldung::Meldungen,
@@ -50,7 +53,7 @@ impl Fenster {
     }
 
     /// Zeichnet das ganze Fenster und gibt zurück, was der Mensch getan hat.
-    pub fn zeichnen(&mut self, ui: &mut Ui, z: &Zustand) -> Vec<Befehl> {
+    pub fn zeichnen(&mut self, ui: &mut Ui, z: &Zustand, bilder: &Bilder) -> Vec<Befehl> {
         let ctx = ui.ctx().clone();
         self.aussehen(&ctx, z);
         tasten::vorbereiten(&ctx);
@@ -63,12 +66,16 @@ impl Fenster {
         let grund = Aussehen::von(&ctx).farben.grund;
         ui.painter().rect_filled(ctx.content_rect(), 0.0, grund);
 
-        let mut befehle = Vec::new();
-        // Den Inhalt der Ansichten bringen die Pakete ab B19
+        let mut blatt = Blatt::neu(z, bilder, &mut self.fluege);
+        ansicht::inhalt(ui, &mut blatt);
+        // Die Kopfzeile liegt über dem Inhalt
         match z.ansicht {
-            Ansicht::Start => kopf_start(ui, &mut befehle),
-            _ => kopf(ui, z, &mut befehle, |_, _| {}, |_, _| {}),
+            Ansicht::Start => kopf_start(ui, &mut blatt),
+            Ansicht::Aussuchen => kopf(ui, &mut blatt, kopf_links, kopf_rechts),
+            Ansicht::Ordner | Ansicht::Ansehen => kopf(ui, &mut blatt, |_, _| {}, |_, _| {}),
         }
+        ansicht::darueber(ui, &mut blatt);
+        let mut befehle = blatt.fertig();
         self.fluege.zeichnen(&ctx);
         self.meldungen.zeigen(&ctx, z, &mut befehle);
         tasten::auswerten(&ctx, z, &mut befehle);
@@ -133,11 +140,11 @@ fn vergroesserung(ctx: &egui::Context, einstellungen: &Einstellungen) -> f32 {
 /// `links` kommt nach dem Haus, `rechts` vor dem Zahnrad und wird von rechts nach links gesetzt.
 pub fn kopf(
     ui: &mut Ui,
-    z: &Zustand,
-    befehle: &mut Vec<Befehl>,
-    links: impl FnOnce(&mut Ui, &mut Vec<Befehl>),
-    rechts: impl FnOnce(&mut Ui, &mut Vec<Befehl>),
+    blatt: &mut Blatt<'_>,
+    links: impl FnOnce(&mut Ui, &mut Blatt<'_>),
+    rechts: impl FnOnce(&mut Ui, &mut Blatt<'_>),
 ) {
+    let z = blatt.z;
     // In der Vollansicht fährt sie nach oben hinaus
     let ziel = if z.vollansicht { 1.0 } else { 0.0 };
     let id = egui::Id::unique("kopf");
@@ -155,21 +162,37 @@ pub fn kopf(
         let haus = Knopf::rund("heim", "Zur Startseite", Symbol::Haus);
         let haus = haus.hinweis("Zur Startseite. Dein Stand wird gemerkt.");
         if links_ui.add(haus).clicked() {
-            befehle.push(Befehl::Startseite);
+            blatt.befehl(Befehl::Startseite);
         }
-        links(&mut links_ui, befehle);
-        schritte::zeigen(ui, lage.center(), z, befehle);
+        links(&mut links_ui, blatt);
+        schritte::zeigen(ui, lage.center(), blatt);
         let mut rechts_ui = seite(ui, lage, Layout::right_to_left(Align::Center));
         let zahnrad = Knopf::rund("einst", "Einstellungen", Symbol::Zahnrad);
         if rechts_ui.add(zahnrad.hinweis("Einstellungen")).clicked() {
-            befehle.push(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
+            blatt.befehl(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
         }
-        rechts(&mut rechts_ui, befehle);
+        rechts(&mut rechts_ui, blatt);
     });
 }
 
+fn kopf_links(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    if blatt.z.vergleich.is_none() {
+        aussuchen::ordnerliste::zeichnen(ui, blatt);
+    }
+}
+
+fn kopf_rechts(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    if blatt.z.vergleich.is_none() && blatt.z.aktuell().is_some() {
+        let voll = Knopf::rund("voll", "Vollansicht (V)", Symbol::Vollansicht);
+        if ui.add(voll.hinweis("Vollansicht (V)")).clicked() {
+            blatt.befehl(Befehl::Vollansicht(true));
+        }
+    }
+    aussuchen::kopf::zeichnen(ui, blatt);
+}
+
 /// Kopfzeile der Startseite: Name und beschriftetes Zahnrad.
-fn kopf_start(ui: &mut Ui, befehle: &mut Vec<Befehl>) {
+fn kopf_start(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     schritte::vergessen(ui.ctx());
     let farben = Aussehen::von(ui.ctx()).farben;
     let lage = platz(ui);
@@ -187,7 +210,7 @@ fn kopf_start(ui: &mut Ui, befehle: &mut Vec<Befehl>) {
         .symbol(Symbol::Zahnrad)
         .art(Art::Schwebend);
     if rechts.add(zahnrad).clicked() {
-        befehle.push(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
+        blatt.befehl(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
     }
 }
 

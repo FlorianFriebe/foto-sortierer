@@ -1,0 +1,7 @@
+einstellungen-aussehen *
+einstellungen-bedien *
+einstellungen-hilfe *
+einstellungen-neue *
+einstellungen-tasten *
+einstellungen-ueber *
+start *

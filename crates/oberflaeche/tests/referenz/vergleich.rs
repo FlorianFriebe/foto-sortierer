@@ -1,6 +1,6 @@
 //! Vergleicht gezeichnete Bauteile mit der Vorlage.
 
-use std::fmt;
+use std::{fmt, path::Path};
 
 use egui::{Color32, vec2};
 use oberflaeche::kennung::Merkmal;
@@ -30,6 +30,10 @@ pub struct Abweichung {
     pub teil: String,
     pub art: Art,
     pub satz: String,
+    /// Stelle in der Vorlage, bei Überzähligem keine
+    pub soll: Option<usize>,
+    /// Stelle im Nachbau, bei Fehlendem keine
+    pub ist: Option<usize>,
 }
 
 impl fmt::Display for Abweichung {
@@ -63,15 +67,22 @@ pub fn vergleichen(soll: &[Merkmal], ist: &[Merkmal]) -> Vec<Abweichung> {
     for (_, s, i) in paare {
         if soll_frei[s] && ist_frei[i] {
             (soll_frei[s], ist_frei[i]) = (false, false);
+            let ab = aus.len();
             paar_pruefen(&soll[s], &ist[i], &mut aus);
+            for a in &mut aus[ab..] {
+                (a.soll, a.ist) = (Some(s), Some(i));
+            }
         }
     }
     let offen = |teile: &[Merkmal], frei: Vec<bool>, art: Art, wort: &str| -> Vec<Abweichung> {
         teile
             .iter()
+            .enumerate()
             .zip(frei)
             .filter(|(_, frei)| *frei)
-            .map(|(m, _)| Abweichung {
+            .map(|((stelle, m), _)| Abweichung {
+                soll: (art == Art::Fehlt).then_some(stelle),
+                ist: (art == Art::Ueberzaehlig).then_some(stelle),
                 teil: m.teil.clone(),
                 art,
                 satz: format!(
@@ -109,6 +120,8 @@ fn paar_pruefen(soll: &Merkmal, ist: &Merkmal, aus: &mut Vec<Abweichung>) {
             teil: soll.teil.clone(),
             art,
             satz,
+            soll: None,
+            ist: None,
         });
     };
 
@@ -233,7 +246,7 @@ fn als_hex(farbe: Option<Color32>) -> String {
     }
 }
 
-/// Begründete Abweichung aus `tests/ausnahmen.toml`.
+/// Begründete Abweichung aus `tests/ausnahmen/<paket>.toml`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ausnahme {
@@ -253,8 +266,20 @@ pub struct Ausnahmen {
 }
 
 impl Ausnahmen {
+    /// Alle Pakete zusammen.
     pub fn laden() -> Self {
-        toml::from_str(include_str!("../ausnahmen.toml")).unwrap()
+        let ordner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ausnahmen");
+        let mut alle = Self::default();
+        for datei in std::fs::read_dir(ordner).unwrap() {
+            let pfad = datei.unwrap().path();
+            if pfad.extension().is_some_and(|e| e == "toml") {
+                let text = std::fs::read_to_string(&pfad).unwrap();
+                let paket: Self =
+                    toml::from_str(&text).unwrap_or_else(|f| panic!("{}: {f}", pfad.display()));
+                alle.ausnahme.extend(paket.ausnahme);
+            }
+        }
+        alle
     }
 
     pub fn erlaubt(&self, zustand: &str, abweichung: &Abweichung) -> bool {

@@ -18,6 +18,8 @@ pub struct Vorlage {
     /// Größe des Inhalts ohne Titelleiste
     pub fenster: egui::Vec2,
     pub teile: Vec<Merkmal>,
+    /// zu jedem Teil sein Name im Prototyp, für die Zuordnung zu den Paketen
+    pub namen: Vec<String>,
 }
 
 pub fn ordner() -> PathBuf {
@@ -48,7 +50,7 @@ pub fn aus_datei(pfad: &Path, leiste: f32) -> Option<Vorlage> {
     let daten: serde_json::Value = serde_json::from_str(&text).unwrap();
     let zahl = |wert: &serde_json::Value| wert.as_f64().unwrap() as f32;
     let fenster = &daten["fenster"];
-    let teile = daten["teile"]
+    let (namen, teile) = daten["teile"]
         .as_array()
         .unwrap()
         .iter()
@@ -58,12 +60,16 @@ pub fn aus_datei(pfad: &Path, leiste: f32) -> Option<Vorlage> {
                 pos2(zahl(&l[0]), zahl(&l[1])),
                 vec2(zahl(&l[2]), zahl(&l[3])),
             );
-            (lage.max.y > leiste).then(|| merkmal(teil, lage.translate(vec2(0.0, -leiste))))
+            (lage.max.y > leiste).then(|| {
+                let name = teil["teil"].as_str().unwrap().to_owned();
+                (name, merkmal(teil, lage.translate(vec2(0.0, -leiste))))
+            })
         })
-        .collect();
+        .unzip();
     Some(Vorlage {
         fenster: vec2(zahl(&fenster[0]), zahl(&fenster[1]) - leiste),
         teile,
+        namen,
     })
 }
 

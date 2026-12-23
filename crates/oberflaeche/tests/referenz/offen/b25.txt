@@ -1,0 +1,34 @@
+anpassen bar unten dock*
+anpassen zus z-licht
+anpassen-vorher bar unten dock*
+anpassen-vorher zus z-licht
+aussuchen bar unten dock*
+aussuchen-hinweis bar unten dock*
+aussuchen-ohne-vorschau bar unten dock*
+aussuchen-ordnerliste bar unten dock*
+aussuchen-wischen-ja bar unten dock*
+aussuchen-wischen-nein bar unten dock*
+text-datum bar unten dock*
+text-datum zus z-text
+text-farbe bar unten dock*
+text-farbe zus z-text
+text-hintergrund bar unten dock*
+text-hintergrund zus z-text
+text-notiz bar unten dock*
+text-notiz zus z-text
+text-ort bar unten dock*
+text-ort zus z-text
+text-schriftart bar unten dock*
+text-schriftart zus z-text
+text-stile bar unten dock*
+text-stile zus z-text
+text-umbruch bar unten dock*
+text-umbruch zus z-text
+zuschnitt-eigenes bar unten dock*
+zuschnitt-eigenes zus z-crop
+zuschnitt-hoch bar unten dock*
+zuschnitt-hoch zus z-crop
+zuschnitt-horizont bar unten dock*
+zuschnitt-horizont zus z-crop
+zuschnitt-quer bar unten dock*
+zuschnitt-quer zus z-crop

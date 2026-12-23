@@ -1,0 +1,4 @@
+ordner-ablage zeit
+ordner-auswahl zeit
+ordner-qualitaet zeit
+ordner-rahmen zeit

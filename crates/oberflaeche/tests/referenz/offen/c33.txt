@@ -1,0 +1,9 @@
+text-datum zus z-text
+text-farbe zus z-text
+text-hintergrund zus z-text
+text-notiz zus z-text
+text-ort zus z-text
+text-schriftart zus z-text
+text-stile zus z-text
+text-umbruch pop
+text-umbruch zus z-text

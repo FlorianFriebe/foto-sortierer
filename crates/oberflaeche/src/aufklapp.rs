@@ -224,9 +224,8 @@ impl Hintergrund {
             )
         };
         let schatten = schattenform(lage, ECKEN, [0.0, 20.0], 50.0, -10.0, dunkel);
-        if let Some(form) = schatten {
-            maler.set(self.schatten, form);
-        }
+        let schatten = schatten.into_iter().flatten().map(Shape::from);
+        maler.set(self.schatten, Shape::Vec(schatten.collect()));
         let strich = Stroke::new(1.0, linie);
         let rand = RectShape::stroke(lage, rund(ECKEN), strich, StrokeKind::Outside);
         maler.set(self.rand, rand);
