@@ -3,8 +3,8 @@
 //! Die Reiter stehen fest, der Inhalt darunter rollt, wenn der Platz nicht reicht.
 
 use egui::{
-    Align, Color32, Frame, Id, Margin, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    Align, Color32, Context, Frame, Id, Margin, Rect, Response, Role, ScrollArea, Sense, Ui,
+    UiBuilder, WidgetInfo, pos2, text_edit::TextEditState, vec2,
 };
 use kern::auswahl::AuswahlId;
 
@@ -73,8 +73,10 @@ struct Gemerkt {
     /// zuletzt gezeigte Höhe
     hoehe: f32,
     wechsel: Option<Wechsel>,
-    /// Eine neue Auswahl beginnt wieder beim ersten Reiter
-    entwurf: Option<AuswahlId>,
+    /// Der Reiter ist zum ersten Mal zu sehen und beginnt oben
+    frisch: bool,
+    /// Zu dieser Auswahl gehört, was in den Feldern getippt ist
+    auswahl: Option<AuswahlId>,
 }
 
 fn platz() -> Id {
@@ -88,13 +90,15 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let jetzt = ctx.input(|i| i.time);
     let ganz = ui.max_rect();
     let mut stand: Gemerkt = ctx.data(|d| d.get_temp(platz())).unwrap_or_default();
-    if let Some(neu) = blatt.z.entwurf.as_ref().map(|e| &e.id)
-        && stand.entwurf.as_ref() != Some(neu)
-    {
-        stand = Gemerkt {
-            entwurf: Some(neu.clone()),
-            ..Gemerkt::default()
-        };
+    let auswahl = blatt.z.aktiv().map(|a| &a.id);
+    if stand.auswahl.as_ref() != auswahl {
+        auswahl::vergessen(&ctx);
+        rahmen::vergessen(&ctx);
+        if blatt.z.entwurf.is_some() {
+            // Eine neue Auswahl beginnt wieder beim ersten Reiter
+            stand = Gemerkt::default();
+        }
+        stand.auswahl = auswahl.cloned();
     }
 
     // Wie hoch die Karte wird, steht erst nach dem Inhalt fest
@@ -103,18 +107,15 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         ganz.min + vec2(RAND, RAND),
         vec2(ganz.width() - 2.0 * RAND, LEISTE),
     );
-    let mut gewechselt = false;
-    if let Some(neu) = reiterleiste(ui, leiste, stand.reiter, &farben) {
-        let um = neu as i8 - stand.reiter as i8;
-        let mut weg = Bewegung::bei(0.0);
-        weg.nach(1.0, jetzt, Uebergang::AufklappenAuf, &takt);
-        stand.wechsel = Some(Wechsel {
-            von: stand.hoehe,
-            seite: f32::from(um) * WEG,
-            weg,
+    let neu = reiterleiste(ui, leiste, stand.reiter, &farben);
+    if neu.is_some() && ctx.text_edit_focused() {
+        // Der alte Inhalt kommt noch einmal dran. So erfährt ein Feld, dass es verlassen ist,
+        // und übernimmt oder verwirft, was darin getippt wurde.
+        ctx.memory_mut(|m| {
+            if let Some(feld) = m.focused() {
+                m.surrender_focus(feld);
+            }
         });
-        stand.reiter = neu;
-        gewechselt = true;
     }
     stand.wechsel = stand.wechsel.filter(|w| w.weg.laeuft(jetzt));
     let da = stand.wechsel.map_or(1.0, |w| w.weg.wert(jetzt));
@@ -141,7 +142,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         .id_salt(("reiter", stand.reiter as u8))
         .auto_shrink([false, true])
         .max_height(fenster.height());
-    if gewechselt {
+    if std::mem::take(&mut stand.frisch) {
         rollen = rollen.vertical_scroll_offset(0.0);
     }
     let gerollt = rollen.show(&mut innen, |ui| {
@@ -176,6 +177,19 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         Merkmal::neu("karteR", karte).grund(grund).ecken(ECKEN)
     });
     ui.advance_cursor_after_rect(karte);
+    if let Some(neu) = neu {
+        let um = neu as i8 - stand.reiter as i8;
+        let mut weg = Bewegung::bei(0.0);
+        weg.nach(1.0, jetzt, Uebergang::AufklappenAuf, &takt);
+        stand.wechsel = Some(Wechsel {
+            von: stand.hoehe,
+            seite: f32::from(um) * WEG,
+            weg,
+        });
+        stand.reiter = neu;
+        stand.frisch = true;
+        ctx.request_repaint();
+    }
     ctx.data_mut(|d| d.insert_temp(platz(), stand));
 }
 
@@ -228,6 +242,14 @@ fn reiterleiste(ui: &Ui, lage: Rect, offen: Reiter, farben: &Farben) -> Option<R
         }
     }
     neu
+}
+
+/// Leert den Speicher eines Felds samt Strg+Z, weil es ab jetzt zu einer anderen Auswahl gehört.
+pub(super) fn feld_vergessen(ctx: &Context, teil: &str) {
+    let feld = teile::id(teil);
+    ctx.memory_mut(|m| m.surrender_focus(feld));
+    ctx.data_mut(|d| d.remove::<String>(feld.with("getippt")));
+    TextEditState::default().store(ctx, feld);
 }
 
 /// Name einer Gruppe, darunter folgt ihr Inhalt.

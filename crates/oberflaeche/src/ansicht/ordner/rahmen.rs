@@ -1,18 +1,19 @@
 //! Reiter „Rahmen“ (B22): Quer oder hoch, Bilderrahmen, eigene Maße, volle Auflösung.
 
 use egui::{
-    Align, Color32, Id, Rect, Response, Role, Sense, TextEdit, Ui, UiBuilder, WidgetInfo, pos2,
+    Align, Color32, Context, Id, Rect, Response, Role, Sense, TextEdit, Ui, UiBuilder, WidgetInfo,
+    pos2,
     style::ScrollAnimation,
     text::{CCursor, CCursorRange},
     vec2,
 };
 use kern::{
-    auswahl::{Auswahl, AuswahlId, RAHMEN, Rahmen, Sammeln},
+    auswahl::{Auswahl, RAHMEN, Rahmen, Sammeln},
     befehl::Befehl,
     rahmen::verhaeltnis_text,
 };
 
-use super::karte::{GRUPPE, LUECKE, auf_karte, klapp, ueberschrift};
+use super::karte::{GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -110,24 +111,36 @@ fn sammeln(ui: &mut Ui, jetzt: Sammeln, blatt: &mut Blatt<'_>) {
     }
 }
 
-/// Für welche Auswahl gerade eigene Maße eingegeben werden. Nur dann bleiben die Felder offen,
-/// auch wenn die Maße zwischendurch zu einem Rahmen aus der Liste passen.
+/// Verwirft, was in einer anderen Auswahl getippt wurde.
+pub(super) fn vergessen(ctx: &Context) {
+    for teil in ["rbr", "rho", "rna"] {
+        feld_vergessen(ctx, teil);
+    }
+    ctx.data_mut(|d| {
+        d.remove::<bool>(eingabe());
+        d.remove::<String>(neuer_name());
+        d.remove::<bool>(rollt());
+        d.remove::<(u64, &'static str)>(vorgemerkt());
+    });
+}
+
+/// Ob gerade eigene Maße eingegeben werden. Dann bleiben die Felder offen, auch wenn die Maße
+/// zwischendurch zu einem Rahmen aus der Liste passen.
 fn eingabe() -> Id {
     Id::unique("ordner::rahmen::eigene")
 }
 
-fn wird_eingegeben(ui: &Ui, auswahl: &Auswahl) -> bool {
-    let fuer: Option<AuswahlId> = ui.data(|d| d.get_temp(eingabe()));
-    fuer.as_ref() == Some(&auswahl.id)
+fn wird_eingegeben(ui: &Ui) -> bool {
+    ui.data(|d| d.get_temp(eingabe())).unwrap_or(false)
 }
 
-fn eingabe_beginnen(ui: &Ui, auswahl: &Auswahl) {
-    ui.data_mut(|d| d.insert_temp(eingabe(), auswahl.id.clone()));
+fn eingabe_beginnen(ui: &Ui) {
+    ui.data_mut(|d| d.insert_temp(eingabe(), true));
 }
 
 fn eingabe_beenden(ui: &Ui) {
     ui.data_mut(|d| {
-        d.remove::<AuswahlId>(eingabe());
+        d.remove::<bool>(eingabe());
         d.remove::<String>(neuer_name());
     });
 }
@@ -142,7 +155,7 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
     let feste = RAHMEN.map(|(name, b, h)| Rahmen::neu(name, b, h));
     let alle: Vec<&Rahmen> = feste.iter().chain(gemerkte).collect();
     let jetzt = &auswahl.rahmen;
-    let gewaehlt = if wird_eingegeben(ui, auswahl) {
+    let gewaehlt = if wird_eingegeben(ui) {
         None
     } else {
         let passt = |r: &&Rahmen| (r.breite, r.hoehe) == (jetzt.breite, jetzt.hoehe);
@@ -184,7 +197,7 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
             .bild(Bild::Symbol(Symbol::Plus))
             .an(eigener);
         if an(ui, *lage, karte).clicked() {
-            eingabe_beginnen(ui, auswahl);
+            eingabe_beginnen(ui);
             eigener = true;
             danach_waehlen(ui, "rbr");
             ui.data_mut(|d| d.insert_temp(rollt(), true));
@@ -347,7 +360,7 @@ fn eigene_masse(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
     );
     let tippt = ui.memory(|m| m.has_focus(teile::id("rbr")) || m.has_focus(teile::id("rho")));
     if tippt {
-        eingabe_beginnen(ui, auswahl);
+        eingabe_beginnen(ui);
     }
     if neue_breite.is_some() || neue_hoehe.is_some() {
         let neu = (neue_breite.unwrap_or(breite), neue_hoehe.unwrap_or(hoehe));
@@ -384,14 +397,23 @@ fn eigene_masse(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) {
 /// Feld für eine Seite in Pixeln. Was gilt, wirkt sofort. Solange getippt wird, bleibt stehen, was
 /// im Feld steht, auch „19“ oder nichts. Beim Verlassen steht dort wieder der gültige Wert.
 fn seite(ui: &mut Ui, lage: Rect, teil: &str, name: &str, wert: u32) -> Option<u32> {
-    let merker = teile::id(teil).with("getippt");
-    let mut text = ui
-        .data(|d| d.get_temp::<String>(merker))
-        .unwrap_or_else(|| wert.to_string());
+    let feld = teile::id(teil);
+    let merker = feld.with("getippt");
+    // Nur wer tippt, sieht seinen Zwischenstand
+    let getippt = ui
+        .memory(|m| m.has_focus(feld))
+        .then(|| ui.data(|d| d.get_temp::<String>(merker)))
+        .flatten();
+    let gilt = wert.to_string();
+    let mut text = getippt.unwrap_or_else(|| gilt.clone());
     let antwort = an(ui, lage, Textfeld::neu(teil, name, &mut text).hoechstens(5));
     let neu = antwort.changed().then(|| pixel(&text)).flatten();
     // Außerhalb fragen: Beides greift auf denselben Speicher zu
     let tippt = antwort.has_focus();
+    if !tippt && text != gilt {
+        // Gerade verlassen: Das nächste Bild zeigt, was gilt
+        ui.ctx().request_repaint();
+    }
     ui.data_mut(|d| {
         if tippt {
             d.insert_temp(merker, text);

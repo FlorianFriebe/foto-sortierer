@@ -1,13 +1,13 @@
 //! Reiter „Auswahl“ (B22): Name, Ablauf und Zielmenge.
 
-use egui::{Align, Rect, Response, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Context, Rect, Response, Ui, UiBuilder, pos2, vec2};
 use kern::{
     auswahl::{Ablauf, Auswahl},
     befehl::Befehl,
 };
 
 use super::{
-    karte::{GRUPPE, LUECKE, auf_karte, klapp, ueberschrift},
+    karte::{GRUPPE, LUECKE, auf_karte, feld_vergessen, klapp, ueberschrift},
     vorlage,
 };
 use crate::{
@@ -47,6 +47,12 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     ablauf(ui, auswahl.ablauf, blatt);
     ui.add_space(GRUPPE);
     zielmenge(ui, auswahl, blatt);
+}
+
+/// Verwirft, was in einer anderen Auswahl getippt wurde.
+pub(super) fn vergessen(ctx: &Context) {
+    feld_vergessen(ctx, "pname");
+    feld_vergessen(ctx, "pzahl:wert");
 }
 
 fn ablauf(ui: &mut Ui, jetzt: Ablauf, blatt: &mut Blatt<'_>) {

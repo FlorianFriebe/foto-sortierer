@@ -8,6 +8,7 @@ use kern::{
     anwenden,
     auswahl::{Ablauf, Entscheidung, Rahmen, Sammeln},
     befehl::{Auftrag, Befehl, Hinweis},
+    einstellungen::Uebergaenge,
     zustand::{Ansicht, Zeit},
 };
 use oberflaeche::kennung::aufgezeichnet;
@@ -620,4 +621,212 @@ fn ruht_wenn_sich_nichts_bewegt() {
         !p.ctx.has_requested_repaint(),
         "zeichnet ohne Anlass weiter"
     );
+}
+
+/// Der blinkende Schreibstrich verlangt sonst immer wieder ein Bild.
+fn ohne_blinken(p: &Programm) {
+    p.ctx
+        .all_styles_mut(|s| s.visuals.text_cursor.blink = false);
+}
+
+/// Zeichnet wie das echte Fenster nur weiter, solange es jemand verlangt.
+fn bis_ruhe(p: &mut Programm) {
+    for _ in 0..200 {
+        if !p.ctx.has_requested_repaint() {
+            return;
+        }
+        ohne_blinken(p);
+        p.bild(16.0, vec![]);
+    }
+    panic!("kommt nicht zur Ruhe");
+}
+
+/// Antippen: Drücken und Loslassen kommen im selben Bild an.
+fn tippen_auf(p: &mut Programm, teil: &str) {
+    let ort = p.lage(teil).unwrap_or_else(|| panic!("{teil} fehlt"));
+    let ort = ort.center();
+    ohne_blinken(p);
+    p.bild(
+        16.0,
+        vec![
+            Event::PointerMoved(ort),
+            knopf(ort, true),
+            knopf(ort, false),
+        ],
+    );
+}
+
+fn antippen(p: &mut Programm, teil: &str) {
+    tippen_auf(p, teil);
+    bis_ruhe(p);
+}
+
+/// Was im Feld zu sehen ist, ohne dafür noch einmal zu zeichnen.
+fn zu_sehen(p: &Programm, teil: &str) -> String {
+    let ort = p.ctx.read_response(feld(teil)).unwrap().rect.center();
+    let teile = aufgezeichnet(&p.ctx);
+    let hier = teile
+        .iter()
+        .find(|m| m.teil == "feld" && m.lage.contains(ort));
+    let text = hier.unwrap_or_else(|| panic!("{teil} fehlt")).text.clone();
+    text.map(|t| t.text).unwrap_or_default()
+}
+
+fn in_feld(p: &mut Programm, teil: &str) {
+    let ort = p.ctx.read_response(feld(teil)).unwrap().rect.center();
+    p.bild(16.0, vec![Event::PointerMoved(ort), knopf(ort, true)]);
+    p.bild(16.0, vec![knopf(ort, false)]);
+    p.bild(16.0, taste(Key::A, Modifiers::COMMAND));
+    assert_eq!(gewaehlt(p), Some(feld(teil)));
+}
+
+/// Über die Startseite zu einer neuen Auswahl.
+fn andere_auswahl(p: &mut Programm) {
+    antippen(p, "heim");
+    assert_eq!(p.z.ansicht, Ansicht::Start);
+    p.z.jetzt.uhr += std::time::Duration::from_secs(60);
+    p.tun(Befehl::NeueAuswahl);
+    p.bild(16.0, vec![]);
+    bis_ruhe(p);
+}
+
+fn mit_uebergaengen(p: &mut Programm, art: Uebergaenge) {
+    p.z.einstellungen.aussehen.uebergaenge = art;
+    p.ruhen();
+}
+
+const UEBERGAENGE: [Uebergaenge; 2] = [Uebergaenge::Aus, Uebergaenge::Weich];
+
+#[test]
+fn ungemerkter_name_bleibt_bei_seiner_auswahl() {
+    for art in UEBERGAENGE {
+        let mut p = rahmen();
+        mit_uebergaengen(&mut p, art);
+        antippen(&mut p, "rfneu");
+        in_feld(&mut p, "rna");
+        tippen(&mut p, "rna", "Oma");
+        assert_eq!(zu_sehen(&p, "rna"), "Oma");
+        andere_auswahl(&mut p);
+        antippen(&mut p, "gtab:bild");
+        antippen(&mut p, "rfneu");
+        assert_eq!(zu_sehen(&p, "rna"), "", "{art:?}");
+    }
+}
+
+#[test]
+fn zwischenstand_der_masse_endet_mit_dem_reiter() {
+    for art in UEBERGAENGE {
+        for (teil, gilt) in [("rbr", "1920"), ("rho", "1080")] {
+            for text in ["19", ""] {
+                let mut p = rahmen();
+                mit_uebergaengen(&mut p, art);
+                antippen(&mut p, "rfneu");
+                in_feld(&mut p, teil);
+                loeschen(&mut p, teil, 1);
+                tippen(&mut p, teil, text);
+                antippen(&mut p, "gtab:auswahl");
+                tippen_auf(&mut p, "gtab:bild");
+                // Auch nicht für ein einziges Bild
+                for bild in 0..4 {
+                    if p.lage("rfsp").is_some() {
+                        let steht = zu_sehen(&p, teil);
+                        assert_eq!(steht, gilt, "{teil} „{text}“ {art:?}, Bild {bild}");
+                    }
+                    p.bild(16.0, vec![]);
+                }
+                assert!(p.lage("rfsp").is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn zwischenstand_der_masse_geht_nicht_in_eine_andere_auswahl() {
+    for art in UEBERGAENGE {
+        for text in ["19", ""] {
+            let mut p = rahmen();
+            mit_uebergaengen(&mut p, art);
+            antippen(&mut p, "rfneu");
+            in_feld(&mut p, "rho");
+            loeschen(&mut p, "rho", 1);
+            tippen(&mut p, "rho", text);
+            // Ohne Umweg, als bliebe das Feld dabei gewählt
+            p.z.jetzt.uhr += std::time::Duration::from_secs(60);
+            p.tun(Befehl::NeueAuswahl);
+            p.tun(Befehl::RahmenSetzen(Rahmen::neu("", 1500, 900)));
+            p.bild(16.0, vec![]);
+            bis_ruhe(&mut p);
+            tippen_auf(&mut p, "gtab:bild");
+            for bild in 0..4 {
+                if p.lage("rfsp").is_some() {
+                    let steht = zu_sehen(&p, "rho");
+                    assert_eq!(steht, "900", "„{text}“ {art:?}, Bild {bild}");
+                }
+                p.bild(16.0, vec![]);
+            }
+            assert!(p.lage("rfsp").is_some());
+        }
+    }
+}
+
+#[test]
+fn getippte_zielmenge_gilt_auch_wenn_das_feld_verschwindet() {
+    for art in UEBERGAENGE {
+        for weg in ["gtab:bild", "heim", "pziel"] {
+            let mut p = karte();
+            // Eine begonnene Auswahl, denn die Startseite verwirft Entwürfe
+            let begonnen = p.z.entwurf.take().unwrap();
+            p.z.offen = Some(begonnen.id.clone());
+            p.z.auswahlen.insert(0, begonnen);
+            mit_uebergaengen(&mut p, art);
+            antippen(&mut p, "pziel");
+            in_feld(&mut p, "pzahl:wert");
+            tippen(&mut p, "pzahl:wert", "25");
+            antippen(&mut p, weg);
+            assert_eq!(p.z.auswahlen[0].ziel_zuletzt, 25, "{weg} {art:?}");
+        }
+    }
+}
+
+#[test]
+fn rueckgaengig_im_feld_holt_nichts_aus_einer_anderen_auswahl() {
+    for teil in ["pname", "rna"] {
+        let mut p = karte();
+        let oeffnen = |p: &mut Programm| {
+            if teil == "rna" {
+                antippen(p, "gtab:bild");
+                antippen(p, "rfneu");
+            }
+        };
+        oeffnen(&mut p);
+        in_feld(&mut p, teil);
+        tippen(&mut p, teil, "Oma");
+        p.ruhen();
+        andere_auswahl(&mut p);
+        oeffnen(&mut p);
+        let vorher = zu_sehen(&p, teil);
+        in_feld(&mut p, teil);
+        p.bild(16.0, taste(Key::Z, Modifiers::COMMAND));
+        bis_ruhe(&mut p);
+        assert_eq!(zu_sehen(&p, teil), vorher, "{teil}");
+    }
+}
+
+#[test]
+fn zwischenstand_der_masse_endet_beim_verlassen_des_felds() {
+    for art in UEBERGAENGE {
+        for (teil, gilt) in [("rbr", "1920"), ("rho", "1080")] {
+            for text in ["19", ""] {
+                let mut p = rahmen();
+                mit_uebergaengen(&mut p, art);
+                antippen(&mut p, "rfneu");
+                in_feld(&mut p, teil);
+                loeschen(&mut p, teil, 1);
+                tippen(&mut p, teil, text);
+                // Schon gewählt, das ändert also nichts und fordert auch nichts an
+                antippen(&mut p, "psamm:beides");
+                assert_eq!(zu_sehen(&p, teil), gilt, "{teil} „{text}“ {art:?}");
+            }
+        }
+    }
 }
