@@ -93,6 +93,7 @@ pub struct Knopf<'a> {
     an: bool,
     gezeigt: bool,
     auf: Untergrund,
+    grund: Option<Color32>,
     breite: Option<f32>,
     hoehe: Option<f32>,
     innen: Option<f32>,
@@ -111,6 +112,7 @@ impl<'a> Knopf<'a> {
             an: false,
             gezeigt: false,
             auf: Untergrund::Karte,
+            grund: None,
             breite: None,
             hoehe: None,
             innen: None,
@@ -167,6 +169,18 @@ impl<'a> Knopf<'a> {
     }
 
     /// Feste Breite statt der des Inhalts.
+    /// Wird anders vorgelesen, wenn der Text allein nicht genug sagt.
+    pub fn vorlesen(mut self, name: &'a str) -> Self {
+        self.name = name;
+        self
+    }
+
+    /// Andere Fläche für [`Art::Normal`], etwa auf einem Feld in derselben Farbe.
+    pub fn grund(mut self, grund: Color32) -> Self {
+        self.grund = Some(grund);
+        self
+    }
+
     pub fn breite(mut self, breite: f32) -> Self {
         self.breite = Some(breite);
         self
@@ -198,7 +212,11 @@ impl<'a> Knopf<'a> {
             Art::Normal if self.auf == Untergrund::Feld => {
                 (je(f.druck, im_feld), f.text, Tiefe::Flach)
             }
-            Art::Normal => (je(f.druck, f.hoch), f.text, Tiefe::Kante),
+            Art::Normal => (
+                je(f.druck, self.grund.unwrap_or(f.hoch)),
+                f.text,
+                Tiefe::Kante,
+            ),
             Art::Haupt | Art::Gross | Art::Start => (
                 je(mischen(f.akz, f.text, 0.1), f.akz),
                 f.aufakz,

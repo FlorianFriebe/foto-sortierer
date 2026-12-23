@@ -13,6 +13,7 @@ use kern::{
 
 use crate::{
     Aussehen,
+    ansicht::ordner::karte,
     bewegung::{Takt, Uebergang},
     farben::{Tiefe, durchsichtig, flaeche, rund},
     kennung::{Merkmal, melden},
@@ -306,6 +307,8 @@ struct Gezeigt {
 pub struct Meldungen {
     gezeigt: Option<Gezeigt>,
     wartend: Vec<Wartend>,
+    /// Was am Zielordner hakt, und seit wann es zu sehen ist. Steht da, bis es behoben ist.
+    dauerhaft: Option<(String, f64)>,
 }
 
 impl Meldungen {
@@ -347,13 +350,22 @@ impl Meldungen {
                 schritte,
             });
         }
+        let stoerung = stoerung(ctx, z);
+        if let (Some((grund, _)), Some(g)) = (&stoerung, &self.gezeigt)
+            && g.inhalt.text == *grund
+        {
+            // Dasselbe steht gleich dauerhaft da
+            self.gezeigt = None;
+        }
         let Some(g) = &mut self.gezeigt else {
-            return;
+            return self.dauerhaft_zeigen(ctx, z, stoerung.map(|(_, text)| text), befehle);
         };
+        self.dauerhaft = None;
         let ruecknehmbar = g.inhalt.ruecknehmbar
             && g.quelle
                 .is_some_and(|q| q.passt(z, g.auswahl.as_ref(), g.schritte));
-        let (maus, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
+        let knopf = ruecknehmbar.then_some(("meldung:undo", "Rückgängig"));
+        let (maus, zurueck) = zeichnen(ctx, g, knopf, ort(ctx, z), jetzt, &takt);
         if maus && jetzt < g.ende {
             // Wer mit der Maus darauf steht, liest noch
             g.ende = g.ende.max(jetzt + 1.0);
@@ -374,6 +386,62 @@ impl Meldungen {
     }
 }
 
+impl Meldungen {
+    /// Ist sonst nichts zu sagen, steht hier, warum gerade keine fertigen Bilder entstehen.
+    fn dauerhaft_zeigen(
+        &mut self,
+        ctx: &Context,
+        z: &Zustand,
+        text: Option<String>,
+        befehle: &mut Vec<Befehl>,
+    ) {
+        let Some(text) = text else {
+            self.dauerhaft = None;
+            return;
+        };
+        let Aussehen { takt, .. } = Aussehen::von(ctx);
+        let jetzt = ctx.input(|i| i.time);
+        let seit = self.dauerhaft.take().filter(|(alt, _)| *alt == text);
+        let beginn = seit.map_or(jetzt, |(_, beginn)| beginn);
+        let g = Gezeigt {
+            inhalt: Inhalt {
+                bild: Bild::Voll(Symbol::Warnung),
+                text: text.clone(),
+                ruecknehmbar: false,
+            },
+            quelle: None,
+            auswahl: None,
+            beginn,
+            ende: f64::INFINITY,
+            schritte: 0,
+        };
+        let knopf = Some(("meldung:nochmal", "Noch einmal"));
+        let (_, nochmal) = zeichnen(ctx, &g, knopf, ort(ctx, z), jetzt, &takt);
+        if nochmal {
+            befehle.push(Befehl::NochEinmalAblegen);
+            ctx.request_repaint();
+            return;
+        }
+        if jetzt < beginn + takt.dauer(Uebergang::MeldungEin) {
+            ctx.request_repaint();
+        }
+        self.dauerhaft = Some((text, beginn));
+    }
+}
+
+/// Warum gerade nichts in den Zielordner kommt, dazu der Text der Meldung. Auf der Startseite steht
+/// davor, um welche Auswahl es geht. Im Reiter „Ablage“ steht es schon beim Zielordner.
+fn stoerung(ctx: &Context, z: &Zustand) -> Option<(String, String)> {
+    let (auswahl, grund) = z.ziel_stoerung()?;
+    let text = match z.ansicht {
+        Ansicht::Ordner if karte::zeigt_ablage(ctx) => return None,
+        _ if z.ansehen.diashow => return None,
+        Ansicht::Start => format!("„{}“: {grund}", auswahl.name),
+        _ => grund.to_owned(),
+    };
+    Some((grund.to_owned(), text))
+}
+
 /// Welche Stelle der Meldung wo liegt. Über dem Foto steht sie oben, sonst unten, wo sie nichts
 /// verdeckt.
 fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
@@ -388,18 +456,17 @@ fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
     }
 }
 
-/// Gibt zurück, ob die Maus darauf steht und ob „Rückgängig“ gedrückt wurde.
+/// Gibt zurück, ob die Maus darauf steht und ob der Knopf gedrückt wurde. `knopf` ist Kennung und Text.
 fn zeichnen(
     ctx: &Context,
     g: &Gezeigt,
-    ruecknehmbar: bool,
+    knopf: Option<(&str, &str)>,
     ort: (Align2, Pos2),
     jetzt: f64,
     takt: &Takt,
 ) -> (bool, bool) {
     const SYMBOL: f32 = 20.0;
     const LUFT: f32 = 10.0;
-    const KNOPF: &str = "Rückgängig";
     let anteil = |von: f64, dauer: f64| {
         if dauer > 0.0 {
             ((jetzt - von) / dauer).clamp(0.0, 1.0) as f32
@@ -425,13 +492,9 @@ fn zeichnen(
             ui.set_opacity(deckkraft);
             let schrift = Schrift::neu(GRUND, Schnitt::Mittel, f.grund);
             let stark = Schrift::neu(GRUND, Schnitt::Halbfett, f.grund);
-            let knopf = if ruecknehmbar {
-                stark.breite(ui, KNOPF) + 24.0
-            } else {
-                0.0
-            };
-            let rand = if ruecknehmbar { 8.0 } else { 18.0 };
-            let neben = 14.0 + SYMBOL + LUFT + rand + if ruecknehmbar { knopf + LUFT } else { 0.0 };
+            let weit = knopf.map_or(0.0, |(_, text)| stark.breite(ui, text) + 24.0);
+            let rand = if knopf.is_some() { 8.0 } else { 18.0 };
+            let neben = 14.0 + SYMBOL + LUFT + rand + knopf.map_or(0.0, |_| weit + LUFT);
             let satz = schrift.zeilen(ui, &g.inhalt.text, breite - neben, 4);
             let groesse = satz.size();
             let ganz = vec2(neben + groesse.x, groesse.y + 22.0);
@@ -452,21 +515,21 @@ fn zeichnen(
                 g.inhalt.bild.zeichnen(ui, maler, bild, SYMBOL, f.grund);
                 let text = pos2(bild.x + SYMBOL / 2.0 + LUFT, form.top() + 11.0);
                 schrift.setzen(ui, maler, text, satz, &g.inhalt.text);
-                if !ruecknehmbar {
+                let Some((teil, wort)) = knopf else {
                     return false;
-                }
+                };
                 let platz = Rect::from_center_size(
-                    pos2(form.right() - rand - knopf / 2.0, form.center().y),
-                    vec2(knopf, 30.0),
+                    pos2(form.right() - rand - weit / 2.0, form.center().y),
+                    vec2(weit, 30.0),
                 );
-                let info = WidgetInfo::labeled(Role::Button, true, KNOPF);
-                let id = Id::unique("meldung::zurueck");
-                let antwort = taster_mit(ui, id, "meldung:undo", platz, Sense::click(), info);
+                let info = WidgetInfo::labeled(Role::Button, true, wort);
+                let id = Id::unique(("meldung::knopf", teil));
+                let antwort = taster_mit(ui, id, teil, platz, Sense::click(), info);
                 let stand = Stand::von(ctx, &antwort);
                 let grund = if stand.ueberfahren { 0.3 } else { 0.18 };
                 let grund = gefaerbt(ctx, id, durchsichtig(f.grund, grund));
                 maler.rect_filled(platz, rund(10.0), grund);
-                stark.schreiben(ui, maler, platz, Align::Center, KNOPF);
+                stark.schreiben(ui, maler, platz, Align::Center, wort);
                 if stand.tastatur {
                     fokusring(ui, platz, 10.0, 2.0);
                 }
