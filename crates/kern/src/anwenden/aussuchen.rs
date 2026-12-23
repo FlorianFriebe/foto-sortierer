@@ -201,7 +201,7 @@ impl Lauf<'_> {
             .collect();
         let ziel = fotos
             .iter()
-            .find(|id| a.entscheidung(id).is_none())
+            .find(|id| ist_offen(a, id))
             .or(fotos.first())
             .cloned();
         if ziel.is_some() && ziel.as_ref() != self.z.aktuell() {
