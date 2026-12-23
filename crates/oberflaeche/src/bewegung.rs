@@ -99,15 +99,8 @@ fn bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     punkt(y1, y2, (unten + oben) / 2.0)
 }
 
-/// Einstellung „Bewegung“.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Feder {
-    #[default]
-    Weich,
-    Ruhig,
-    Lebhaft,
-    Aus,
-}
+/// Einstellung „Übergänge“.
+pub use kern::einstellungen::Uebergaenge as Feder;
 
 /// Was sich bewegt. Dauer und Kurve stehen in der Tabelle im Design.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -182,16 +175,21 @@ pub struct Takt {
 
 impl Default for Takt {
     fn default() -> Self {
-        Self {
-            feder: Feder::default(),
-            windows_animiert: true,
-            letzte: None,
-            eilig: false,
-        }
+        Self::neu(Feder::default(), true)
     }
 }
 
 impl Takt {
+    /// `windows_animiert` ist die Einstellung „Animationseffekte“ von Windows.
+    pub fn neu(feder: Feder, windows_animiert: bool) -> Self {
+        Self {
+            feder,
+            windows_animiert,
+            letzte: None,
+            eilig: false,
+        }
+    }
+
     pub fn steht(&self) -> bool {
         self.feder == Feder::Aus || !self.windows_animiert
     }

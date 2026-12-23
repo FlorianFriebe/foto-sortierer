@@ -164,7 +164,8 @@ denselben Beispielfotos her und vergleicht:
 - **Text** genau,
 - fehlende und überzählige Bauteile sind Fehler.
 
-Abweichungen mit Grund stehen einzeln in `crates/oberflaeche/tests/ausnahmen.toml`, je mit einem Satz. Zusätzlich entsteht ein Bild mit Vorlage und Nachbau nebeneinander als Beleg im Pull Request.
+Abweichungen mit Grund stehen einzeln in `crates/oberflaeche/tests/ausnahmen.toml`, je mit einem Satz. Zusätzlich entsteht ein Bild mit Vorlage, Nachbau und Unterschied nebeneinander, am Prüflauf als „Vergleich-mit-der-Vorlage“.
+Wer eine Ansicht baut, trägt sie in `nachbau` in `crates/oberflaeche/tests/referenz/main.rs` ein und streicht sie aus `offen.txt` daneben.
 
 ### Schutz der Originale
 
