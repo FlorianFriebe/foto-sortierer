@@ -2168,6 +2168,7 @@ version = "0.1.0"
 dependencies = [
  "bild",
  "chrono",
+ "eframe",
  "egui",
  "egui-wgpu",
  "egui_kittest",

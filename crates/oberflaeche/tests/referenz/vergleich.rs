@@ -92,8 +92,19 @@ fn wortlaut(m: &Merkmal) -> Option<&str> {
     m.text.as_ref().map(|t| t.text.as_str())
 }
 
+/// Ziffern sind im Programm überall gleich breit, im Prototyp nur in Feldern und Zählern. Eine 1
+/// braucht deshalb bis zu einem Fünftel der Schriftgröße mehr Platz, im Mittel ein Zehntel.
+fn ziffern(m: &Merkmal) -> f32 {
+    m.text.as_ref().map_or(0.0, |t| {
+        let anzahl = t.text.chars().filter(char::is_ascii_digit).count();
+        anzahl as f32 * t.groesse * 0.1
+    })
+}
+
 fn paar_pruefen(soll: &Merkmal, ist: &Merkmal, aus: &mut Vec<Abweichung>) {
-    let mut melden = |art, satz| {
+    let wort = wortlaut(soll).filter(|_| soll.teil == "text");
+    let mut melden = |art, satz: String| {
+        let satz = wort.map_or(satz.clone(), |w| format!("„{w}“ {satz}"));
         aus.push(Abweichung {
             teil: soll.teil.clone(),
             art,
@@ -114,7 +125,7 @@ fn paar_pruefen(soll: &Merkmal, ist: &Merkmal, aus: &mut Vec<Abweichung>) {
     let groesse = ist.lage.size() - soll.lage.size();
     if soll.teil == "text" {
         // Die Vorlage misst den Kasten um den Text, der oft breiter ist als die Schrift
-        if groesse.x > SCHRIFTBREITE + RUNDUNG {
+        if groesse.x > SCHRIFTBREITE + ziffern(soll) + RUNDUNG {
             melden(Art::Lage, format!("{:.1} Punkte zu breit", groesse.x));
         }
     } else {

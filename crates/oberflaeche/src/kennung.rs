@@ -1,6 +1,6 @@
 //! Kennungen der Bauteile: für Vorleseprogramme und für den Vergleich mit der Vorlage.
 
-use egui::{Color32, Context, Id, Rect, Response};
+use egui::{Color32, Context, Id, Rect, Response, emath::TSTransform};
 
 use crate::schrift::Schnitt;
 
@@ -98,6 +98,24 @@ pub fn melden(ctx: &Context, merkmal: impl FnOnce() -> Merkmal) {
             stand.merkmale.clear();
         }
         stand.merkmale.push(merkmal);
+    });
+}
+
+/// Stelle in der Aufzeichnung, für [`verwandeln`].
+pub(crate) fn stelle(ctx: &Context) -> usize {
+    ctx.data_mut(|daten| {
+        let stand = daten.get_temp_mut_or_default::<Aufzeichnung>(platz());
+        stand.merkmale.len()
+    })
+}
+
+/// Rechnet alles, was seit `ab` gemeldet ist, auf die Lage um, in der es gezeichnet wird.
+pub(crate) fn verwandeln(ctx: &Context, ab: usize, form: TSTransform) {
+    ctx.data_mut(|daten| {
+        let stand = daten.get_temp_mut_or_default::<Aufzeichnung>(platz());
+        for merkmal in stand.merkmale.iter_mut().skip(ab) {
+            merkmal.lage = form * merkmal.lage;
+        }
     });
 }
 

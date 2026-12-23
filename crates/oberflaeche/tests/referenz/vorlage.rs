@@ -11,6 +11,9 @@ use oberflaeche::{
 /// Titelleiste von Windows. Sie wird nicht nachgebaut, alle Lagen rücken um sie nach oben.
 pub const TITELLEISTE: f32 = 32.0;
 
+/// Zeilenhöhe der Grundgröße
+const ZEILE: f32 = 20.3;
+
 pub struct Vorlage {
     /// Größe des Inhalts ohne Titelleiste
     pub fenster: egui::Vec2,
@@ -36,7 +39,12 @@ pub fn zustaende() -> Vec<String> {
 
 /// `art` ist `hell` oder `klein`. Für dunkel gibt es nur Bilder, die Lage ist dieselbe wie bei hell.
 pub fn lesen(zustand: &str, art: &str) -> Option<Vorlage> {
-    let text = std::fs::read_to_string(ordner().join(format!("{zustand}-{art}.json"))).ok()?;
+    aus_datei(&ordner().join(format!("{zustand}-{art}.json")), TITELLEISTE)
+}
+
+/// Was in den oberen `leiste` Punkten liegt, fällt weg.
+pub fn aus_datei(pfad: &Path, leiste: f32) -> Option<Vorlage> {
+    let text = std::fs::read_to_string(pfad).ok()?;
     let daten: serde_json::Value = serde_json::from_str(&text).unwrap();
     let zahl = |wert: &serde_json::Value| wert.as_f64().unwrap() as f32;
     let fenster = &daten["fenster"];
@@ -50,16 +58,16 @@ pub fn lesen(zustand: &str, art: &str) -> Option<Vorlage> {
                 pos2(zahl(&l[0]), zahl(&l[1])),
                 vec2(zahl(&l[2]), zahl(&l[3])),
             );
-            (lage.max.y > TITELLEISTE).then(|| merkmal(teil, lage))
+            (lage.max.y > leiste).then(|| merkmal(teil, lage.translate(vec2(0.0, -leiste))))
         })
         .collect();
     Some(Vorlage {
-        fenster: vec2(zahl(&fenster[0]), zahl(&fenster[1]) - TITELLEISTE),
+        fenster: vec2(zahl(&fenster[0]), zahl(&fenster[1]) - leiste),
         teile,
     })
 }
 
-fn merkmal(teil: &serde_json::Value, lage: Rect) -> Merkmal {
+fn merkmal(teil: &serde_json::Value, mut lage: Rect) -> Merkmal {
     let wort = |feld: &str| teil[feld].as_str();
     let grund = wort("grund").map(farbe);
     let text = wort("text").map(|text| {
@@ -71,9 +79,13 @@ fn merkmal(teil: &serde_json::Value, lage: Rect) -> Merkmal {
             farbe: farbe(wort("farbe").unwrap()),
         }
     });
+    if wort("teil") == Some("ein") {
+        // Beschriftung und Feld zusammen: Verglichen wird nur die Zeile darüber
+        lage.max.y = lage.min.y + ZEILE;
+    }
     Merkmal {
         teil: name(wort("teil").unwrap(), text.is_some(), grund.is_some()),
-        lage: lage.translate(vec2(0.0, -TITELLEISTE)),
+        lage,
         grund,
         ecken: wort("ecken").map(|e| {
             let erste = e.split(' ').next().unwrap();
@@ -96,7 +108,7 @@ fn name(teil: &str, hat_text: bool, hat_grund: bool) -> String {
         "i" | "i lk" | "svg" => "symbol",
         "IMG" | "f" => "foto",
         "BUTTON" | "an" => "knopf",
-        "INPUT" | "SELECT" | "wert" | "tin" => "feld",
+        "INPUT" | "SELECT" | "wert" | "tin" | "tfe tno" => "feld",
         "SPAN" | "B" | "STRONG" | "SMALL" | "LABEL" | "EM" | "H2" | "H3" | "H4" | "DT" | "P"
         | "wt" | "leise" | "leise pf" | "leise re" | "szahl leise" | "leise schu" | "pf" | "st"
         | "sm" | "sj" | "gruen" | "lab" | "info" | "marke" | "ein"
