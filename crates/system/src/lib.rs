@@ -3,3 +3,4 @@
 
 pub mod aufzeichnung;
 pub mod radmeldung;
+pub mod wic;
