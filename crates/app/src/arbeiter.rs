@@ -68,8 +68,14 @@ enum Ergebnis {
         fund: io::Result<Fund>,
     },
     Angaben(Vec<(FotoId, Gemerkt)>),
-    /// Zu allen Fotos des Ordners sind die Angaben da, dazu was zum Vergleichen schon bekannt ist.
-    OrdnerBereit(String, HashMap<FotoId, Merkmal>),
+    /// Der Ordner ist ausgewertet.
+    OrdnerBereit {
+        ordner: String,
+        /// Fotos, deren Angaben sich lesen ließen
+        mit_angaben: HashSet<FotoId>,
+        /// was zum Vergleichen schon bekannt ist
+        merkmale: HashMap<FotoId, Merkmal>,
+    },
     Abdruck(FotoId, Option<u64>),
     Schaerfe(FotoId, Option<f32>),
     Vorschaubild {
@@ -121,6 +127,8 @@ pub struct Arbeiter {
     zaehler: u64,
     aehnlich: Aehnlich,
     zwischen: Arc<Zwischen>,
+    /// Fertig ausgewertete Ordner mit den Fotos, deren Angaben sich lesen ließen
+    ausgewertet: HashMap<String, HashSet<FotoId>>,
     /// Auswahlen mit einem Ja, für das noch die Maße des Fotos fehlen
     unvollstaendig: BTreeSet<AuswahlId>,
     /// Auswahlen, deren Zielordner zuletzt nicht erreichbar war
@@ -181,6 +189,7 @@ impl Arbeiter {
             zaehler: 0,
             aehnlich,
             zwischen,
+            ausgewertet: HashMap::new(),
             unvollstaendig: BTreeSet::new(),
             gescheitert: BTreeSet::new(),
             stoerungen: BTreeMap::new(),
@@ -343,7 +352,6 @@ impl Arbeiter {
         const VERSUCH_ABSTAND: Duration = Duration::from_millis(50);
         let beginn = Instant::now();
         self.schlange.beenden();
-        self.aehnlich.sichern(z, &self.zwischen);
         self.post.eilen();
         let mut rest = Vec::new();
         let mut wiederholen: BTreeMap<Was, Instant> = BTreeMap::new();
@@ -407,6 +415,8 @@ impl Arbeiter {
                 );
             }
         }
+        // Erst jetzt, denn eben kamen vielleicht noch fertige Messungen an.
+        self.aehnlich.sichern(z, &self.zwischen);
         for text in gescheitert.into_values() {
             let auftrag = Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(text));
             if !rest.contains(&auftrag) {
@@ -511,6 +521,7 @@ impl Arbeiter {
                     self.schlange.einreihen(Stufe::Gleich, arbeit);
                 }
                 Auftrag::Auswerten(ordner) => {
+                    self.ausgewertet.remove(&ordner);
                     let fotos = z.bestand.get(&ordner).into_iter().flatten();
                     let fotos = fotos.map(|f| (f.id.clone(), f.pfad.clone())).collect();
                     let arbeit = Arbeit::Angaben { ordner, fotos };
@@ -606,25 +617,36 @@ impl Arbeiter {
             })
             .collect();
         self.unvollstaendig.remove(id);
+        let mut zeiten_fehlen = false;
         let mut bilder = Vec::new();
         for info in z.fotos(a) {
             if a.entscheidung(&info.id) != Some(Entscheidung::Ja) {
                 continue;
             }
+            let Some(o) = ordner.get(&info.id) else {
+                continue;
+            };
             let bearbeitet = a
                 .fotos
                 .get(&info.id)
                 .is_some_and(|f| f.bearbeitung.is_some());
-            if info.breite == 0 && !bearbeitet {
-                // Ob Quer oder Hochkant, steht erst mit den Maßen fest.
+            let ausgewertet = self.ausgewertet.get(&o.pfad);
+            if info.breite == 0 && bearbeitet && ausgewertet.is_none() {
+                // Die Aufnahmezeit kommt noch, erst mit ihr steht der Name fest. Danach geht es
+                // von selbst weiter. Ein Bild, das schon im Zielordner liegt, bleibt solange so.
+                self.unvollstaendig.insert(id.clone());
+                zeiten_fehlen = true;
+                continue;
+            }
+            let angaben = ausgewertet.is_some_and(|fotos| fotos.contains(&info.id));
+            if info.breite == 0 && !(bearbeitet && angaben) {
+                // Ob Quer oder Hochkant, steht erst mit den Maßen fest. Ließen sich die Angaben
+                // nicht lesen, fehlt auch die Aufnahmezeit für den Namen.
                 self.unvollstaendig.insert(id.clone());
                 let arbeit = Arbeit::Masse(info.clone());
                 self.schlange.einreihen(Stufe::Gleich, arbeit);
                 continue;
             }
-            let Some(o) = ordner.get(&info.id) else {
-                continue;
-            };
             bilder.push(Bild {
                 info: info.clone(),
                 bearbeitung: z.bearbeitung(a, &info.id),
@@ -637,6 +659,7 @@ impl Arbeiter {
             auswahl: a.clone(),
             bilder,
             neu_zaehlen,
+            zeiten_fehlen,
         });
     }
 
@@ -716,7 +739,12 @@ impl Arbeiter {
                 self.aehnlich.schaerfe(foto, schaerfe);
                 Vec::new()
             }
-            Ergebnis::OrdnerBereit(ordner, merkmale) => {
+            Ergebnis::OrdnerBereit {
+                ordner,
+                mit_angaben,
+                merkmale,
+            } => {
+                self.ausgewertet.insert(ordner.clone(), mit_angaben);
                 self.aehnlich
                     .ordner_bereit(z, &ordner, merkmale, &self.schlange);
                 // Holt nach, was ein früheres Ende offen ließ, und sieht, was gelöscht wurde.

@@ -1,6 +1,6 @@
 //! Warteschlange mit drei Stufen und die Fäden, die sie abarbeiten.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -346,7 +346,13 @@ impl<W: Werkstatt> Faeden<W> {
             }),
             Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
             Arbeit::Schaerfe(info) => Some(Ergebnis::Schaerfe(info.id.clone(), None)),
-            Arbeit::Angaben { .. } | Arbeit::Masse(_) | Arbeit::MerkmaleSichern => None,
+            // Fertige Bilder warten darauf.
+            Arbeit::Angaben { ordner, .. } => Some(Ergebnis::OrdnerBereit {
+                ordner: ordner.clone(),
+                mit_angaben: HashSet::new(),
+                merkmale: HashMap::new(),
+            }),
+            Arbeit::Masse(_) | Arbeit::MerkmaleSichern => None,
         };
         // Ein Fehler in einem Foto darf nie das Programm beenden.
         let ergebnis = catch_unwind(AssertUnwindSafe(|| self.tun(arbeit))).unwrap_or(gescheitert);
@@ -458,6 +464,7 @@ impl<W: Werkstatt> Faeden<W> {
         let mut bekannt = self.zwischen.angaben(ort);
         let mut neu = false;
         let mut buendel = Vec::new();
+        let mut mit_angaben = HashSet::new();
         for (foto, pfad) in fotos {
             if !self.schlange.weiter() {
                 return None;
@@ -475,6 +482,7 @@ impl<W: Werkstatt> Faeden<W> {
                     Err(_) => continue,
                 },
             };
+            mit_angaben.insert(foto.clone());
             buendel.push((foto, angaben));
             if buendel.len() == BUENDEL {
                 let voll = std::mem::take(&mut buendel);
@@ -487,7 +495,11 @@ impl<W: Werkstatt> Faeden<W> {
         }
         self.bote.senden(Ergebnis::Angaben(buendel));
         let merkmale = self.zwischen.merkmale(ort);
-        Some(Ergebnis::OrdnerBereit(ordner, merkmale))
+        Some(Ergebnis::OrdnerBereit {
+            ordner,
+            mit_angaben,
+            merkmale,
+        })
     }
 }
 

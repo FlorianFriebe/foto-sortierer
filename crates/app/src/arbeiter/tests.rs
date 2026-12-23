@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use bild::aufnahme::Aufnahme;
 use chrono::{NaiveDate, NaiveDateTime};
 use image::RgbImage;
+use kern::auswahl::Baustein;
 use kern::einstellungen::Einstellungen;
 
 use super::*;
@@ -25,6 +26,8 @@ struct Probe {
     speicherzeit_ms: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
+    /// `kopf` meldet einen Fehler, solange das gesetzt ist
+    kopf_scheitert: AtomicBool,
     /// `ordner_lesen` für `\\offline-nas` wartet, solange das gesetzt ist
     netz_haengt: AtomicBool,
     /// `ordner_lesen` meldet für diesen Pfad `PermissionDenied`
@@ -80,6 +83,9 @@ impl Werkstatt for Attrappe {
     fn kopf(&self, pfad: &Path) -> io::Result<Kopf> {
         while self.0.laufwerk_haengt.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
+        }
+        if self.0.kopf_scheitert.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::TimedOut.into());
         }
         let heic = name(pfad).contains("heic");
         Ok(Kopf {
@@ -671,6 +677,8 @@ fn aehnliche_und_doppelte_werden_erkannt_und_gemerkt() {
             .flatten()
             .map(|f| f.id.clone())
             .collect();
+    // Die Probe zählt, wenn eine Messung beginnt. Gemerkt wird sie erst, wenn sie auch ankommt.
+    t.bis("Schärfen", |t| t.arbeiter().urteile(&ids[2..4]).len() == 2);
     use Urteil::{AmSchaerfsten, Verwackelt};
     assert_eq!(t.arbeiter().urteile(&ids[..2]), [AmSchaerfsten, Verwackelt]);
     assert!(
@@ -1043,4 +1051,118 @@ fn grosse_vorschau_verwirft_ueberholtes_und_haelt_das_aussuchen_nicht_auf() {
     zeigen(&mut t, &fotos[100]);
     assert_eq!(t.arbeiter().sichtbar.as_ref(), Some(&aktuell));
     t.bis("wieder da", |t| t.arbeiter().foto(&aktuell).is_some());
+}
+
+/// Beim Beenden ist eine Schärfe schon gemessen, aber noch nicht abgeholt.
+#[test]
+fn beenden_merkt_sich_fertige_merkmale() {
+    let mut t = Test::neu(&namen(1));
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    let ort = t.ordner.path().join("fotos");
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    let gemerkt = Zwischen::neu(&orte, GRENZE);
+    t.bis("Fingerabdruck", |_| {
+        gemerkt.merkmale(&ort).contains_key(&foto)
+    });
+    let schaerfe = Ergebnis::Schaerfe(foto.clone(), Some(50.0));
+    t.arbeiter().bote.senden(schaerfe);
+    t.beenden(Duration::from_secs(5));
+    assert_eq!(gemerkt.merkmale(&ort)[&foto].schaerfe, Some(50.0));
+}
+
+/// Nach dem Neustart ist der Ordner gelesen, die Aufnahmezeiten aber noch nicht. Wer dann schon
+/// weitermacht, dessen fertige Bilder heißen trotzdem mit Datum.
+fn dateiname_ohne_angaben(stoerung: fn(&Probe) -> &AtomicBool) {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    t.bis("Foto", |t| t.arbeiter().foto(&t.aktuell()).is_some());
+    let erstes = t.aktuell();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Bild", |t| t.a().fotos[&erstes].datei.is_some());
+    let bilder = t.fertige();
+    assert_eq!(bilder[0].0, "2026-07-01_bild0000");
+    t.beenden(Duration::from_secs(20));
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    fs::remove_dir_all(orte.zwischen()).unwrap();
+
+    let mut t = Test::in_ordner(t.ordner);
+    stoerung(&t.probe).store(true, Ordering::SeqCst);
+    let id = t.z.auswahlen[0].id.clone();
+    t.los(Befehl::Weitermachen(id));
+    t.bis("Foto trotz Störung", |t| {
+        let foto = t.z.aktuell();
+        foto.is_some_and(|f| t.arbeiter().foto(f).is_some())
+    });
+    let zweites = t.aktuell();
+    assert_ne!(zweites, erstes);
+    let name = t.z.foto(&zweites).unwrap().name.clone();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("zweites Bild", |t| t.a().fotos[&zweites].datei.is_some());
+    let namen = |t: &Test| -> Vec<_> { t.fertige().into_iter().map(|(n, _)| n).collect() };
+    let mit_datum = ["bild0000", &name].map(|n| format!("2026-07-01_{n}"));
+    assert_eq!(namen(&t), mit_datum);
+
+    stoerung(&t.probe).store(false, Ordering::SeqCst);
+    t.beenden(Duration::from_secs(20));
+    assert_eq!(namen(&t), mit_datum);
+}
+
+#[test]
+fn dateiname_behaelt_das_datum_vor_dem_auswerten() {
+    dateiname_ohne_angaben(|p| &p.laufwerk_haengt);
+}
+
+#[test]
+fn dateiname_behaelt_das_datum_wenn_die_angaben_nicht_zu_lesen_sind() {
+    dateiname_ohne_angaben(|p| &p.kopf_scheitert);
+}
+
+/// Durchgezählt wird nach der Aufnahmezeit, also erst, wenn sie von allen Bildern bekannt ist.
+#[test]
+fn durchzaehlen_wartet_auf_die_aufnahmezeiten() {
+    let mut t = Test::neu(&namen(2));
+    t.auswahl_starten();
+    let mut ablage = t.a().ablage.clone();
+    ablage.name.teile = vec![Baustein::Nummer];
+    t.los(Befehl::AblageSetzen(ablage));
+    t.bis("Angaben", |t| {
+        t.z.bestand.values().flatten().all(|f| f.breite > 0)
+    });
+    let ids: Vec<_> = t.z.fotos(t.a()).iter().map(|f| f.id.clone()).collect();
+    t.los(Befehl::FotoZeigen(ids[1].clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Bild", |t| t.a().fotos[&ids[1]].datei.is_some());
+    // Dateinamen sind Nummern, im Inhalt steht das Foto.
+    let fotos = |t: &Test| -> Vec<_> {
+        let fertige = t.fertige().into_iter();
+        fertige
+            .map(|(_, inhalt)| inhalt.split(' ').next().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(fotos(&t), ["bild0001"]);
+    t.beenden(Duration::from_secs(20));
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    fs::remove_dir_all(orte.zwischen()).unwrap();
+
+    let mut t = Test::in_ordner(t.ordner);
+    t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
+    let id = t.z.auswahlen[0].id.clone();
+    t.los(Befehl::Weitermachen(id));
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::FotoZeigen(ids[0].clone()));
+    t.bis("Foto", |t| t.arbeiter().foto(&ids[0]).is_some());
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    t.bis("zweites Bild", |t| {
+        t.z.auswahlen[0].fotos[&ids[0]].datei.is_some()
+    });
+    assert_eq!(fotos(&t), ["bild0001", "bild0000"]);
+
+    t.probe.laufwerk_haengt.store(false, Ordering::SeqCst);
+    let erstes = t.z.auswahlen[0].fotos[&ids[0]].datei.clone();
+    t.bis("Durchzählen", |t| {
+        t.z.auswahlen[0].fotos[&ids[0]].datei != erstes
+    });
+    assert_eq!(fotos(&t), ["bild0000", "bild0001"]);
 }
