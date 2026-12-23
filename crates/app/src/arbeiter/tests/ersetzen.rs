@@ -282,7 +282,7 @@ fn scheiterndes_sichern_verliert_weder_entscheidungen_noch_bilder() {
     assert_eq!(t.fertige(), bilder);
 }
 
-/// Regel 2: Ohne ein wiedergefundenes entschiedenes Foto ändert sich nichts.
+/// Regel 2: Gibt es Entscheidungen und passt keine, ändert sich nichts.
 #[test]
 fn falscher_ordner_aendert_nichts() {
     let mut t = Test::neu(&namen(3));
@@ -316,6 +316,107 @@ fn falscher_ordner_aendert_nichts() {
     let mut t = t.neustart();
     assert_eq!(t.gesichert(), gesichert);
     assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 0));
+}
+
+/// Regel 2: Ist nichts entschieden, lässt sich auch nichts falsch zuordnen.
+#[test]
+fn ohne_entscheidungen_gilt_der_gewaehlte_ordner() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let mut t = t.neustart();
+    fs::rename(t.ort("fotos"), t.ort("neu")).unwrap();
+    fs::create_dir(t.ort("leer")).unwrap();
+    t = t.neustart();
+    let originale = dateien(&t.ort("neu"));
+    let vorher = t.z.auswahlen[0].clone();
+    let leer = Hinweis::OrdnerOhneFotos("leer".into());
+    assert_eq!(t.ersetzen("leer"), leer);
+
+    let umgestellt = Hinweis::OrdnerUmgestellt("neu".into());
+    assert_eq!(t.ersetzen("neu"), umgestellt);
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.z.auswahlen[0].ordner, vorher.ordner);
+    assert_eq!(t.ersetzen("neu"), umgestellt);
+    let mut t = t.neustart();
+    assert_eq!(t.z.auswahlen[0].ordner[0].pfad, t.text("neu"));
+    let id = t.z.auswahlen[0].id.clone();
+    t.los(Befehl::Weitermachen(id));
+    t.entscheiden(&[true, false, true]);
+    assert_eq!(t.fertige().len(), 2);
+    let alle = liste(&[("bild0000", Ja), ("bild0001", Nein), ("bild0002", Ja)]);
+    assert_eq!(t.entschieden("neu"), alle);
+    assert_eq!(dateien(&t.ort("neu")), originale);
+}
+
+/// Mit dem Ordner ist auch sein Unterordner umgezogen, der eigens in der Liste steht. Beide lassen
+/// sich ersetzen, egal in welchem etwas entschieden ist und welcher zuerst drankommt.
+#[test]
+fn ordner_und_unterordner_lassen_sich_beide_ersetzen() {
+    let namen = ["bild0000.jpg", "bild0001.jpg", "Bucht/x.jpg", "Bucht/y.jpg"];
+    for in_bucht in [false, true] {
+        for bucht_zuerst in [false, true] {
+            let fall = format!("{in_bucht} {bucht_zuerst}");
+            let mut t = Test::neu(&[]);
+            fs::create_dir(t.ort("fotos").join("Bucht")).unwrap();
+            for name in namen {
+                fs::write(t.ort("fotos").join(name), name).unwrap();
+            }
+            t.auswahl_starten();
+            t.los(Befehl::OrdnerHinzufuegen(vec![
+                t.ort("fotos").join("Bucht"),
+            ]));
+            t.bis("Bucht", |t| t.a().ordner.len() == 2);
+            let innen = |f: &FotoInfo| f.pfad.to_string_lossy().contains("Bucht");
+            let ziele: Vec<_> = {
+                let fotos = t.z.fotos(t.a());
+                let gesucht = fotos.iter().filter(|f| innen(f) == in_bucht);
+                let innen = if in_bucht { "bucht\\" } else { "" };
+                let gesucht = gesucht.map(|f| (f.id.clone(), format!("{innen}{}", f.name)));
+                gesucht.collect()
+            };
+            assert_eq!(ziele.len(), 2, "{fall}");
+            let mut soll = Vec::new();
+            for ((foto, name), ja) in ziele.into_iter().zip([true, false]) {
+                t.los(Befehl::FotoZeigen(foto));
+                t.entscheiden(&[ja]);
+                soll.push((name, if ja { Ja } else { Nein }));
+            }
+            soll.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut t = t.neustart();
+            let bilder = t.fertige();
+            fs::rename(t.ort("fotos"), t.ort("See")).unwrap();
+            t = t.neustart();
+
+            let mut paare = [
+                (t.ort("fotos"), t.ort("See")),
+                (t.ort("fotos").join("Bucht"), t.ort("See").join("Bucht")),
+            ];
+            if bucht_zuerst {
+                paare.reverse();
+            }
+            for (alt, neu) in &paare {
+                t.rest.clear();
+                t.los(Befehl::OrdnerErsetzen {
+                    auswahl: t.z.auswahlen[0].id.clone(),
+                    alt: alt.to_string_lossy().into_owned(),
+                    neu: neu.clone(),
+                });
+                t.bis("Antwort", |t| !t.hinweise().is_empty());
+                let passt = !matches!(t.hinweise()[0], Hinweis::OrdnerPasstNicht(_));
+                assert!(passt, "{fall}: {}", neu.display());
+            }
+            let t = t.neustart();
+            let ordner = t.z.auswahlen[0].ordner.iter().map(|o| o.pfad.clone());
+            let da = [
+                t.text("See"),
+                t.ort("See").join("Bucht").to_string_lossy().into(),
+            ];
+            assert!(ordner.eq(da), "{fall}");
+            assert!(t.z.nicht_erreichbar.is_empty(), "{fall}");
+            assert_eq!(t.entschieden("See"), soll, "{fall}");
+            assert_eq!(t.fertige(), bilder, "{fall}");
+        }
+    }
 }
 
 /// Regel 3: Fehlende Fotos werden gezählt, ihre Entscheidungen und Bilder bleiben.

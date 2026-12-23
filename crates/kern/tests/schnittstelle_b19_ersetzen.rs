@@ -222,6 +222,60 @@ fn ganzer_datentraeger_als_alter_ordner() {
     assert_eq!(t.a().fotos.len(), 3);
 }
 
+/// Abgelehnt wird nur, wenn im alten Ordner wirklich etwas entschieden ist.
+#[test]
+fn abgelehnt_wird_nur_mit_entscheidungen_im_alten_ordner() {
+    let nein = Hinweis::OrdnerPasstNicht("Neu".into());
+    let ja = Hinweis::OrdnerUmgestellt("Neu".into());
+    let ordner = ["D:\\Fotos\\Rom", "C:\\Fotos"];
+    for (staende, gelesen, soll) in [
+        // nichts oder nur anderswo entschieden
+        (vec![], None, &ja),
+        (vec![("C:\\Fotos", "Bonn\\a", Ja)], None, &ja),
+        (vec![("C:\\Fotos", "Rom\\a", Ja)], Some("Rom\\a"), &ja),
+        // Der andere Ordner ist gelesen, das Foto ist nicht dort oder das lässt sich nicht sagen
+        (vec![("C:\\Fotos", "Rom\\a", Ja)], Some("Bonn\\a"), &nein),
+        (vec![("C:\\Fotos", "Rom\\a", Nein)], None, &nein),
+    ] {
+        let mut t = Test::neu(&ordner, &staende);
+        t.fehlt("D:\\Fotos\\Rom");
+        if let Some(name) = gelesen {
+            t.gelesen("C:\\Fotos", &[name]);
+        }
+        let vorher = t.z.auswahlen.clone();
+        let auftraege = t.ersetzen("D:\\Fotos\\Rom", "E:\\Neu", &["x", "y"]);
+        assert_eq!(hinweis(&auftraege), soll, "{staende:?} {gelesen:?}");
+        if *soll == nein {
+            assert_eq!(t.z.auswahlen, vorher);
+            continue;
+        }
+        assert_eq!(t.a().ordner[0].pfad, "E:\\Neu");
+        assert_eq!(t.a().fotos, vorher[0].fotos);
+        t.los(Befehl::Rueckgaengig);
+        assert_eq!(t.a().ordner, vorher[0].ordner);
+        assert_eq!(t.a().fotos, vorher[0].fotos);
+    }
+}
+
+/// Schon zugeschnitten, aber noch nicht entschieden: Der Zuschnitt geht nicht verloren.
+#[test]
+fn bearbeitetes_ohne_entscheidung_zieht_mit_um() {
+    let mut t = Test::neu(&["D:\\Rom"], &[]);
+    let gedreht = FotoStand {
+        bearbeitung: Some(Bearbeitung::default()),
+        ..FotoStand::default()
+    };
+    let (alt, neu) = (foto("D:\\Rom", "a").id, foto("D:\\Neu", "a").id);
+    t.z.auswahlen[0].fotos.insert(alt, gedreht.clone());
+    t.fehlt("D:\\Rom");
+    let auftraege = t.ersetzen("D:\\Rom", "D:\\Neu", &["a", "b"]);
+    assert_eq!(
+        *hinweis(&auftraege),
+        Hinweis::OrdnerUmgestellt("Neu".into())
+    );
+    assert_eq!(t.a().fotos[&neu].bearbeitung, gedreht.bearbeitung);
+}
+
 /// Nur der Laufwerksbuchstabe ist anders: Die Kennungen sind schon richtig.
 #[test]
 fn anderes_laufwerk() {

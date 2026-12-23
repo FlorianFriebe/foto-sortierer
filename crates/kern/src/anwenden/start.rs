@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::Lauf;
-use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
+use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, auswahl_name};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::zustand::{Ansicht, StartSchritt};
 
@@ -20,6 +20,7 @@ impl Lauf<'_> {
     }
 
     pub(super) fn neue_auswahl(&mut self) {
+        self.entwurf_behalten();
         let uhr = self.z.jetzt.uhr;
         let grund = uhr.format("%Y%m%d-%H%M%S").to_string();
         let mut id = AuswahlId(grund.clone());
@@ -41,8 +42,37 @@ impl Lauf<'_> {
         self.z.ansicht = Ansicht::Ordner;
     }
 
+    /// Macht aus dem Entwurf eine Auswahl wie jede andere. Ohne Ordner ist nichts vorbereitet, dann
+    /// verschwindet er.
+    pub(super) fn entwurf_aufnehmen(&mut self) -> Option<AuswahlId> {
+        let mut neu = self.z.entwurf.take()?;
+        if neu.ordner.is_empty() {
+            return None;
+        }
+        let id = neu.id.clone();
+        neu.geaendert = self.z.jetzt.uhr;
+        if self.z.alles_gelesen(&neu) {
+            neu.aktuell = self.z.naechstes(&neu, None);
+        }
+        self.z.offen = Some(id.clone());
+        self.z.auswahlen.insert(0, neu);
+        Some(id)
+    }
+
+    /// Bevor etwas anderes an die Stelle des Entwurfs tritt.
+    fn entwurf_behalten(&mut self) {
+        self.ordner_uebernehmen();
+        if let Some(id) = self.entwurf_aufnehmen() {
+            let name = self.z.auswahlen[0].name.clone();
+            self.auftrag(Auftrag::StandSofortSichern(id));
+            self.hinweis(Hinweis::Pausiert(name));
+        }
+    }
+
     pub(super) fn startseite(&mut self) {
-        if self.z.entwurf.take().is_none()
+        self.ordner_uebernehmen();
+        let verworfen = self.z.entwurf.is_some() && self.entwurf_aufnehmen().is_none();
+        if !verworfen
             && let Some((id, name)) = self.z.aktiv().map(|a| (a.id.clone(), a.name.clone()))
         {
             // auch die Lücken in den Nummern schließen, siehe Entscheidung 0008
@@ -59,13 +89,28 @@ impl Lauf<'_> {
         if !self.z.auswahlen.iter().any(|a| a.id == id) {
             return;
         }
-        self.z.entwurf = None;
+        self.entwurf_behalten();
         self.z.offen = Some(id);
         self.z.ansehen.mit_hinweis.clear();
         self.ansicht_leeren();
         self.z.ansicht = Ansicht::Aussuchen;
         self.fehlende_ordner_lesen();
+        if self.nur_vorbereitet() {
+            // Seit dem Merken kann sich die Reihenfolge geändert haben, etwa durch Aufnahmezeiten.
+            self.auswahl(|a| a.aktuell = None);
+            if self.z.aktiv().is_some_and(|a| self.z.fotos(a).is_empty()) {
+                self.z.ansicht = Ansicht::Ordner;
+                return self.hinweis(Hinweis::KeineFotos);
+            }
+        }
         self.foto_pruefen();
+    }
+
+    /// Die offene Auswahl war noch nie beim Aussuchen, und alle ihre Fotos sind bekannt.
+    fn nur_vorbereitet(&self) -> bool {
+        self.z.aktiv().is_some_and(|a| {
+            a.dauer_ms == 0 && a.fotos.is_empty() && a.verlauf.is_empty() && self.z.alles_gelesen(a)
+        })
     }
 
     pub(super) fn fehlende_ordner_lesen(&mut self) {
@@ -86,20 +131,22 @@ impl Lauf<'_> {
     }
 
     pub(super) fn umbenennen(&mut self, id: &AuswahlId, name: &str) {
-        let name = name.trim();
+        let Some(name) = auswahl_name(name) else {
+            return;
+        };
         let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == *id) else {
             return;
         };
-        if name.is_empty() || a.name == name {
+        if a.name == name {
             return;
         }
-        let vorher = std::mem::replace(&mut a.name, name.to_owned());
+        let vorher = std::mem::replace(&mut a.name, name.clone());
         self.z.start_verlauf.push(StartSchritt::Umbenannt {
             id: id.clone(),
             vorher,
         });
         self.auftrag(Auftrag::StandSichern(id.clone()));
-        self.hinweis(Hinweis::Umbenannt(name.to_owned()));
+        self.hinweis(Hinweis::Umbenannt(name));
     }
 
     pub(super) fn auswahl_entfernen(&mut self, id: AuswahlId) {

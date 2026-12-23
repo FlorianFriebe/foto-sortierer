@@ -185,15 +185,19 @@ fn name_wird_getippt_ohne_den_fokus_zu_verlieren() {
     let ort = feld_lage.center();
     p.bild(16.0, vec![Event::PointerMoved(ort), knopf(ort, true)]);
     p.bild(16.0, vec![knopf(ort, false)]);
+    let vorher = p.auswahl().name.clone();
+    assert!(!vorher.is_empty());
     loeschen(&mut p, "pname", 20);
     p.bild(16.0, taste(Key::End, Modifiers::NONE));
     loeschen(&mut p, "pname", 20);
-    assert_eq!(p.auswahl().name, "");
+    // Leer bleibt nur das Feld
+    assert_eq!(zu_sehen(&p, "pname"), "");
+    assert_eq!(p.auswahl().name, vorher);
     // Buchstaben, die sonst Tasten sind, und ein Leerzeichen
     tippen(&mut p, "pname", "Jan zu Haus ü");
     assert_eq!(p.auswahl().name, "Jan zu Haus ü");
-    tippen(&mut p, "pname", &"x".repeat(40));
-    assert_eq!(p.auswahl().name.chars().count(), 40);
+    tippen(&mut p, "pname", &"x".repeat(80));
+    assert_eq!(p.auswahl().name.chars().count(), 80);
     assert_eq!(p.z.ansicht, Ansicht::Ordner);
     // Enter übernimmt nur, gestartet wird nicht
     p.bild(16.0, taste(Key::Enter, Modifiers::NONE));
@@ -774,7 +778,7 @@ fn getippte_zielmenge_gilt_auch_wenn_das_feld_verschwindet() {
     for art in UEBERGAENGE {
         for weg in ["gtab:bild", "heim", "pziel"] {
             let mut p = karte();
-            // Eine begonnene Auswahl, denn die Startseite verwirft Entwürfe
+            // Eine begonnene Auswahl, denn ein Entwurf ohne Ordner verschwindet
             let begonnen = p.z.entwurf.take().unwrap();
             p.z.offen = Some(begonnen.id.clone());
             p.z.auswahlen.insert(0, begonnen);
@@ -1108,6 +1112,7 @@ fn ein_weg(teil: &str, text: &str, weg: Weg, klein: bool, art: Uebergaenge) -> O
     let mut soll = anfang.clone();
     let zahl = text.parse::<u32>().ok();
     match teil {
+        "pname" if text.is_empty() => {}
         "pname" => soll.name = text.into(),
         "pzahl:wert" => {
             soll.ziel = zahl.or(anfang.ziel);
@@ -1170,6 +1175,42 @@ fn ein_weg(teil: &str, text: &str, weg: Weg, klein: bool, art: Uebergaenge) -> O
         }
     }
     None
+}
+
+/// Nach und nach gelöscht gilt der Name von vorher, nicht sein letzter Rest.
+#[test]
+fn geleerter_name_gilt_nicht_und_kommt_beim_verlassen_zurueck() {
+    for leer in ["", "   "] {
+        for weg in ["gtab:bild", "heim"] {
+            let mut p = zwei_auswahlen(false, Uebergaenge::Aus);
+            in_feld(&mut p, "pname");
+            p.bild(16.0, taste(Key::End, Modifiers::NONE));
+            loeschen(&mut p, "pname", 5);
+            assert_eq!(zu_sehen(&p, "pname"), "");
+            assert_eq!(erste(&p).name, "Erste");
+            tippen(&mut p, "pname", leer);
+            assert_eq!(zu_sehen(&p, "pname"), leer);
+            antippen(&mut p, weg);
+            assert_eq!(erste(&p).name, "Erste", "„{leer}“ {weg}");
+            if weg != "heim" {
+                antippen(&mut p, "gtab:auswahl");
+                assert_eq!(zu_sehen(&p, "pname"), "Erste");
+            }
+        }
+    }
+}
+
+/// „Umbenennen“ auf der Startseite erlaubt 80 Zeichen. Danach nimmt auch das Feld noch welche an.
+#[test]
+fn langer_name_laesst_sich_im_feld_weiterschreiben() {
+    let mut p = zwei_auswahlen(false, Uebergaenge::Aus);
+    let id = erste(&p).id.clone();
+    p.tun(Befehl::Umbenennen(id, "M".repeat(60)));
+    p.bild(16.0, vec![]);
+    in_feld(&mut p, "pname");
+    p.bild(16.0, taste(Key::End, Modifiers::NONE));
+    tippen(&mut p, "pname", "eer");
+    assert_eq!(erste(&p).name, "M".repeat(60) + "eer");
 }
 
 #[test]

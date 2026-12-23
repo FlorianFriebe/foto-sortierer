@@ -85,7 +85,8 @@ impl Lauf<'_> {
             return;
         };
         let umzug = Umzug::planen(self.z, &self.z.auswahlen[a_nr], nr, &neu, &fotos);
-        if umzug.gefunden == 0 {
+        // Ohne Entscheidungen kann auch nichts falsch zugeordnet werden.
+        if umzug.gefunden == 0 && umzug.entschieden {
             return self.hinweis(Hinweis::OrdnerPasstNicht(name));
         }
 
@@ -131,10 +132,14 @@ impl Lauf<'_> {
             })));
         self.auftrag(Auftrag::Auswerten(neu));
         self.auftrag(Auftrag::StandSofortSichern(id));
-        self.hinweis(Hinweis::OrdnerErsetzt {
-            name,
-            fehlend: umzug.fehlend,
-            schon_entschieden: umzug.schon_entschieden,
+        self.hinweis(if umzug.gefunden == 0 {
+            Hinweis::OrdnerUmgestellt(name)
+        } else {
+            Hinweis::OrdnerErsetzt {
+                name,
+                fehlend: umzug.fehlend,
+                schon_entschieden: umzug.schon_entschieden,
+            }
         });
         if offen && !zu_sehen {
             self.foto_pruefen();
@@ -255,6 +260,12 @@ impl<'a> AndereOrdner<'a> {
         )
     }
 
+    /// Liegt das Foto nachweislich dort? Dann gehört seine Entscheidung dorthin.
+    fn sicher(&self, foto: &FotoId) -> bool {
+        let mut gelesen = self.0.iter().filter_map(|(_, fotos, _)| fotos.as_ref());
+        gelesen.any(|fotos| fotos.contains(foto))
+    }
+
     /// Könnte das Foto auch dort liegen? Ist der Ordner noch nicht gelesen, heißt das ja.
     fn vielleicht(&self, foto: &FotoId) -> bool {
         self.0.iter().any(|(ort, fotos, leer)| {
@@ -271,6 +282,8 @@ impl<'a> AndereOrdner<'a> {
 struct Umzug {
     /// alte und neue Kennung
     paare: Vec<(FotoId, FotoId)>,
+    /// Im alten Ordner ist etwas entschieden, oder es lässt sich nicht ausschließen
+    entschieden: bool,
     /// entschiedene Fotos, die im neuen Ordner liegen
     gefunden: usize,
     /// entschiedene Fotos, die dort fehlen
@@ -289,12 +302,16 @@ impl Umzug {
             // Umfasst der alte Ordner den neuen, etwa ein ganzer Datenträger, gehört ein Foto
             // im neuen zu diesem und beweist nichts.
             let im_neuen = liegt_in(&nach, &von) && liegt_in(foto.als_text(), &nach);
-            if !liegt_in(foto.als_text(), &von) || im_neuen {
+            if !liegt_in(foto.als_text(), &von) {
                 continue;
             }
             let stand = a.fotos.get(&foto);
             // Nach „Ganz von vorn“ erinnert noch das fertige Bild an die Entscheidung.
             let zaehlt = stand.is_some_and(|s| s.entscheidung.is_some() || s.bleibt);
+            umzug.entschieden |= zaehlt && !andere.sicher(&foto);
+            if im_neuen {
+                continue;
+            }
             let zaehlt = usize::from(zaehlt);
             if da.contains(&foto) {
                 // nur ein anderes Laufwerk, die Kennung ist dieselbe

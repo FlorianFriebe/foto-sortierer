@@ -60,6 +60,19 @@ impl FotoId {
     }
 }
 
+/// So lang darf der Name einer Auswahl sein, in Zeichen.
+pub const NAME_LAENGE: usize = 80;
+/// So heißt eine Auswahl, solange sie keinen eigenen Namen hat.
+const OHNE_NAMEN: &str = "Neue Auswahl";
+
+/// Die eine Regel für Namen von Auswahlen: ohne Leerraum am Rand und nicht zu lang. `None`, wenn
+/// nichts übrig bleibt, dann gilt der vorige Name weiter.
+pub fn auswahl_name(getippt: &str) -> Option<String> {
+    let name: String = getippt.trim().chars().take(NAME_LAENGE).collect();
+    let name = name.trim_end();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Kennung einer Auswahl, zugleich ihr Dateiname.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -681,7 +694,7 @@ impl Auswahl {
         Self {
             fassung: FASSUNG,
             id,
-            name: "Neue Auswahl".into(),
+            name: OHNE_NAMEN.into(),
             geaendert: jetzt,
             ordner: Vec::new(),
             zeitraum: Zeitraum::neu(jetzt.date()),
@@ -704,6 +717,7 @@ impl Auswahl {
 
     /// Bringt Werte aus einer Datei in die Grenzen, die sonst jeder Befehl einhält.
     pub fn begrenzen(&mut self) {
+        self.name = auswahl_name(&self.name).unwrap_or_else(|| OHNE_NAMEN.into());
         self.zeitraum.begrenzen();
         self.rahmen.begrenzen();
         self.ziel = self.ziel.map(|menge| menge.clamp(1, 9999));

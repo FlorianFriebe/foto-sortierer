@@ -18,9 +18,11 @@ impl Lauf<'_> {
                 neu_fuer,
             } => {
                 let ordner_norm = ohne_laufwerk(&ordner);
+                let neu_fuer = neu_fuer.filter(|id| !self.anforderung_erledigt(&ordner, Some(id)));
                 let war_neu = neu_fuer.is_some();
                 self.z.nicht_erreichbar.remove(&ordner);
                 self.ordner_gelesen(ordner, fotos, neu_fuer);
+                self.anforderungen_aufraeumen();
                 if !war_neu
                     && self.z.ansicht == Ansicht::Aussuchen
                     && let Some(id) = self.z.aktuell()
@@ -36,6 +38,8 @@ impl Lauf<'_> {
                 fehlt,
                 grund,
             } => {
+                self.anforderung_erledigt(&ordner, None);
+                self.anforderungen_aufraeumen();
                 self.z.nicht_erreichbar.insert(
                     ordner,
                     OrdnerFehler {

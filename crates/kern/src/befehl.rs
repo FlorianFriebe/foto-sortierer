@@ -360,6 +360,8 @@ pub enum Hinweis {
         /// Fotos, zu denen es dort schon eine Entscheidung gab. Sie gilt weiter.
         schon_entschieden: usize,
     },
+    /// Ein fehlender Ordner ohne Entscheidungen ist ersetzt
+    OrdnerUmgestellt(String),
     /// Kein entschiedenes Foto darin, es blieb alles beim Alten
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),

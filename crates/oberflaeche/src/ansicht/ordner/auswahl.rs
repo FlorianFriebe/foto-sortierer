@@ -2,7 +2,7 @@
 
 use egui::{Align, Context, Rect, Response, Ui, UiBuilder, pos2, vec2};
 use kern::{
-    auswahl::{Ablauf, Auswahl},
+    auswahl::{Ablauf, Auswahl, NAME_LAENGE, auswahl_name},
     befehl::Befehl,
 };
 
@@ -16,7 +16,7 @@ use crate::{
     kennung::{Merkmal, melden},
     schrift::{GRUND, Schnitt},
     symbole::{Symbol, symbol},
-    teile::{Auswahlkarte, Bild, Schalter, Schrift, Textfeld, Zahlenfeld},
+    teile::{self, Auswahlkarte, Bild, Schalter, Schrift, Textfeld, Zahlenfeld},
 };
 
 /// Spalte für die Symbole vor dem Ablauf
@@ -28,14 +28,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let Some(auswahl) = z.aktiv() else {
         return;
     };
-    verlauf_beginnen(ui.ctx(), "pname");
-    let mut name = auswahl.name.clone();
-    if ui
-        .add(Textfeld::neu("pname", "Name der Auswahl", &mut name).hoechstens(40))
-        .changed()
-    {
-        blatt.befehl(Befehl::NameSetzen(name));
-    }
+    name(ui, &auswahl.name, blatt);
     ui.add_space(GRUPPE);
 
     let oben = ui.cursor().top();
@@ -48,6 +41,43 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     ablauf(ui, auswahl.ablauf, blatt);
     ui.add_space(GRUPPE);
     zielmenge(ui, auswahl, blatt);
+}
+
+/// Jeder Buchstabe gilt sofort. Leer darf das Feld nur beim Tippen sein: Dann gilt der Name von
+/// vorher, und beim Verlassen steht er wieder da.
+fn name(ui: &mut Ui, gilt: &str, blatt: &mut Blatt<'_>) {
+    verlauf_beginnen(ui.ctx(), "pname");
+    let feld = teile::id("pname");
+    let (getippt, vorher) = (feld.with("getippt"), feld.with("vorher"));
+    // Nur wer tippt, sieht seinen Zwischenstand
+    let tippt = ui.memory(|m| m.has_focus(feld));
+    let lesen = |merker| ui.data(|d| d.get_temp::<String>(merker));
+    let stand = tippt.then(|| (lesen(getippt), lesen(vorher)));
+    let (mut text, davor) = match stand {
+        Some((Some(text), Some(davor))) => (text, davor),
+        _ => (gilt.to_owned(), gilt.to_owned()),
+    };
+    let eingabe = Textfeld::neu("pname", "Name der Auswahl", &mut text).hoechstens(NAME_LAENGE);
+    let antwort = ui.add(eingabe);
+    if antwort.changed() {
+        let neu = auswahl_name(&text).unwrap_or_else(|| davor.clone());
+        blatt.befehl(Befehl::NameSetzen(neu));
+    }
+    // Außerhalb fragen: Beides greift auf denselben Speicher zu
+    let tippt = antwort.has_focus();
+    if !tippt && text != gilt {
+        // Gerade verlassen: Das nächste Bild zeigt, was gilt
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|d| {
+        if tippt {
+            d.insert_temp(getippt, text);
+            d.insert_temp(vorher, davor);
+        } else {
+            d.remove::<String>(getippt);
+            d.remove::<String>(vorher);
+        }
+    });
 }
 
 /// Verwirft, was in einer anderen Auswahl getippt wurde.
