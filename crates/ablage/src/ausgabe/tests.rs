@@ -50,6 +50,7 @@ impl Test {
                     // die Zeit läuft den Namen entgegen
                     zeit: uhr() - chrono::Duration::hours(n.into()),
                     aufnahme_bekannt: true,
+                    geaendert: 0,
                     aehnlich: None,
                     verwackelt: false,
                     vorschlag: None,

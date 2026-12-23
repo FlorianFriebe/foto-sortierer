@@ -39,6 +39,10 @@ pub trait Werkstatt: Send + Sync + 'static {
     fn fertig(&self, auswahl: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String>;
     /// Freier Platz in Bytes
     fn frei(&self, ordner: &Path) -> Option<u64>;
+    /// Der Ordner selbst, bei einer Datei der darum
+    fn gemeinter_ordner(&self, pfad: &Path) -> PathBuf {
+        ablage::suche::gemeinter_ordner(pfad).to_owned()
+    }
     /// Sucht alle Fotos in einem Ordner samt Unterordnern.
     fn ordner_lesen(
         &self,

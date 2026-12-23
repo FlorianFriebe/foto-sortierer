@@ -72,6 +72,7 @@ fn foto_info(ordner: &str, relativ: &str, nr: u32) -> FotoInfo {
         hoehe: 2000,
         zeit: uhr() - Duration::days(300 - i64::from(nr)),
         aufnahme_bekannt: true,
+        geaendert: 0,
         aehnlich: None,
         verwackelt: false,
         vorschlag: None,

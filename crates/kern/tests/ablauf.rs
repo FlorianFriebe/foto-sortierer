@@ -101,6 +101,7 @@ fn fotos(ordner: &str, anzahl: u32) -> Vec<FotoInfo> {
                 hoehe,
                 zeit: uhr() - Duration::days(400 - i64::from(n) * 30),
                 aufnahme_bekannt: true,
+                geaendert: 0,
                 aehnlich: (ordner.ends_with("Meer") && (2..5).contains(&n)).then_some(1),
                 verwackelt: false,
                 vorschlag: None,

@@ -24,6 +24,7 @@ fn foto(nummer: usize, sekunden: i64) -> FotoInfo {
         hoehe: 3000,
         zeit: zeit(sekunden),
         aufnahme_bekannt: true,
+        geaendert: 0,
         aehnlich: None,
         verwackelt: false,
         vorschlag: None,

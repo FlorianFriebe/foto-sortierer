@@ -106,6 +106,7 @@ pub fn foto(nummer: usize) -> FotoInfo {
         hoehe,
         zeit: am(jahr, monat, tag, 9 + name % 9, name % 60),
         aufnahme_bekannt: true,
+        geaendert: 0,
         aehnlich: (bild == "segel").then_some(1),
         verwackelt: name == 2049,
         vorschlag: None,
