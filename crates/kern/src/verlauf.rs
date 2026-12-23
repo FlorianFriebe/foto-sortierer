@@ -7,13 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::auswahl::{Auswahl, Bearbeitung, Entscheidung, FotoId, Phase};
 
-/// Entscheidung eines Fotos vor einem Schritt.
+/// Was vor einem Schritt zu einem Foto galt.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Vorher {
     pub foto: FotoId,
     pub entscheidung: Option<Entscheidung>,
     #[serde(default)]
     pub zugeschnitten: bool,
+    #[serde(default)]
+    pub bleibt: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,20 +46,21 @@ pub(crate) fn setzen(
         foto: foto.clone(),
         entscheidung: stand.entscheidung,
         zugeschnitten: stand.zugeschnitten,
+        bleibt: stand.bleibt,
     };
     stand.entscheidung = entscheidung;
     stand.zugeschnitten = zugeschnitten;
+    stand.bleibt = false;
     auswahl.aufraeumen(foto);
     vorher
 }
 
 fn herstellen(auswahl: &mut Auswahl, vorher: Vorher) {
-    setzen(
-        auswahl,
-        &vorher.foto,
-        vorher.entscheidung,
-        vorher.zugeschnitten,
-    );
+    let stand = auswahl.fotos.entry(vorher.foto.clone()).or_default();
+    stand.entscheidung = vorher.entscheidung;
+    stand.zugeschnitten = vorher.zugeschnitten;
+    stand.bleibt = vorher.bleibt;
+    auswahl.aufraeumen(&vorher.foto);
 }
 
 /// Nimmt einen Schritt zurück. Liefert das Foto, das danach zu zeigen ist.

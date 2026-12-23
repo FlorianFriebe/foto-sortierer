@@ -141,6 +141,17 @@ fn kern_des_stands(a: &Auswahl) -> Auswahl {
     a.geaendert = uhr();
     a.dauer_ms = 0;
     a.aktuell = None;
+    // Ein Ja hält den Vorschlag fest, das bleibt auch nach dem Zurücknehmen so.
+    for foto in a.fotos.values_mut() {
+        foto.bearbeitung.take_if(|b| {
+            let lage = b.lage;
+            *b == Bearbeitung {
+                lage,
+                ..Bearbeitung::default()
+            }
+        });
+    }
+    a.fotos.retain(|_, f| *f != FotoStand::default());
     a
 }
 
@@ -591,11 +602,39 @@ fn im_ziel_geloeschte_bilder_gelten_als_nein() {
     let foto = t.z.aktuell().unwrap().clone();
     t.ja();
     let auswahl = t.a().id.clone();
-    t.los(Befehl::Gemeldet(Meldung::ImZielGeloescht {
+    t.los(Befehl::Gemeldet(Meldung::Abgelegt {
+        auswahl: auswahl.clone(),
+        foto: foto.clone(),
+        datei: Some("Quer/a.jpg".into()),
+    }));
+    let geloescht = Befehl::Gemeldet(Meldung::ImZielGeloescht {
         auswahl,
         fotos: vec![foto.clone()],
-    }));
+    });
+    t.los(geloescht.clone());
     assert_eq!(t.a().entscheidung(&foto), Some(Entscheidung::Nein));
+    // dieselbe Meldung ein zweites Mal ändert eine neue Entscheidung nicht
+    t.los(Befehl::FotoZeigen(foto.clone()));
+    t.ja();
+    t.los(geloescht);
+    assert_eq!(t.a().entscheidung(&foto), Some(Entscheidung::Ja));
+}
+
+#[test]
+fn nummern_werden_erst_beim_verlassen_neu_gezaehlt() {
+    let mut t = Test::gestartet();
+    let nummeriert = |auftraege: Vec<Auftrag>| {
+        auftraege
+            .iter()
+            .any(|a| matches!(a, Auftrag::Nummerieren(_)))
+    };
+    let mut ablage = t.a().ablage.clone();
+    ablage.name.teile = vec![Baustein::Nummer];
+    t.los(Befehl::AblageSetzen(ablage));
+    let ja = t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    assert!(!nummeriert(ja));
+    let start = t.los(Befehl::Startseite);
+    assert!(nummeriert(start));
 }
 
 #[test]
@@ -650,4 +689,47 @@ fn fuenftausend_fotos_bleiben_schnell() {
     let je_foto = beginn.elapsed() / 100;
     println!("je Entscheidung {je_foto:?}");
     assert!(je_foto.as_millis() < 100);
+}
+
+#[test]
+fn ja_haelt_fest_was_zu_sehen_war() {
+    let mut t = Test::gestartet();
+    let foto = t.a().aktuell.clone().unwrap();
+    t.ja();
+    let vorher = t.z.bearbeitung(t.a(), &foto);
+    let mut info = t.z.foto(&foto).unwrap().clone();
+    info.vorschlag = Some([0.1, 0.9]);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
+    assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+}
+
+#[test]
+fn fertiges_bild_bleibt_nach_ganz_von_vorn_bis_neu_entschieden_ist() {
+    let mut t = Test::gestartet();
+    let foto = t.a().aktuell.clone().unwrap();
+    t.ja();
+    let id = t.a().id.clone();
+    t.los(Befehl::Gemeldet(Meldung::Abgelegt {
+        auswahl: id,
+        foto: foto.clone(),
+        datei: Some("Quer/a.jpg".into()),
+    }));
+    let bleibt = |t: &Test| t.a().fotos.get(&foto).is_some_and(|f| f.bleibt);
+    let ordner = t.z.ordner_von(&foto).unwrap().to_owned();
+    t.los(Befehl::GanzVonVorn(ordner));
+    assert_eq!(t.a().entscheidung(&foto), None);
+    assert!(bleibt(&t));
+    t.los(Befehl::FotoZeigen(foto.clone()));
+    t.nein();
+    assert!(!bleibt(&t));
+    t.los(Befehl::Rueckgaengig);
+    assert!(bleibt(&t));
+    // nur zurückgenommen heißt dagegen: das Bild kommt weg
+    t.los(Befehl::Rueckgaengig);
+    assert!(!bleibt(&t));
+    assert_eq!(t.a().entscheidung(&foto), Some(Entscheidung::Ja));
+
+    // ein neuer Zielordner beginnt leer
+    t.los(Befehl::ZielordnerSetzen("D:\\Neu".into()));
+    assert_eq!(t.a().fotos[&foto].datei, None);
 }

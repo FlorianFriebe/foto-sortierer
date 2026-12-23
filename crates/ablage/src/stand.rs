@@ -8,7 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kern::auswahl::{Auswahl, AuswahlId, FASSUNG, Mehr};
+use kern::auswahl::{Auswahl, AuswahlId, FASSUNG, FotoId, Mehr};
 use kern::einstellungen::Einstellungen;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,12 +29,47 @@ pub struct Geladen {
 
 /// Inhalt von `.foto-sortierer.json` im Zielordner. Mehrere Auswahlen können denselben nutzen.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Zielstand {
+pub(crate) struct Zielstand {
     version: u32,
     #[serde(default)]
     auswahlen: BTreeMap<AuswahlId, Value>,
+    /// Was das Programm hier selbst abgelegt hat, nach Pfad vom Zielordner aus
+    #[serde(default)]
+    pub dateien: BTreeMap<String, Geschrieben>,
     #[serde(flatten)]
     mehr: Mehr,
+}
+
+/// Größe und Änderungszeit, daran ist eine Datei wiederzuerkennen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Abdruck {
+    pub groesse: u64,
+    /// Sekunden seit 1970
+    pub geaendert: i64,
+}
+
+/// Eine selbst geschriebene Datei.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Geschrieben {
+    pub auswahl: AuswahlId,
+    pub foto: FotoId,
+    /// Woraus das Bild entstand. Leer, wenn das nicht mehr bekannt ist.
+    pub rezept: String,
+    pub abdruck: Abdruck,
+    /// Platz in der Reihenfolge, wenn der Name eine Nummer enthält
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nummer: Option<u32>,
+    /// Hier lag die Datei zuletzt. Steht nur da, solange das Verschieben nicht bestätigt ist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub von: Option<String>,
+    /// Die eigene Datei, die dabei ersetzt wird
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ersetzt: Option<Abdruck>,
+    /// Seit wann die Datei im Papierkorb liegt, Sekunden seit 1970
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entfernt: Option<i64>,
+    #[serde(flatten)]
+    pub mehr: Mehr,
 }
 
 impl Default for Zielstand {
@@ -42,6 +77,7 @@ impl Default for Zielstand {
         Self {
             version: FASSUNG,
             auswahlen: BTreeMap::new(),
+            dateien: BTreeMap::new(),
             mehr: Mehr::new(),
         }
     }
@@ -214,6 +250,18 @@ fn aus_kopie(ziel: &Path, id: &AuswahlId) -> Option<Auswahl> {
     let inhalt = fs::read(Orte::kopie(ziel)).ok()?;
     let mut stand: Zielstand = serde_json::from_slice(&inhalt).ok()?;
     serde_json::from_value(stand.auswahlen.remove(id)?).ok()
+}
+
+/// Selbst geschriebene Dateien in einem Ordner, kleingeschrieben. Leer, wenn er kein Ziel ist.
+pub(crate) fn eigene_dateien(ordner: &Path) -> BTreeSet<String> {
+    let stand = fs::read(Orte::kopie(ordner))
+        .ok()
+        .and_then(|inhalt| serde_json::from_slice::<Zielstand>(&inhalt).ok());
+    stand
+        .into_iter()
+        .flat_map(|s| s.dateien.into_keys())
+        .map(|pfad| pfad.to_lowercase())
+        .collect()
 }
 
 /// Was gesichert werden kann.

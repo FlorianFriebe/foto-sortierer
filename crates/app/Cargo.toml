@@ -16,13 +16,19 @@ ablage.workspace = true
 bild.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 eframe.workspace = true
+image.workspace = true
 kern.workspace = true
 oberflaeche.workspace = true
 system.workspace = true
 
 [dev-dependencies]
+chrono.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[lib]
+name = "foto_sortierer_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "foto-sortierer"
