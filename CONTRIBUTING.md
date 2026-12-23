@@ -6,13 +6,14 @@ Das Projekt ist im Bau. Am hilfreichsten sind gerade Rückmeldungen zu Umfang un
 
 ## Ablauf einer Änderung
 
-1. Zweig von `main` anlegen, z. B. `doku/begriffe` oder `fix/rueckgaengig`.
+1. Zweig von `bau` anlegen, z. B. `doku/begriffe` oder `fix/rueckgaengig`. Auf `main` liegt nur, was der Besitzer
+   freigegeben hat. Für Pakete aus dem Bauplan gilt [Gleichzeitig bauen](docs/bauplan.md#gleichzeitig-bauen).
 2. Eine Sache je Pull Request. Beschreibe, was sich für die Nutzer ändert und wie du es geprüft hast.
 3. Die automatische Prüfung muss grün sein.
-4. Der Besitzer gibt frei und führt zusammen.
+4. Der Pull Request geht nach `bau`. Von dort nach `main` gibt der Besitzer frei.
 
 Commits sind deutsch und sagen im ersten Satz, was sich ändert. Was Nutzer bemerken, kommt in die
-[CHANGELOG.md](CHANGELOG.md) unter „Unveröffentlicht“.
+[CHANGELOG.md](CHANGELOG.md) unter „Unveröffentlicht“, bei Paketen in ihren Bericht.
 
 ## Prüfen
 
