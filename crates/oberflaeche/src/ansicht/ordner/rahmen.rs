@@ -20,7 +20,7 @@ use crate::{
     Aussehen,
     ansicht::Blatt,
     farben::rund,
-    kennung::{Merkmal, kennung, melden},
+    kennung::{Merkmal, melden},
     schrift::{GRUND, Schnitt},
     symbole::Symbol,
     teile::{
@@ -161,16 +161,24 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
 
     let reihen = (alle.len() + 1).div_ceil(2);
     let mut plaetze = Vec::with_capacity(2 * reihen);
+    let breite = (ui.available_width() - LUECKE) / 2.0;
     for reihe in 0..reihen {
         if reihe > 0 {
             ui.add_space(LUECKE);
         }
-        plaetze.extend(spalten::<2>(ui, HOEHE));
+        // Bricht ein Name um, wird die ganze Reihe höher
+        let hoehe = (2 * reihe..alle.len().min(2 * reihe + 2))
+            .map(|nr| rahmenkarte(nr, alle[nr], nr >= feste.len(), |k| k.hoehe(ui, breite)))
+            .fold(HOEHE, f32::max);
+        plaetze.extend(spalten::<2>(ui, hoehe));
     }
     for (nr, (rahmen, lage)) in alle.iter().zip(&plaetze).enumerate() {
         let hier = gewaehlt == Some(nr);
         let gemerkt = nr.checked_sub(feste.len());
-        if rahmenkarte(ui, *lage, nr, rahmen, hier, gemerkt.is_some()).clicked() {
+        let antwort = rahmenkarte(nr, rahmen, gemerkt.is_some(), |karte| {
+            an(ui, *lage, karte.an(hier).mindestens(lage.height()))
+        });
+        if antwort.clicked() {
             vergessen(ui.ctx());
             eigener = false;
             if !hier {
@@ -191,6 +199,7 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
         let karte = Auswahlkarte::neu("rfneu", "Eigener")
             .erklaerung("Maße eingeben")
             .bild(Bild::Symbol(Symbol::Plus))
+            .mindestens(lage.height())
             .an(eigener);
         if an(ui, *lage, karte).clicked() {
             eingabe_beginnen(ui);
@@ -202,45 +211,25 @@ fn rahmenliste(ui: &mut Ui, auswahl: &Auswahl, blatt: &mut Blatt<'_>) -> bool {
     eigener
 }
 
-fn rahmenkarte(
-    ui: &mut Ui,
-    lage: Rect,
+/// Baut die Karte eines Rahmens, zum Messen wie zum Zeichnen.
+fn rahmenkarte<R>(
     nr: usize,
     rahmen: &Rahmen,
-    gewaehlt: bool,
     gemerkt: bool,
-) -> Response {
+    nutzen: impl FnOnce(Auswahlkarte<'_>) -> R,
+) -> R {
     let teil = format!("prf:{nr}");
     let masse = format!("{} × {}", rahmen.breite, rahmen.hoehe);
-    // Neben dem Kreuz zum Entfernen bleibt weniger Platz für den Namen
-    let kurz = if gemerkt {
-        gekuerzt(ui, &rahmen.name, lage.width() - 52.0 - 32.0)
-    } else {
-        rahmen.name.clone()
-    };
-    let form = Bild::Form(rahmen.breite as f32, rahmen.hoehe as f32, 28.0);
-    let karte = Auswahlkarte::neu(&teil, &kurz)
+    let karte = Auswahlkarte::neu(&teil, &rahmen.name)
         .erklaerung(&masse)
-        .bild(form)
-        .bildplatz(28.0)
-        .an(gewaehlt);
-    let antwort = an(ui, lage, karte);
-    if kurz == rahmen.name {
-        return antwort;
-    }
-    kennung(ui.ctx(), &antwort, &teil, &rahmen.name);
-    mit_hinweis(antwort, true, &rahmen.name, None)
-}
-
-/// So viel vom Namen, wie in `breite` passt.
-fn gekuerzt(ui: &Ui, name: &str, breite: f32) -> String {
-    let schrift = Schrift::neu(GRUND, Schnitt::Halbfett, Color32::BLACK);
-    let mut kurz = name.to_owned();
-    let mut rest = name.to_owned();
-    while schrift.breite(ui, &kurz) > breite && rest.pop().is_some() {
-        kurz = format!("{}…", rest.trim_end());
-    }
-    kurz
+        .bild(Bild::Form(rahmen.breite as f32, rahmen.hoehe as f32, 28.0))
+        .bildplatz(28.0);
+    nutzen(if gemerkt {
+        // Neben dem Kreuz zum Entfernen bleibt weniger Platz für den Namen
+        karte.umbrechen(20.0, 12.0)
+    } else {
+        karte
+    })
 }
 
 /// Kreuz oben rechts auf einem gemerkten Rahmen.

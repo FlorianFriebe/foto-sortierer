@@ -1,7 +1,10 @@
 //! Auswahlkarten: eine Form für jede Entscheidung mit Bild.
 
+use std::sync::Arc;
+
 use egui::{
-    Align, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Widget, WidgetInfo, pos2, vec2,
+    Align, Color32, Galley, Response, Role, Sense, Stroke, StrokeKind, Ui, Widget, WidgetInfo,
+    pos2, vec2,
 };
 
 use super::{Bild, Schrift, Stand, fokusring, gefaerbt, gerundet, mit_druck, mit_hinweis, taster};
@@ -21,6 +24,9 @@ pub struct Auswahlkarte<'a> {
     an: bool,
     hochkant: bool,
     bildplatz: f32,
+    /// Platz rechts vom Namen, wenn er umbricht statt zu enden, und wie knapp er sein darf
+    umbruch: Option<(f32, f32)>,
+    mindestens: f32,
 }
 
 impl<'a> Auswahlkarte<'a> {
@@ -33,6 +39,8 @@ impl<'a> Auswahlkarte<'a> {
             an: false,
             hochkant: false,
             bildplatz: 0.0,
+            umbruch: None,
+            mindestens: 0.0,
         }
     }
 
@@ -62,6 +70,88 @@ impl<'a> Auswahlkarte<'a> {
         self.hochkant = true;
         self
     }
+
+    /// Lange Namen gehen in der nächsten Zeile weiter und lassen rechts so viel Platz frei.
+    /// Bliebe ein Wort nur dadurch nicht ganz, genügt `knapp`.
+    pub fn umbrechen(mut self, frei: f32, knapp: f32) -> Self {
+        self.umbruch = Some((frei, knapp));
+        self
+    }
+
+    /// Mindestens so hoch wie die Karte daneben.
+    pub fn mindestens(mut self, hoehe: f32) -> Self {
+        self.mindestens = hoehe;
+        self
+    }
+
+    /// Höhe, die Name und Erklärung bei dieser Breite brauchen.
+    pub(crate) fn hoehe(&self, ui: &Ui, breite: f32) -> f32 {
+        self.satz(ui, breite, Color32::PLACEHOLDER, Color32::PLACEHOLDER)
+            .hoehe
+    }
+
+    fn satz(&self, ui: &Ui, breite: f32, vorn: Color32, neben: Color32) -> Satz {
+        let titel = Schrift::neu(GRUND, Schnitt::Halbfett, vorn).zeile_hoch(1.3);
+        let klein = Schrift::neu(NEBEN, Schnitt::Normal, neben).zeile_hoch(1.35);
+        let bild = self.bild.map_or(egui::Vec2::ZERO, |b| b.platz(20.0));
+        let bildplatz = bild.x.max(self.bildplatz);
+        let platz = if self.hochkant {
+            breite - 8.0
+        } else {
+            let links = if bildplatz > 0.0 {
+                bildplatz + 12.0
+            } else {
+                0.0
+            };
+            breite - 24.0 - links
+        };
+        let oben = match self.umbruch {
+            Some((frei, knapp)) => {
+                let woerter = self.text.split_whitespace();
+                let wort = woerter.map(|w| titel.breite(ui, w)).fold(0.0, f32::max);
+                let frei = if wort > platz - frei && wort <= platz - knapp {
+                    knapp
+                } else {
+                    frei
+                };
+                titel.zeilen(ui, self.text, platz - frei, usize::MAX)
+            }
+            None => titel.zeile(ui, self.text, platz),
+        };
+        let unten = self
+            .erklaerung
+            .map(|e| klein.zeilen(ui, e, platz, usize::MAX));
+        let texthoehe = oben.size().y + unten.as_ref().map_or(0.0, |u| u.size().y);
+        let hoehe = if self.hochkant {
+            78.0_f32.max(12.0 + bild.y + 8.0 + texthoehe + 10.0)
+        } else {
+            56.0_f32.max(texthoehe + 20.0)
+        };
+        Satz {
+            titel,
+            klein,
+            bild,
+            bildplatz,
+            platz,
+            oben,
+            unten,
+            texthoehe,
+            hoehe: hoehe.max(self.mindestens),
+        }
+    }
+}
+
+/// Gesetzte Texte und Maße einer Karte.
+struct Satz {
+    titel: Schrift,
+    klein: Schrift,
+    bild: egui::Vec2,
+    bildplatz: f32,
+    platz: f32,
+    oben: Arc<Galley>,
+    unten: Option<Arc<Galley>>,
+    texthoehe: f32,
+    hoehe: f32,
 }
 
 impl Widget for Auswahlkarte<'_> {
@@ -73,32 +163,18 @@ impl Widget for Auswahlkarte<'_> {
             (farben.text, farben.leise)
         };
         let breite = ui.available_width();
-        let titel = Schrift::neu(GRUND, Schnitt::Halbfett, vorn).zeile_hoch(1.3);
-        let klein = Schrift::neu(NEBEN, Schnitt::Normal, neben).zeile_hoch(1.35);
-        let bild = self.bild.map_or(egui::Vec2::ZERO, |b| b.platz(20.0));
-        let bildplatz = bild.x.max(self.bildplatz);
-        let platz = if self.hochkant {
-            breite - 8.0
-        } else {
-            breite
-                - 24.0
-                - if bildplatz > 0.0 {
-                    bildplatz + 12.0
-                } else {
-                    0.0
-                }
-        };
-        let oben = titel.zeile(ui, self.text, platz);
+        let Satz {
+            titel,
+            klein,
+            bild,
+            bildplatz,
+            platz,
+            oben,
+            unten,
+            texthoehe,
+            hoehe,
+        } = self.satz(ui, breite, vorn, neben);
         let gekuerzt = oben.elided;
-        let unten = self
-            .erklaerung
-            .map(|e| (e, klein.zeilen(ui, e, platz, usize::MAX)));
-        let texthoehe = oben.size().y + unten.as_ref().map_or(0.0, |(_, u)| u.size().y);
-        let hoehe = if self.hochkant {
-            78.0_f32.max(12.0 + bild.y + 8.0 + texthoehe + 10.0)
-        } else {
-            56.0_f32.max(texthoehe + 20.0)
-        };
 
         let (_, lage) = ui.allocate_space(vec2(breite, hoehe));
         let info = WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), self.an, self.text);
@@ -150,13 +226,14 @@ impl Widget for Auswahlkarte<'_> {
             } else {
                 Align::Min
             };
-            let kasten =
-                |y: f32, hoehe: f32| Rect::from_min_size(pos2(links, y), vec2(platz, hoehe));
-            titel.schreiben(ui, maler, kasten(y, oben.size().y), richtung, self.text);
-            y += oben.size().y;
-            if let Some((text, satz)) = unten {
-                let frei = (platz - satz.size().x) * richtung.to_factor();
-                klein.setzen(ui, maler, pos2(links + frei, y), satz, text);
+            let ecke = |y: f32, satz: &Galley| {
+                pos2(links + (platz - satz.size().x) * richtung.to_factor(), y)
+            };
+            let hoehe = oben.size().y;
+            titel.setzen(ui, maler, ecke(y, &oben), oben, self.text);
+            y += hoehe;
+            if let (Some(text), Some(satz)) = (self.erklaerung, unten) {
+                klein.setzen(ui, maler, ecke(y, &satz), satz, text);
             }
         });
         if stand.tastatur {

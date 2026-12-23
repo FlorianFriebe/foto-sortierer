@@ -1,11 +1,8 @@
 //! Auswahlliste. Sie öffnet sich in einem [`Aufklappfeld`].
 
-use egui::{
-    Align, Color32, EventFilter, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
-    vec2,
-};
+use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
-use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster};
+use super::{Bild, Schrift, Stand, fokusring, gefaerbt, menue::zeilentasten, mit_hinweis, taster};
 use crate::{
     Aussehen,
     aufklapp::Aufklappfeld,
@@ -86,39 +83,7 @@ impl<'a> Auswahlliste<'a> {
             .map(|(i, e)| zeile(ui, e, i == self.gewaehlt))
             .collect();
         // Beim Öffnen steht die Tastatur auf dem gewählten Eintrag
-        let im_blick = antworten.iter().position(Response::has_focus);
-        match im_blick {
-            None => {
-                if ui.is_enabled()
-                    && let Some(a) = antworten.get(self.gewaehlt).or(antworten.first())
-                {
-                    a.request_focus();
-                }
-            }
-            Some(i) => {
-                let pfeile = EventFilter {
-                    vertical_arrows: true,
-                    ..Default::default()
-                };
-                ui.memory_mut(|m| m.set_focus_lock_filter(antworten[i].id, pfeile));
-                let druecke = |taste| ui.input_mut(|e| e.consume_key(Modifiers::NONE, taste));
-                let letzte = antworten.len() - 1;
-                let neu = if druecke(Key::ArrowDown) {
-                    (i + 1).min(letzte)
-                } else if druecke(Key::ArrowUp) {
-                    i.saturating_sub(1)
-                } else if druecke(Key::Home) {
-                    0
-                } else if druecke(Key::End) {
-                    letzte
-                } else {
-                    i
-                };
-                if neu != i {
-                    antworten[neu].request_focus();
-                }
-            }
-        }
+        zeilentasten(ui, &antworten, self.gewaehlt);
         let geklickt = antworten.iter().position(Response::clicked);
         if geklickt.is_some() {
             ui.close();
