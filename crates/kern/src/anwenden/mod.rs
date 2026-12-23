@@ -1,0 +1,398 @@
+//! Die einzige Stelle, die den Zustand ändert. Ohne Dateien und ohne Uhr.
+
+mod angaben;
+mod ansehen;
+mod aussuchen;
+mod durchgang;
+mod licht;
+mod meldungen;
+mod ordner;
+mod programm;
+mod start;
+mod text;
+mod uebergabe;
+mod uebernahme;
+mod vergleich;
+mod vorlagen;
+mod zuschnitt;
+
+use crate::auswahl::{Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId};
+use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::zustand::{Ansehen, Ansicht, Werkzeug, Zeit, Zustand, ist_offen};
+
+/// Längere Pausen zählen nicht zur Dauer des Aussuchens.
+const PAUSE_MS: u64 = 60_000;
+
+/// Führt einen Befehl aus und sagt, was die Arbeiter danach zu tun haben.
+pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
+    let vergangen = jetzt.ms.saturating_sub(z.jetzt.ms);
+    z.jetzt = jetzt;
+    if z.ansicht == Ansicht::Aussuchen
+        && let Some(auswahl) = z.aktiv_mut()
+    {
+        auswahl.dauer_ms += vergangen.min(PAUSE_MS);
+    }
+    let mut lauf = Lauf {
+        z,
+        auftraege: Vec::new(),
+    };
+    lauf.ausfuehren(befehl);
+    lauf.auftraege
+}
+
+struct Lauf<'a> {
+    z: &'a mut Zustand,
+    auftraege: Vec<Auftrag>,
+}
+
+impl Lauf<'_> {
+    fn auftrag(&mut self, auftrag: Auftrag) {
+        if !self.auftraege.contains(&auftrag) {
+            self.auftraege.push(auftrag);
+        }
+    }
+
+    fn hinweis(&mut self, hinweis: Hinweis) {
+        self.auftrag(Auftrag::Hinweis(hinweis));
+    }
+
+    /// Ändert die aktive Auswahl und sichert sie. Ein Entwurf wird erst beim Starten gesichert.
+    fn auswahl(&mut self, aendern: impl FnOnce(&mut Auswahl)) -> Option<AuswahlId> {
+        let uhr = self.z.jetzt.uhr;
+        let entwurf = self.z.entwurf.is_some();
+        let auswahl = self.z.aktiv_mut()?;
+        aendern(auswahl);
+        auswahl.geaendert = uhr;
+        let id = auswahl.id.clone();
+        if !entwurf {
+            self.auftrag(Auftrag::StandSichern(id.clone()));
+        }
+        Some(id)
+    }
+
+    /// Wie [`Self::auswahl`], betrifft aber auch die fertigen Bilder.
+    fn auswahl_und_bilder(&mut self, aendern: impl FnOnce(&mut Auswahl)) {
+        let entwurf = self.z.entwurf.is_some();
+        if let Some(id) = self.auswahl(aendern)
+            && !entwurf
+        {
+            self.auftrag(Auftrag::Abgleichen(id));
+        }
+    }
+
+    fn einstellungen(&mut self) {
+        self.z.einstellungen.begrenzen();
+        self.auftrag(Auftrag::EinstellungenSichern);
+    }
+
+    /// Das Foto, auf das Werkzeuge gerade wirken.
+    fn aktuell(&self) -> Option<FotoId> {
+        match self.z.ansicht {
+            Ansicht::Ansehen => self.z.ansehen.gross.clone(),
+            Ansicht::Aussuchen if self.z.vergleich.is_none() => self.z.aktuell().cloned(),
+            _ => None,
+        }
+    }
+
+    fn bearbeiten(&mut self, aendern: impl FnOnce(&mut Bearbeitung)) {
+        let Some(foto) = self.aktuell() else {
+            return;
+        };
+        self.foto_bearbeiten(&foto, aendern);
+        self.auftrag(Auftrag::Vorschau(foto));
+    }
+
+    fn foto_bearbeiten(&mut self, foto: &FotoId, aendern: impl FnOnce(&mut Bearbeitung)) {
+        let Some(auswahl) = self.z.aktiv() else {
+            return;
+        };
+        let vorher = self.z.bearbeitung(auswahl, foto);
+        let ja = auswahl.entscheidung(foto) == Some(Entscheidung::Ja);
+        let mut neu = vorher.clone();
+        aendern(&mut neu);
+        if neu == vorher {
+            return;
+        }
+        let eintragen = |a: &mut Auswahl| {
+            a.fotos.entry(foto.clone()).or_default().bearbeitung = Some(neu);
+        };
+        if ja {
+            self.auswahl_und_bilder(eintragen);
+        } else {
+            self.auswahl(eintragen);
+        }
+    }
+
+    /// Zeigt ein Foto und lädt gleich das nächste mit.
+    fn zeigen(&mut self, foto: Option<FotoId>) {
+        self.z.original = false;
+        self.z.horizont = false;
+        self.auswahl(|a| a.aktuell = foto.clone());
+        match foto {
+            Some(foto) => self.laden(foto),
+            None => {
+                self.z.werkzeug = None;
+                self.z.vollansicht = false;
+            }
+        }
+    }
+
+    fn laden(&mut self, foto: FotoId) {
+        let naechstes = self
+            .z
+            .aktiv()
+            .and_then(|a| self.z.naechstes(a, Some(&foto)));
+        self.auftrag(Auftrag::Laden(foto));
+        if let Some(naechstes) = naechstes {
+            self.auftrag(Auftrag::Laden(naechstes));
+        }
+    }
+
+    fn erstes_offenes(&self) -> Option<FotoId> {
+        self.z.aktiv().and_then(|a| self.z.naechstes(a, None))
+    }
+
+    fn werkzeug(&mut self, werkzeug: Option<Werkzeug>) {
+        if self.aktuell().is_none() || self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        self.z.werkzeug = werkzeug;
+        self.z.original = false;
+        self.z.horizont = false;
+    }
+
+    fn fehlt(&mut self, was: &'static str) {
+        self.hinweis(Hinweis::NochNichtGebaut(was));
+    }
+
+    fn nach_vorn(&mut self) {
+        if let Some(ort) = self
+            .z
+            .auswahlen
+            .iter()
+            .position(|a| Some(&a.id) == self.z.offen.as_ref())
+        {
+            self.z.auswahlen[..=ort].rotate_right(1);
+        }
+    }
+
+    /// Schließt alles, was nur zu einer Ansicht gehört.
+    fn ansicht_leeren(&mut self) {
+        self.z.vergleich = None;
+        self.z.werkzeug = None;
+        self.z.horizont = false;
+        self.z.original = false;
+        self.z.vollansicht = false;
+        self.z.ansehen = Ansehen {
+            mit_hinweis: std::mem::take(&mut self.z.ansehen.mit_hinweis),
+            ..Ansehen::default()
+        };
+    }
+
+    /// Zeigt das gemerkte Foto, wenn dort noch etwas zu entscheiden ist, sonst das erste offene.
+    fn foto_pruefen(&mut self) {
+        let Some(auswahl) = self.z.aktiv() else {
+            return;
+        };
+        let fotos = self.z.fotos(auswahl);
+        if fotos.is_empty() {
+            // noch nicht eingelesen
+            return;
+        }
+        let gut = auswahl
+            .aktuell
+            .as_ref()
+            .filter(|id| ist_offen(auswahl, id) && fotos.iter().any(|f| f.id == **id))
+            .cloned();
+        let foto = gut.or_else(|| self.erstes_offenes());
+        self.zeigen(foto);
+    }
+
+    fn ansicht(&mut self, ansicht: Ansicht) {
+        if ansicht == Ansicht::Start {
+            return self.startseite();
+        }
+        // ein Entwurf kennt nur den ersten Schritt
+        if self.z.entwurf.is_some() || self.z.aktiv().is_none() || ansicht == self.z.ansicht {
+            return;
+        }
+        if self.z.ansicht == Ansicht::Aussuchen {
+            self.auswahl_und_bilder(|_| {});
+        }
+        self.ansicht_leeren();
+        self.z.ansicht = ansicht;
+        if ansicht == Ansicht::Aussuchen {
+            match self.aktuell() {
+                Some(foto) => self.laden(foto),
+                None => self.foto_pruefen(),
+            }
+        }
+    }
+
+    fn schliessen(&mut self) {
+        // im zweiten Durchgang gehört der Zuschnitt dazu, Esc beendet dort den Durchgang
+        let zuschneiden =
+            self.im_zweiten_durchgang() && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+        if self.z.einstellungen_offen.take().is_some() {
+        } else if self.z.ansehen.gross.is_some() {
+            self.z.ansehen.gross = None;
+            self.z.ansehen.diashow = false;
+        } else if let Some(v) = &mut self.z.vergleich {
+            if v.gross.take().is_none() {
+                self.z.vergleich = None;
+            }
+        } else if self.z.horizont {
+            self.z.horizont = false;
+        } else if self.z.werkzeug.is_some() && !zuschneiden {
+            self.werkzeug(None);
+        } else if self.z.vollansicht {
+            self.z.vollansicht = false;
+        } else if self.z.ansicht == Ansicht::Aussuchen && self.im_zweiten_durchgang() {
+            self.zweiter_durchgang_beenden();
+        } else {
+            self.markierung_aufheben();
+        }
+    }
+
+    /// Jeder Bereich hat seine eigene Datei. Ein neuer Befehl kommt hier und in `befehl.rs` dazu.
+    fn ausfuehren(&mut self, befehl: Befehl) {
+        match befehl {
+            Befehl::AnsichtOeffnen(ansicht) => self.ansicht(ansicht),
+            Befehl::Schliessen => self.schliessen(),
+            Befehl::WerkzeugOeffnen(w) => self.werkzeug(Some(w)),
+            Befehl::WerkzeugUmschalten(w) => {
+                let offen = self.z.werkzeug == Some(w);
+                self.werkzeug((!offen).then_some(w));
+            }
+            Befehl::WerkzeugSchliessen => self.werkzeug(None),
+            Befehl::Gemeldet(meldung) => self.gemeldet(meldung),
+            Befehl::NeueAuswahl
+            | Befehl::Startseite
+            | Befehl::Weitermachen(..)
+            | Befehl::Umbenennen(..)
+            | Befehl::AuswahlEntfernen(..) => self.befehl_start(befehl),
+            Befehl::VorgaengerUebernehmen => self.befehl_uebernahme(befehl),
+            Befehl::OrdnerSuchen
+            | Befehl::OrdnerHinzufuegen(..)
+            | Befehl::OrdnerUmschalten(..)
+            | Befehl::NurDiesenStarten(..)
+            | Befehl::OrdnerExportieren(..)
+            | Befehl::NeinsNochmal(..)
+            | Befehl::GanzVonVorn(..)
+            | Befehl::OrdnerEntfernen(..)
+            | Befehl::Starten => self.befehl_ordner(befehl),
+            Befehl::NameSetzen(..)
+            | Befehl::ZeitraumSetzen(..)
+            | Befehl::SammelnSetzen(..)
+            | Befehl::RahmenSetzen(..)
+            | Befehl::RahmenMerken(..)
+            | Befehl::RahmenEntfernen(..)
+            | Befehl::VolleAufloesung(..)
+            | Befehl::ZielmengeAn(..)
+            | Befehl::ZielmengeSetzen(..)
+            | Befehl::AblaufSetzen(..)
+            | Befehl::ZielordnerSuchen
+            | Befehl::ZielordnerSetzen(..)
+            | Befehl::AblageSetzen(..) => self.befehl_angaben(befehl),
+            Befehl::VorlageMerken(..)
+            | Befehl::VorlageAnwenden(..)
+            | Befehl::VorlageEntfernen(..) => self.befehl_vorlagen(befehl),
+            Befehl::Entscheiden(..)
+            | Befehl::Rueckgaengig
+            | Befehl::FotoZeigen(..)
+            | Befehl::ZuOrdnerSpringen(..)
+            | Befehl::Vollansicht(..) => self.befehl_aussuchen(befehl),
+            Befehl::VergleichOeffnen
+            | Befehl::VergleichWaehlen(..)
+            | Befehl::VergleichGross(..)
+            | Befehl::VergleichBlaettern(..)
+            | Befehl::VergleichFertig => self.befehl_vergleich(befehl),
+            Befehl::ZweiterDurchgang | Befehl::ZweiterDurchgangBeenden => {
+                self.befehl_durchgang(befehl)
+            }
+            Befehl::Drehen(..)
+            | Befehl::LageWechseln
+            | Befehl::GanzUmschalten
+            | Befehl::LageSetzen(..)
+            | Befehl::FormSetzen(..)
+            | Befehl::FormMerken(..)
+            | Befehl::FormEntfernen(..)
+            | Befehl::MitteSetzen(..)
+            | Befehl::ZoomSetzen(..)
+            | Befehl::ZoomMal(..)
+            | Befehl::Zuruecksetzen
+            | Befehl::RandSetzen(..)
+            | Befehl::RandFuerNeue(..)
+            | Befehl::BegradigenSetzen(..)
+            | Befehl::HorizontFinden
+            | Befehl::HorizontZeichnen(..)
+            | Befehl::HilfslinieSetzen(..)
+            | Befehl::HilfslinieWechseln
+            | Befehl::HilfslinieDrehen => self.befehl_zuschnitt(befehl),
+            Befehl::AutomatischUmschalten
+            | Befehl::LichtSetzen(..)
+            | Befehl::VorherZeigen(..)
+            | Befehl::AufAehnlicheUebertragen
+            | Befehl::LichtAufOrdner => self.befehl_licht(befehl),
+            Befehl::OrtSetzen { .. }
+            | Befehl::TextTeilTippen(..)
+            | Befehl::DatumsformatSetzen(..)
+            | Befehl::NotizSetzen(..)
+            | Befehl::StilSetzen(..)
+            | Befehl::StilMerken(..)
+            | Befehl::StilEntfernen(..)
+            | Befehl::StilFuerOrdner(..)
+            | Befehl::StilAusgeben(..)
+            | Befehl::StilEinlesen
+            | Befehl::TextplatzSetzen(..)
+            | Befehl::FarbeMerken(..) => self.befehl_text(befehl),
+            Befehl::FilterSetzen(..)
+            | Befehl::Markieren(..)
+            | Befehl::MarkierenBis(..)
+            | Befehl::AlleMarkieren
+            | Befehl::MarkierungAufheben
+            | Befehl::GrossZeigen(..)
+            | Befehl::GrossBlaettern(..)
+            | Befehl::Nachbearbeiten(..)
+            | Befehl::BildEntfernen(..)
+            | Befehl::BilderEntfernen
+            | Befehl::Exportieren
+            | Befehl::Diashow(..)
+            | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
+            Befehl::EinstellungenOeffnen(..)
+            | Befehl::EinstellungenSetzen(..)
+            | Befehl::Schriftgroesse(..)
+            | Befehl::VorschauleisteUmschalten
+            | Befehl::VollbildUmschalten
+            | Befehl::FensterMerken(..)
+            | Befehl::EinfuehrungZeigen(..)
+            | Befehl::VerknuepfungAnlegen
+            | Befehl::UpdateSuchen
+            | Befehl::UpdateLaden
+            | Befehl::ProblemMelden
+            | Befehl::ProtokollOeffnen => self.befehl_programm(befehl),
+            Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
+        }
+    }
+}
+
+/// Entfernt den Eintrag, wenn es ihn gibt.
+fn entfernen<T>(liste: &mut Vec<T>, nr: usize) -> bool {
+    let da = nr < liste.len();
+    if da {
+        liste.remove(nr);
+    }
+    da
+}
+
+/// Blättert im Kreis. Ohne Ausgangspunkt beginnt es beim ersten Foto.
+fn blaettern(fotos: &[FotoId], von: Option<&FotoId>, schritt: i32) -> Option<FotoId> {
+    if fotos.is_empty() {
+        return None;
+    }
+    let ort = von.and_then(|von| fotos.iter().position(|f| f == von));
+    let neu = ort.map_or(0, |ort| {
+        (ort as i64 + i64::from(schritt)).rem_euclid(fotos.len() as i64) as usize
+    });
+    fotos.get(neu).cloned()
+}

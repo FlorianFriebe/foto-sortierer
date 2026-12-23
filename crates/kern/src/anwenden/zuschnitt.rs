@@ -1,0 +1,147 @@
+//! Zuschnitt, Drehung, Horizont, Hilfslinien.
+
+use super::{Lauf, entfernen};
+use crate::auswahl::{Bearbeitung, Lage, Licht, LinienArt, begrenzt};
+use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::einstellungen::{FORMATE, form_gueltig};
+use crate::zustand::Werkzeug;
+
+impl Lauf<'_> {
+    pub(super) fn befehl_zuschnitt(&mut self, befehl: Befehl) {
+        match befehl {
+            Befehl::Drehen(n) => {
+                self.bearbeiten(|b| b.drehung = (b.drehung as i8 + n % 4).rem_euclid(4) as u8);
+            }
+            Befehl::LageWechseln => self.bearbeiten(|b| {
+                b.lage = match b.lage {
+                    Lage::Quer => Lage::Hochkant,
+                    Lage::Hochkant | Lage::Ganz => Lage::Quer,
+                };
+            }),
+            Befehl::GanzUmschalten => self.bearbeiten(|b| {
+                let lage = if b.lage == Lage::Ganz {
+                    Lage::Quer
+                } else {
+                    Lage::Ganz
+                };
+                lage_setzen(b, lage);
+            }),
+            Befehl::LageSetzen(lage) => self.bearbeiten(|b| lage_setzen(b, lage)),
+            Befehl::FormSetzen(form) => self.form_setzen(form),
+            Befehl::FormMerken(form) => {
+                if !form_gueltig(form) {
+                    return self.hinweis(Hinweis::FormUngueltig);
+                }
+                let eigene = &mut self.z.einstellungen.formate;
+                if !FORMATE.contains(&form) && !eigene.contains(&form) {
+                    eigene.push(form);
+                    self.einstellungen();
+                }
+                let [b, h] = form;
+                self.hinweis(Hinweis::Gemerkt(format!("{b}:{h}").replace('.', ",")));
+            }
+            Befehl::FormEntfernen(nr) => {
+                if entfernen(&mut self.z.einstellungen.formate, nr) {
+                    self.einstellungen();
+                }
+            }
+            Befehl::MitteSetzen(mitte) => {
+                self.bearbeiten(|b| b.mitte = mitte.map(|v| begrenzt(v, 0.0, 1.0, 0.5)));
+            }
+            Befehl::ZoomSetzen(zoom) => self.zoom(|_| zoom),
+            Befehl::ZoomMal(faktor) => self.zoom(|zoom| zoom * faktor),
+            Befehl::Zuruecksetzen => self.werte_zuruecksetzen(),
+            Befehl::RandSetzen(rand) => self.bearbeiten(|b| b.rand = rand),
+            Befehl::RandFuerNeue(rand) => {
+                self.z.einstellungen.rand = rand;
+                self.einstellungen();
+            }
+            Befehl::BegradigenSetzen(grad) => self.begradigen(grad),
+            Befehl::HorizontFinden => {
+                if let Some(foto) = self.aktuell() {
+                    self.auftrag(Auftrag::HorizontSuchen(foto));
+                }
+            }
+            Befehl::HorizontZeichnen(an) => {
+                if an && self.z.werkzeug != Some(Werkzeug::Zuschnitt) {
+                    self.werkzeug(Some(Werkzeug::Zuschnitt));
+                }
+                self.z.horizont = an && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+            }
+            Befehl::HilfslinieSetzen(mut linie) => {
+                linie.drehung %= 4;
+                self.bearbeiten(|b| b.hilfslinie = linie);
+            }
+            Befehl::HilfslinieWechseln => self.bearbeiten(|b| {
+                b.hilfslinie.art = match b.hilfslinie.art {
+                    LinienArt::Aus => LinienArt::Drittel,
+                    LinienArt::Drittel => LinienArt::Raster,
+                    LinienArt::Raster => LinienArt::GoldenerSchnitt,
+                    LinienArt::GoldenerSchnitt => LinienArt::Diagonale,
+                    LinienArt::Diagonale => LinienArt::Dreieck,
+                    LinienArt::Dreieck => LinienArt::Spirale,
+                    LinienArt::Spirale => LinienArt::Aus,
+                };
+            }),
+            Befehl::HilfslinieDrehen => {
+                self.bearbeiten(|b| b.hilfslinie.drehung = (b.hilfslinie.drehung + 1) % 4);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn form_setzen(&mut self, form: Option<[f32; 2]>) {
+        if form.is_some_and(|f| !form_gueltig(f)) {
+            return self.hinweis(Hinweis::FormUngueltig);
+        }
+        let Some(foto) = self.aktuell() else {
+            return;
+        };
+        let lage = self.z.vorschlag(self.z.foto(&foto)).lage;
+        self.bearbeiten(|b| {
+            if b.lage == Lage::Ganz {
+                b.lage = lage;
+            }
+            b.form = form;
+        });
+    }
+
+    pub(super) fn zoom(&mut self, neu: impl FnOnce(f32) -> f32) {
+        self.bearbeiten(|b| {
+            if b.lage != Lage::Ganz {
+                b.zoom = begrenzt(neu(b.zoom), 1.0, 8.0, b.zoom);
+            }
+        });
+    }
+
+    pub(super) fn begradigen(&mut self, grad: f32) {
+        self.bearbeiten(|b| {
+            b.begradigen = (begrenzt(grad, -45.0, 45.0, b.begradigen) * 10.0).round() / 10.0;
+        });
+    }
+
+    pub(super) fn werte_zuruecksetzen(&mut self) {
+        if self.z.werkzeug == Some(Werkzeug::Anpassen) {
+            return self.bearbeiten(|b| b.licht = Licht::default());
+        }
+        let Some(foto) = self.aktuell() else {
+            return;
+        };
+        let anfang = self.z.vorschlag(self.z.foto(&foto));
+        self.bearbeiten(|b| {
+            b.drehung = 0;
+            b.begradigen = 0.0;
+            b.lage = anfang.lage;
+            b.form = None;
+            b.zoom = 1.0;
+            b.mitte = [0.5; 2];
+        });
+    }
+}
+
+fn lage_setzen(b: &mut Bearbeitung, lage: Lage) {
+    b.lage = lage;
+    if lage == Lage::Ganz {
+        b.zoom = 1.0;
+    }
+}
