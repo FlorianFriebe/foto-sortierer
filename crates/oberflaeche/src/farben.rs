@@ -3,51 +3,32 @@
 use egui::{Color32, CornerRadius, Painter, Rect, epaint::RectShape, pos2, vec2};
 
 /// Akzentfarbe aus den Einstellungen. „Ja“ bleibt davon unberührt.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Akzent {
-    #[default]
-    Gruen,
-    Blau,
-    Violett,
-    Kupfer,
-    Grau,
-}
+pub use kern::einstellungen::Akzent;
 
-impl Akzent {
-    pub const ALLE: [Self; 5] = [
-        Self::Gruen,
-        Self::Blau,
-        Self::Violett,
-        Self::Kupfer,
-        Self::Grau,
-    ];
+/// Alle Akzente mit ihren Namen, in der Reihenfolge der Einstellungen.
+pub const AKZENTE: [(Akzent, &str); 5] = [
+    (Akzent::Gruen, "Grün"),
+    (Akzent::Blau, "Blau"),
+    (Akzent::Violett, "Violett"),
+    (Akzent::Kupfer, "Kupfer"),
+    (Akzent::Grau, "Grau"),
+];
 
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Gruen => "Grün",
-            Self::Blau => "Blau",
-            Self::Violett => "Violett",
-            Self::Kupfer => "Kupfer",
-            Self::Grau => "Grau",
-        }
-    }
-
-    /// akz, aufakz, aw, aufaw
-    const fn werte(self, dunkel: bool) -> [Color32; 4] {
-        let werte = match (self, dunkel) {
-            (Self::Gruen, false) => [0x18744a, 0xffffff, 0xcfeadb, 0x0c3f27],
-            (Self::Gruen, true) => [0x5ed197, 0x052313, 0x1f4631, 0xc9f3db],
-            (Self::Blau, false) => [0x1f5fa8, 0xffffff, 0xd3e4f7, 0x0c335f],
-            (Self::Blau, true) => [0x86b9f5, 0x061a30, 0x1e3a59, 0xd3e6fb],
-            (Self::Violett, false) => [0x6a45b0, 0xffffff, 0xe4daf7, 0x3a2170],
-            (Self::Violett, true) => [0xbba0f5, 0x1b0d36, 0x3d2c62, 0xe8defc],
-            (Self::Kupfer, false) => [0xa24a17, 0xffffff, 0xf7ddcd, 0x5c2606],
-            (Self::Kupfer, true) => [0xf0a477, 0x2f1200, 0x55301a, 0xfbdfcf],
-            (Self::Grau, false) => [0x3f4442, 0xffffff, 0xd9dddb, 0x1f2321],
-            (Self::Grau, true) => [0xc9cfcc, 0x151817, 0x3a403d, 0xeceeed],
-        };
-        [hex(werte[0]), hex(werte[1]), hex(werte[2]), hex(werte[3])]
-    }
+/// akz, aufakz, aw, aufaw
+const fn akzentwerte(akzent: Akzent, dunkel: bool) -> [Color32; 4] {
+    let werte = match (akzent, dunkel) {
+        (Akzent::Gruen, false) => [0x18744a, 0xffffff, 0xcfeadb, 0x0c3f27],
+        (Akzent::Gruen, true) => [0x5ed197, 0x052313, 0x1f4631, 0xc9f3db],
+        (Akzent::Blau, false) => [0x1f5fa8, 0xffffff, 0xd3e4f7, 0x0c335f],
+        (Akzent::Blau, true) => [0x86b9f5, 0x061a30, 0x1e3a59, 0xd3e6fb],
+        (Akzent::Violett, false) => [0x6a45b0, 0xffffff, 0xe4daf7, 0x3a2170],
+        (Akzent::Violett, true) => [0xbba0f5, 0x1b0d36, 0x3d2c62, 0xe8defc],
+        (Akzent::Kupfer, false) => [0xa24a17, 0xffffff, 0xf7ddcd, 0x5c2606],
+        (Akzent::Kupfer, true) => [0xf0a477, 0x2f1200, 0x55301a, 0xfbdfcf],
+        (Akzent::Grau, false) => [0x3f4442, 0xffffff, 0xd9dddb, 0x1f2321],
+        (Akzent::Grau, true) => [0xc9cfcc, 0x151817, 0x3a403d, 0xeceeed],
+    };
+    [hex(werte[0]), hex(werte[1]), hex(werte[2]), hex(werte[3])]
 }
 
 /// Die Farbtafel. `auf…` ist die Schriftfarbe auf der gleichnamigen Fläche.
@@ -91,8 +72,8 @@ pub struct Farben {
 
 impl Farben {
     pub const fn neu(dunkel: bool, akzent: Akzent) -> Self {
-        let [akz, aufakz, aw, aufaw] = akzent.werte(dunkel);
-        let [ja, aufja, ..] = Akzent::Gruen.werte(dunkel);
+        let [akz, aufakz, aw, aufaw] = akzentwerte(akzent, dunkel);
+        let [ja, aufja, ..] = akzentwerte(Akzent::Gruen, dunkel);
         if dunkel {
             Self {
                 dunkel,
@@ -385,9 +366,9 @@ mod tests {
         let tafel = prototyp.split("AKZ={").nth(1).unwrap();
         let tafel = tafel.split("]}").next().unwrap();
         let eintraege: Vec<_> = tafel.split("],").collect();
-        assert_eq!(eintraege.len(), Akzent::ALLE.len());
-        for (akzent, eintrag) in Akzent::ALLE.into_iter().zip(eintraege) {
-            assert!(eintrag.contains(&format!("'{}'", akzent.name())));
+        assert_eq!(eintraege.len(), AKZENTE.len());
+        for ((akzent, name), eintrag) in AKZENTE.into_iter().zip(eintraege) {
+            assert!(eintrag.contains(&format!("'{}'", name)));
             let paare: Vec<Vec<String>> = eintrag
                 .split("light-dark(")
                 .skip(1)
@@ -398,7 +379,7 @@ mod tests {
                 .map(|p: Vec<String>| p.iter().map(|w| w[..7].to_owned()).collect())
                 .collect();
             for (i, dunkel) in [false, true].into_iter().enumerate() {
-                let ist = akzent.werte(dunkel).map(als_hex);
+                let ist = akzentwerte(akzent, dunkel).map(als_hex);
                 let soll: Vec<_> = paare.iter().map(|p| p[i].clone()).collect();
                 assert_eq!(ist.to_vec(), soll, "{akzent:?}, dunkel: {dunkel}");
             }
@@ -409,7 +390,7 @@ mod tests {
     fn ja_bleibt_immer_gruen() {
         for dunkel in [false, true] {
             let gruen = Farben::neu(dunkel, Akzent::Gruen);
-            for akzent in Akzent::ALLE {
+            for (akzent, _) in AKZENTE {
                 let f = Farben::neu(dunkel, akzent);
                 assert_eq!((f.ja, f.aufja), (gruen.akz, gruen.aufakz));
             }
@@ -420,7 +401,7 @@ mod tests {
     fn schrift_ist_auf_jeder_flaeche_lesbar() {
         let mut geprueft = 0;
         for dunkel in [false, true] {
-            for akzent in Akzent::ALLE {
+            for (akzent, _) in AKZENTE {
                 let farben = Farben::neu(dunkel, akzent);
                 for (schrift, vorn, flaeche, hinten) in farben.schrift_auf() {
                     let wert = kontrast(vorn, hinten);
