@@ -255,18 +255,44 @@ impl Lauf<'_> {
     }
 }
 
-/// Zieht jemand ein Foto hinein, ist sein Ordner gemeint.
-fn gemeinter_ordner(pfad: &Path) -> String {
-    let ordner = pfad.parent().filter(|_| ist_foto(pfad)).unwrap_or(pfad);
-    ordner.to_string_lossy().into_owned()
+/// Trennt Ordner und Dateiname. Es sind Pfade von Windows, `Path` kennt `\` aber nur dort als
+/// Trenner. Der Ordner endet nur dann mit einem, wenn er sonst etwas anderes hieße, wie bei `D:\`
+/// und der Freigabe `\\nas\fotos\`.
+fn zerlegen(pfad: &str) -> (&str, &str) {
+    const TRENNER: [char; 2] = ['\\', '/'];
+    let Some(stelle) = pfad.rfind(TRENNER) else {
+        return ("", pfad);
+    };
+    let ordner = pfad[..stelle].trim_end_matches(TRENNER);
+    let freigabe = pfad
+        .strip_prefix(r"\\")
+        .or_else(|| pfad.strip_prefix("//"))
+        .is_some_and(|_| {
+            let mut teile = ordner.split(TRENNER).filter(|teil| !teil.is_empty());
+            teile.by_ref().take(2).count() == 2 && teile.next().is_none()
+        });
+    let wurzel = ordner.is_empty() || ordner.ends_with(':') || freigabe;
+    // Der Trenner ist immer ein Byte lang.
+    let ende = ordner.len() + usize::from(wurzel);
+    (&pfad[..ende], &pfad[stelle + 1..])
 }
 
-fn ist_foto(pfad: &Path) -> bool {
+/// Zieht jemand ein Foto hinein, ist sein Ordner gemeint.
+fn gemeinter_ordner(pfad: &Path) -> String {
+    let pfad = pfad.to_string_lossy();
+    if ist_foto(&pfad) {
+        zerlegen(&pfad).0.to_owned()
+    } else {
+        pfad.into_owned()
+    }
+}
+
+fn ist_foto(pfad: &str) -> bool {
     // Was hier fehlt, wird nur öfter gelesen. Welche Fotos zählen, entscheidet `ablage::suche`.
     const FOTOS: [&str; 7] = ["jpg", "jpeg", "png", "heic", "webp", "tif", "tiff"];
-    pfad.extension().is_some_and(|e| {
-        let hat = |endung: &&str| e.eq_ignore_ascii_case(endung);
-        FOTOS.iter().any(hat)
+    let endung = zerlegen(pfad).1.rsplit_once('.');
+    endung.is_some_and(|(name, e)| {
+        !name.is_empty() && FOTOS.iter().any(|foto| e.eq_ignore_ascii_case(foto))
     })
 }
 
@@ -274,7 +300,8 @@ fn ist_foto(pfad: &Path) -> bool {
 /// Programm ihn für jedes gezogene Foto noch einmal.
 fn ohne_geschwister(mut pfade: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut ordner = HashSet::new();
-    pfade.retain(|pfad| !ist_foto(pfad) || ordner.insert(pfad.parent().map(PathBuf::from)));
+    pfade
+        .retain(|pfad| !ist_foto(&pfad.to_string_lossy()) || ordner.insert(gemeinter_ordner(pfad)));
     pfade
 }
 
