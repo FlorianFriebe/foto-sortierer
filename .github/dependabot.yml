@@ -4,3 +4,14 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # Rust-Pakete nur mit Bedacht: egui und wgpu werden in eigenen Paketen aktualisiert
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      klein:
+        update-types: [patch]
+    ignore:
+      - dependency-name: "egui*"
+      - dependency-name: "eframe"

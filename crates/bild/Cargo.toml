@@ -1,0 +1,37 @@
+[package]
+name = "bild"
+description = "Fotos lesen, bearbeiten, Text setzen, schreiben, auswerten"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true, features = ["clock", "std"] }
+fast_image_resize.workspace = true
+hypher.workspace = true
+image.workspace = true
+jpeg-encoder.workspace = true
+kamadak-exif.workspace = true
+kern.workspace = true
+moxcms.workspace = true
+parley.workspace = true
+rayon.workspace = true
+swash.workspace = true
+thiserror.workspace = true
+zune-core.workspace = true
+zune-jpeg.workspace = true
+
+# Nur für die Prüfungen auf Linux: So braucht der Bau dort kein Entwicklerpaket von fontconfig
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, features = ["fontconfig-dlopen"] }
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

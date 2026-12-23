@@ -1,0 +1,18 @@
+allow-unwrap-in-tests = true
+
+# Originale werden nur gelesen. Schreiben, Umbenennen und Entfernen dürfen allein
+# ablage::ausgabe, ablage::stand und das Paket system. Welche Dateien das erlauben,
+# prüft crates/app/tests/aufbau.rs.
+disallowed-methods = [
+    { path = "std::fs::copy", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::remove_dir", reason = "Entferntes kommt in den Papierkorb" },
+    { path = "std::fs::remove_dir_all", reason = "Entferntes kommt in den Papierkorb" },
+    { path = "std::fs::remove_file", reason = "Entferntes kommt in den Papierkorb" },
+    { path = "std::fs::rename", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::set_permissions", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::write", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::File::create", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::File::create_new", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::File::options", reason = "Dateien schreibt nur ablage" },
+    { path = "std::fs::OpenOptions::new", reason = "Dateien schreibt nur ablage" },
+]

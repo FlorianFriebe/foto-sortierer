@@ -1,0 +1,97 @@
+# Welches Paket welchen Teil der Vorlage baut.
+#
+# `behaelter` ist ein Name aus der Maßliste. Zu ihm gehören das Teil selbst und alles, was in der
+# Liste direkt danach kommt und mit der Mitte darin liegt. Es gilt der erste passende Eintrag.
+#   teil     nur Teile mit diesem Namen
+#   selbst   nur der Behälter selbst, nicht sein Inhalt
+#   rest     alles bis zum Ende der Liste, auch was hinausragt
+#   breit    der Behälter lässt sich seitlich schieben, sein Inhalt ragt rechts hinaus
+#   spalte   nur zwischen diesen Abständen vom linken Rand des Behälters
+# `*` am Ende eines Namens steht für beliebige Zeichen.
+
+# ---------- Einstellungen, über allem ----------
+bereich = [
+  { paket = "a51", zustand = "einstellungen-*", behaelter = "en" },
+  { paket = "a51", zustand = "einstellungen-*", behaelter = "H3" },
+  { paket = "a51", zustand = "einstellungen-*", behaelter = "sheetzu" },
+  { paket = "a51", zustand = "einstellungen-*", behaelter = "sh", selbst = true },
+  { paket = "a51", zustand = "einstellungen-*", behaelter = "sheet", selbst = true },
+  { paket = "e40", zustand = "einstellungen-aussehen", behaelter = "sheet", rest = true },
+  { paket = "e40", zustand = "einstellungen-bedien", behaelter = "sheet", rest = true },
+  { paket = "e41", zustand = "einstellungen-tasten", behaelter = "sheet", rest = true },
+  { paket = "e42", zustand = "einstellungen-hilfe", behaelter = "sheet", rest = true },
+  { paket = "e43", zustand = "einstellungen-neue", behaelter = "sheet", rest = true },
+  { paket = "e44", zustand = "einstellungen-ueber", behaelter = "sheet", rest = true },
+
+  # ---------- Aufgeklapptes und große Ansichten ----------
+  { paket = "b27", zustand = "aussuchen-ordnerliste", behaelter = "pop", rest = true },
+  { paket = "c32", zustand = "text-hintergrund", behaelter = "pop", rest = true },
+  { paket = "c33", zustand = "text-umbruch", behaelter = "pop", rest = true },
+  { paket = "c34", zustand = "text-*", behaelter = "pop", rest = true },
+  { paket = "d36", zustand = "aehnliche-gross", behaelter = "sgr", rest = true },
+  { paket = "d39", zustand = "ansehen-gross", behaelter = "gross", rest = true },
+
+  # ---------- Kopfzeile ----------
+  { paket = "a18", zustand = "*", behaelter = "bar nav" },
+  { paket = "a18", zustand = "*", behaelter = "heim" },
+  { paket = "a18", zustand = "*", behaelter = "einst" },
+  { paket = "a18", zustand = "*", behaelter = "marke" },
+  { paket = "a18", zustand = "*", behaelter = "voll" },
+  { paket = "b27", zustand = "*", behaelter = "pop:ordner" },
+
+  # ---------- Start ----------
+  { paket = "b19", zustand = "start", behaelter = "*" },
+  { paket = "b19", zustand = "einstellungen-*", behaelter = "*" },
+
+  # ---------- Ordner ----------
+  { paket = "b21", zustand = "ordner-*", behaelter = "zeit" },
+  { paket = "b22", zustand = "ordner-*", behaelter = "tabs2" },
+  { paket = "b22", zustand = "ordner-*", behaelter = "karteR", selbst = true },
+  { paket = "b23", zustand = "ordner-ablage", behaelter = "karteR" },
+  { paket = "b23", zustand = "ordner-qualitaet", behaelter = "karteR" },
+  { paket = "b22", zustand = "ordner-*", behaelter = "karteR" },
+  { paket = "b20", zustand = "ordner-*", behaelter = "*" },
+
+  # ---------- Ähnliche, Ansehen, Abschluss ----------
+  { paket = "d36", zustand = "aehnliche*", behaelter = "H2" },
+  { paket = "d36", zustand = "aehnliche*", behaelter = "leise" },
+  { paket = "d36", zustand = "aehnliche*", behaelter = "sbild" },
+  { paket = "d36", zustand = "aehnliche*", behaelter = "wahl:*" },
+  { paket = "d36", zustand = "aehnliche*", behaelter = "bar unten" },
+  { paket = "d38", zustand = "ansehen*", behaelter = "*" },
+  { paket = "d37", zustand = "aussuchen-fertig", behaelter = "gross-ok" },
+  { paket = "d37", zustand = "aussuchen-fertig", behaelter = "H2" },
+  { paket = "d37", zustand = "aussuchen-fertig", behaelter = "leise" },
+  { paket = "d37", zustand = "aussuchen-fertig", behaelter = "bar unten" },
+
+  # ---------- Untere Leiste und Werkzeuge ----------
+  { paket = "b25", zustand = "*", behaelter = "zus z-crop", selbst = true },
+  { paket = "b25", zustand = "*", behaelter = "zus z-licht", selbst = true },
+  { paket = "b25", zustand = "*", behaelter = "zus z-text", selbst = true },
+  { paket = "c29", zustand = "zuschnitt-*", behaelter = "zus z-crop", breit = true },
+  { paket = "c31", zustand = "anpassen*", behaelter = "zus z-licht" },
+  { paket = "c32", zustand = "text-*", behaelter = "zus z-text", spalte = [0, 258] },
+  { paket = "c34", zustand = "text-*", behaelter = "zus z-text", spalte = [258, 426] },
+  { paket = "c32", zustand = "text-*", behaelter = "zus z-text", spalte = [426, 602] },
+  { paket = "c33", zustand = "text-*", behaelter = "zus z-text", spalte = [602, 888] },
+  { paket = "b25", zustand = "*", behaelter = "bar unten dock*", breit = true },
+
+  # ---------- Vorschauleiste und Hinweise ----------
+  { paket = "b26", zustand = "*", behaelter = "foto:*" },
+  { paket = "b26", zustand = "*", behaelter = "griff" },
+  { paket = "b27", zustand = "aussuchen-hinweis", behaelter = "bar unten" },
+
+  # ---------- Foto ----------
+  { paket = "c35", zustand = "vollansicht*", behaelter = "*" },
+  { paket = "c30", zustand = "zuschnitt-horizont", behaelter = "svg" },
+  { paket = "c29", zustand = "zuschnitt-*", behaelter = "karte auf", teil = "U" },
+  { paket = "c28", zustand = "zuschnitt-*", behaelter = "karte auf" },
+  { paket = "c31", zustand = "anpassen-vorher", behaelter = "vorh" },
+  { paket = "c32", zustand = "text-*", behaelter = "crop", teil = "SPAN" },
+  { paket = "b24", zustand = "*", behaelter = "karte*" },
+  { paket = "b24", zustand = "*", behaelter = "f" },
+  { paket = "b24", zustand = "*", behaelter = "glow *" },
+
+  # Zähler, zuletzt, weil auch andere Knöpfe zu „Ansehen“ führen
+  { paket = "b27", zustand = "*", behaelter = "go:ansehen" },
+]

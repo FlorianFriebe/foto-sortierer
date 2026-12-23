@@ -1,0 +1,18 @@
+//! Regeln und Rechnen. Kennt keine Dateien, kein Fenster und keine Uhr.
+
+pub mod anwenden;
+pub mod auswahl;
+pub mod befehl;
+pub mod einstellungen;
+pub mod gesten;
+pub mod groesse;
+pub mod gruppen;
+pub mod namen;
+pub mod rahmen;
+pub mod uebergabe;
+pub mod verlauf;
+pub mod zeitraum;
+pub mod zuschnitt;
+pub mod zustand;
+
+pub use anwenden::anwenden;

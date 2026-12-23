@@ -1,0 +1,9 @@
+# Referenzbilder rechnet nur der Linux-Rechner mit Lavapipe, damit sie überall gleich sind.
+output_path = "tests/bilder"
+threshold = 0.6
+max_failed_pixels = 0
+
+# Der Bildrechner von Windows rundet jede durchscheinende Lage für sich. Schatten bestehen aus zwei
+# Lagen und weichen deshalb um bis zu zwei von 255 Stufen ab (2,02). Drei Stufen (4,5) fallen auf.
+[windows]
+threshold = 2.5

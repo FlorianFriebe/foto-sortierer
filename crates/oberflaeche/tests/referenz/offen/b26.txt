@@ -1,0 +1,11 @@
+aussuchen foto:*
+aussuchen griff
+aussuchen-hinweis foto:*
+aussuchen-hinweis griff
+aussuchen-ohne-vorschau griff
+aussuchen-ordnerliste foto:*
+aussuchen-ordnerliste griff
+aussuchen-wischen-ja foto:*
+aussuchen-wischen-ja griff
+aussuchen-wischen-nein foto:*
+aussuchen-wischen-nein griff

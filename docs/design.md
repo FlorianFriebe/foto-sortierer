@@ -48,9 +48,10 @@ dunkel `#00000040`). `sch` ist `0 1 2 #00000014` und `0 10 28 -6 #0000002b`, dun
 
 - Inter in 400, 500, 600. Grundgröße 14, Überschrift 22/600, Kartenüberschrift 20, klein 12 und 13. Zahlen gleich breit.
 - Knöpfe und Felder 40 hoch mit Ecken 12, Leisten Ecken 18, Karten 22, Fotos 14 (Einstellung: 0, 14 oder 28). Beim Drücken werden Knöpfe runder und auf 96 % kleiner.
-- Symbole: Phosphor in 20 Punkten, kräftige Linie. Gewähltes wird **sofort** gefüllt gezeigt, ohne Füllbewegung. Kreuz ohne Kasten.
+- Symbole: Phosphor in 20 Punkten, kräftige Linie. Gewähltes wird **sofort** gefüllt gezeigt, ohne Füllbewegung. Werkzeuge und Umschaltungen behalten dabei die Linie, nur ihre Fläche wechselt. Kreuz ohne Kasten.
 - Tastenhinweis: 19 hoch, Ecken 6, 11/600, Grund 11 % der Schriftfarbe. Abschaltbar.
-- Regler: Balken 20 hoch mit Ecken 10, gefüllter Teil in Akzent, senkrechter Strich als Griff. Regler mit Minuswerten füllen ab der Mitte. Der Wert daneben ist ein Eingabefeld. Doppelklick setzt auf den Ausgangswert. Nahe 0 rastet er ein.
+- Regler: Balken 12 hoch, in der unteren Leiste 10, in schmalen Spalten 8, mit Ecken 6, gefüllter Teil in Akzent, senkrechter Strich als Griff. Regler mit Minuswerten füllen ab der Mitte. Der Wert daneben ist ein Eingabefeld. Doppelklick setzt auf den Ausgangswert. Beim Ziehen rastet er nahe 0 ein.
+- Jedes Bauteil in jedem Zustand (normal, überfahren, gedrückt, mit Tastatur gewählt, gesperrt) steht in `docs/design/teile`, erzeugt mit `node tools/design/teile.js`.
 
 ## 4. Bewegung
 
@@ -84,8 +85,9 @@ Referenz `ordner-*`. Links Ordnerkacheln und Zeitraum, rechts die Karte mit vier
 ### Aussuchen
 Referenz `aussuchen*`. Oben links Haus und Ordner, Mitte die drei Schritte, rechts Zähler, Vollansicht, Zahnrad. In der Mitte das Foto. Darunter Griff, Vorschauleiste und die untere Leiste.
 - Untere Leiste, höchstens 904 breit: Rückgängig, Drehen, Quer/Hochkant · **Nein** und **Ja** · Zuschnitt, Anpassen, Text. Werkzeuge öffnen sich **in** dieser Leiste. Es gibt kein Fenster neben dem Bild.
+  Höhe 70, mit Zuschnitt oder Anpassen 196, mit Text 254. Die Knöpfe bleiben dabei stehen, der alte Inhalt blendet in 140 ms aus, der neue ein. Schließen läuft denselben Weg zurück. Sind Namen ausgeschaltet, stehen sie im Hinweis beim Überfahren. Eine selbst vergebene Taste, die nicht auf den Knopf passt, fehlt dort.
 - Das nächste Foto liegt dahinter, stark zurückgenommen (90 % Grundfarbe darüber, 3 weich, 35 % Sättigung), und wird beim Wischen deutlicher.
-- Farbschein beim Wischen: rechts grün, links rot, höchstens 20 % Deckkraft × 0,75.
+- Farbschein beim Wischen: rechts grün, links rot, am Rand höchstens 75 % Deckkraft, ab 170 Punkten Weg. Nach innen klingt er auf 30 % der Fensterbreite aus.
 - Vorschauleiste schwebt ohne Kasten. Nur der Strich in der Mitte klappt sie ein oder aus. Ziehen am Strich ändert die Höhe von 30 bis 130, unter 18 klappt sie zu. Vor jedem neuen Ordner steht ein Trennstrich. Ist das aktuelle Foto aus dem Blick gescrollt, erscheint „Zum aktuellen Foto“.
 
 ### Zuschnitt
@@ -125,9 +127,9 @@ Referenz `einstellungen-*`. Links sechs Bereiche, rechts Zeilen im Raster: Text 
 | Eingabe | Wirkung | Grenze |
 |---|---|---|
 | Foto ziehen | Ja rechts, Nein links | 110 Punkte, oder 45 Punkte bei über 0,7 Punkten je ms |
-| Zwei Finger seitlich | wie Ziehen, auch im Zuschnitt | 190 Punkte, danach gesperrt, bis die Bewegung endet oder neu ansetzt |
+| Zwei Finger seitlich | wie Ziehen, auch im Zuschnitt | 190 Punkte, danach gesperrt, bis die Bewegung endet oder nach dem Abklingen neu ansetzt. Ein Schwung entscheidet genau ein Foto |
 | Zwei Finger hoch oder runter, Mausrad | Zoom im Zuschnitt | Faktor `exp(-Δ·0,004)` |
-| Zwei Finger spreizen, Strg + Mausrad | öffnet den Zuschnitt und zoomt | Faktor `exp(-Δ·0,01)` |
+| Zwei Finger spreizen, Strg + Mausrad | öffnet den Zuschnitt und zoomt | Faktor `exp(-Δ·0,0015)`, eingestellt nach einer Touchpad-Aufzeichnung: Windows meldet das Spreizen in Rasten zu 100 Punkten |
 | Doppeltippen | öffnet oder schließt den Zuschnitt | 400 ms |
 | Doppeltippen und halten | greift den Ausschnitt; außen an einer Ecke ändert es die Größe | Ecke: über 30 % aus der Mitte in beide Richtungen |
 | in der Vorschauleiste wischen | blättert nur dort | eine Geste gehört 180 ms lang dem Bereich, in dem sie begann |
