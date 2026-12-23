@@ -158,9 +158,15 @@ fn jahre_und_monate_mit_der_tastatur() {
     taste(&mut p, Key::Enter);
     assert_eq!(zeit(&p).jahr, 2024);
     sichtbar(&p, "2 von 11 Fotos");
-    klick(&mut p, "Monat");
+    p.get_by_label("Monat").focus();
+    p.run();
+    taste(&mut p, Key::Enter);
     taste(&mut p, Key::Tab);
     taste(&mut p, Key::Tab);
+    assert!(
+        p.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Monat")
+            .is_focused()
+    );
     taste(&mut p, Key::Enter);
     taste(&mut p, Key::ArrowDown);
     taste(&mut p, Key::Enter);
@@ -200,9 +206,14 @@ fn klein_und_viele_jahre_bis_zur_letzten_saeule() {
     let klein = vec2(980.0, 588.0);
     p.set_size(klein);
     p.run();
+    p.get_by_label("Aus welcher Zeit?").focus();
+    p.run();
+    assert!(p.get_by_label("Alle").is_focused());
     p.get_by_label("Januar 1980, 1 Foto").focus();
     p.run();
+    assert!(p.get_by_label("Januar 1980, 1 Foto").is_focused());
     taste(&mut p, Key::End);
+    assert!(p.get_by_label("Dezember 2025, 1 Foto").is_focused());
     taste(&mut p, Key::Enter);
     assert_eq!((zeit(&p).jahr, zeit(&p).monat), (2025, 12));
     let ende = p.get_by_label("Dezember 2025, 1 Foto").rect();
@@ -223,4 +234,85 @@ fn klein_und_viele_jahre_bis_zur_letzten_saeule() {
     }
     taste(&mut p, Key::Escape);
     assert!(p.query_by_label("Voriger Monat").is_none());
+}
+
+#[test]
+fn ohne_aufnahmedaten_bleibt_alle_erreichbar() {
+    let mut p = probe();
+    for foto in p.state_mut().bestand.values_mut().flatten() {
+        foto.aufnahme_bekannt = false;
+    }
+    p.run();
+    klick(&mut p, "Letztes Jahr");
+    sichtbar(&p, "0 von 11 Fotos");
+    sichtbar(&p, "11 Fotos ohne Aufnahmedatum");
+    sichtbar(&p, "3 Ordner, 0 Fotos im Zeitraum");
+    assert!(p.query_by_label(JULI).is_none());
+    klick(&mut p, "Alle");
+    sichtbar(&p, "3 Ordner, 11 Fotos");
+}
+
+#[test]
+fn ungueltiger_tag_offene_grenze_und_schaltjahr() {
+    let mut p = probe();
+    klick(&mut p, "Eigener");
+    let vorher = zeit(&p);
+    klick(&mut p, "Bis");
+    p.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    p.event(Event::Text("31.02.2025".into()));
+    taste(&mut p, Key::Enter);
+    assert_eq!(zeit(&p), vorher);
+    klick(&mut p, "Bis");
+    p.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    taste(&mut p, Key::Backspace);
+    taste(&mut p, Key::Tab);
+    assert_eq!(zeit(&p).bis, None);
+    sichtbar(&p, "9 von 11 Fotos");
+    klick(&mut p, "Von");
+    p.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    p.event(Event::Text("29.02.2024".into()));
+    taste(&mut p, Key::Enter);
+    assert_eq!(zeit(&p).von, NaiveDate::from_ymd_opt(2024, 2, 29));
+    klick(&mut p, "Kalender für Von");
+    taste(&mut p, Key::ArrowRight);
+    taste(&mut p, Key::Space);
+    assert_eq!(zeit(&p).von, NaiveDate::from_ymd_opt(2024, 3, 1));
+}
+
+#[test]
+fn listen_mit_maus_und_leerer_monat_per_taste() {
+    use egui::accesskit::Role;
+    let mut p = probe();
+    klick(&mut p, "Monat");
+    p.get_by_role_and_label(Role::ComboBox, "Monat").click();
+    p.run();
+    klick(&mut p, "September");
+    sichtbar(&p, "2 von 11 Fotos");
+    p.get_by_role_and_label(Role::ComboBox, "Jahr").click();
+    p.run();
+    klick(&mut p, "2024");
+    sichtbar(&p, "0 von 11 Fotos");
+    p.get_by_label("August 2024, 1 Foto").focus();
+    p.run();
+    taste(&mut p, Key::ArrowRight);
+    taste(&mut p, Key::Space);
+    assert_eq!((zeit(&p).jahr, zeit(&p).monat), (2024, 9));
+    taste(&mut p, Key::ArrowLeft);
+    taste(&mut p, Key::Enter);
+    sichtbar(&p, "1 von 11 Fotos");
+}
+
+#[test]
+fn mit_umschalt_ueber_drei_monate() {
+    let mut p = probe();
+    p.get_by_label(SEPTEMBER).focus();
+    p.run();
+    for _ in 0..2 {
+        p.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
+        p.run();
+    }
+    assert_eq!(zeit(&p).art, ZeitraumArt::Eigener);
+    assert_eq!(zeit(&p).von, NaiveDate::from_ymd_opt(2025, 7, 1));
+    assert_eq!(zeit(&p).bis, NaiveDate::from_ymd_opt(2025, 9, 30));
+    sichtbar(&p, "8 von 11 Fotos");
 }

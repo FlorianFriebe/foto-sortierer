@@ -80,6 +80,26 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             30.0 + HISTOGRAMM
         };
     let (_, karte) = ui.allocate_space(vec2(ui.available_width(), hoehe));
+    // Nach der Wahl können die Kacheln darüber eine Zeile höher sein.
+    // Erst im nächsten Bild steht fest, wo der untere Rand dann liegt.
+    let zeigen = ui.scope_id().with(("zeitraum", &a.id.0));
+    if ui.data_mut(|d| d.remove_temp::<bool>(zeigen)).is_some() {
+        ui.scroll_to_rect(karte, None);
+    }
+    if !ui.is_rect_visible(karte) {
+        // Die Höhe bleibt beim Rollen erhalten. Tab erreicht den ersten Schalter
+        // auch dann, wenn noch die ganze Karte unter dem Fensterrand liegt.
+        let anfang = ui.interact(
+            karte,
+            teile::id("zart:Alle"),
+            Sense::focusable_noninteractive(),
+        );
+        anfang.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Aus welcher Zeit?"));
+        if anfang.gained_focus() {
+            anfang.scroll_to_me(None);
+        }
+        return;
+    }
     flaeche(ui.painter(), karte, 22.0, f.flaeche, Tiefe::Kante, &f);
     melden(ui.ctx(), || {
         Merkmal::neu("zeit", karte).grund(f.flaeche).ecken(22.0)
@@ -95,7 +115,10 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         .schreiben(ui, ui.painter(), kopf, Align::Min, "Aus welcher Zeit?");
     let leise = Schrift::neu(GRUND, Schnitt::Normal, f.leise);
     let zahl = format!("{gewaehlt} von {}", super::fotozahl(anzahl));
-    leise.schreiben(ui, ui.painter(), kopf, Align::Max, &zahl);
+    // Inter hat hier feste Ziffernbreiten, in der Vorlage stehen die Zahlen enger.
+    leise
+        .gesperrt(-0.035)
+        .schreiben(ui, ui.painter(), kopf, Align::Max, &zahl);
     let arten = ARTEN.map(|(_, text)| Teil::text(text));
     let index = ARTEN
         .iter()
@@ -137,13 +160,14 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             super::fotozahl(ohne)
         );
         leise.schreiben(ui, ui.painter(), lage, Align::Min, &text);
-        ui.interact(lage, ui.id().with("ohne"), Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+        ui.interact(lage, ui.scope_id().with("ohne"), Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
     }
     if !monate.is_empty() {
         histogramm(ui, &monate, &mut zeit);
     }
     if zeit != a.zeitraum {
+        ui.data_mut(|d| d.insert_temp(zeigen, true));
         blatt.befehl(Befehl::ZeitraumSetzen(zeit));
     }
 }
@@ -208,6 +232,7 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
     let mut fokus = false;
     let aus = ScrollArea::horizontal()
         .id_salt("monate")
+        .animated(false)
         .scroll_source(ScrollSource::SCROLL_BAR | ScrollSource::MOUSE_WHEEL)
         .show_viewport(ui, |ui, sicht| {
             let (_, reihe) = ui.allocate_space(vec2(n * schritt - LUECKE, HISTOGRAMM));
@@ -254,38 +279,28 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
                         *zeit = zeit.aus_monaten(m.monat, monate[j].monat);
                     }
                 }
-                if antwort.has_focus() {
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            antwort.id,
-                            EventFilter {
-                                horizontal_arrows: true,
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    let ziel = ui.input_mut(|e| {
-                        if e.consume_key(Modifiers::NONE, Key::Home) {
-                            Some(0)
-                        } else if e.consume_key(Modifiers::NONE, Key::End) {
-                            Some(monate.len() - 1)
-                        } else if e.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                            Some(i.saturating_sub(1))
-                        } else if e.consume_key(Modifiers::NONE, Key::ArrowRight) {
-                            Some((i + 1).min(monate.len() - 1))
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(j) = ziel {
-                        ui.scroll_to_rect_animation(
-                            lage(j),
-                            None,
-                            egui::style::ScrollAnimation::none(),
-                        );
-                        ui.memory_mut(|m| m.request_focus(teile::id(&teil(j))));
-                        ui.ctx().request_repaint();
+                if antwort.has_focus()
+                    && let Some((j, erweitern)) = monatsziel(ui, i, monate.len())
+                {
+                    let anker = ui.scope_id().with("anfang");
+                    if erweitern {
+                        let von = ui
+                            .data(|d| d.get_temp::<(Monat, Monat)>(anker))
+                            .filter(|(_, bis)| *bis == m.monat && zeit.art == ZeitraumArt::Eigener)
+                            .map_or(m.monat, |(von, _)| von);
+                        let bis = monate[j].monat;
+                        ui.data_mut(|d| d.insert_temp(anker, (von, bis)));
+                        *zeit = zeit.aus_monaten(von, bis);
+                    } else {
+                        ui.data_mut(|d| d.remove::<(Monat, Monat)>(anker));
                     }
+                    ui.scroll_to_rect_animation(
+                        lage(j),
+                        None,
+                        egui::style::ScrollAnimation::none(),
+                    );
+                    ui.memory_mut(|m| m.request_focus(teile::id(&teil(j))));
+                    ui.ctx().request_repaint();
                 }
                 knoepfe.push((i, antwort.on_hover_text(name)));
             }
@@ -300,6 +315,26 @@ fn histogramm(ui: &mut Ui, monate: &[Saeule], zeit: &mut Zeitraum) {
     if fokus {
         ui.scroll_to_rect(aus.inner_rect, None);
     }
+}
+
+/// Mit Umschalt wird die Auswahl wie beim Ziehen vom Ausgangsmonat aus erweitert.
+fn monatsziel(ui: &Ui, i: usize, n: usize) -> Option<(usize, bool)> {
+    ui.input_mut(|e| {
+        for (taste, ziel) in [
+            (Key::Home, 0),
+            (Key::End, n - 1),
+            (Key::ArrowLeft, i.saturating_sub(1)),
+            (Key::ArrowRight, (i + 1).min(n - 1)),
+        ] {
+            if e.consume_key(Modifiers::SHIFT, taste) {
+                return Some((ziel, true));
+            }
+            if e.consume_key(Modifiers::NONE, taste) {
+                return Some((ziel, false));
+            }
+        }
+        None
+    })
 }
 
 fn saeule(ui: &Ui, antwort: &Response, m: Saeule, maximum: usize, an: bool, erste: bool) {
@@ -404,10 +439,10 @@ fn datum(ui: &mut Ui, zeile: Rect, zeit: &mut Zeitraum, heute: NaiveDate, von: b
     );
 
     let feld = teile::id(teil);
-    let speicher = ui.id().with(teil);
+    let speicher = ui.scope_id().with(teil);
     super::karte::verlauf_beginnen(ui.ctx(), teil);
     let mut text = ui
-        .memory(|m| m.has_focus(feld))
+        .memory(|m| m.had_focus_last_frame(feld))
         .then(|| ui.data(|d| d.get_temp::<String>(speicher)))
         .flatten()
         .unwrap_or_else(|| {
@@ -425,25 +460,27 @@ fn datum(ui: &mut Ui, zeile: Rect, zeit: &mut Zeitraum, heute: NaiveDate, von: b
             .leer("TT.MM.JJJJ"),
     );
     let mut neu = None;
+    let tag = text
+        .rsplit('.')
+        .next()
+        .filter(|s| s.len() == 4)
+        .and_then(|_| NaiveDate::parse_from_str(&text, "%d.%m.%Y").ok());
+    if antwort.changed() && tag.is_some() {
+        neu = Some(tag);
+    }
     if antwort.has_focus() {
-        ui.data_mut(|d| d.insert_temp(speicher, text.clone()));
-    }
-    if antwort.changed() || antwort.lost_focus() {
-        if text.is_empty() && antwort.lost_focus() {
-            neu = Some(None);
-        } else if text.rsplit('.').next().is_some_and(|s| s.len() == 4)
-            && let Ok(tag) = NaiveDate::parse_from_str(&text, "%d.%m.%Y")
-        {
-            neu = Some(Some(tag));
+        if !text.is_empty() && tag.is_none() {
+            ui.painter()
+                .hline(eingabe.x_range(), eingabe.bottom() - 2.0, (2.0, f.rot));
+            antwort.on_hover_text("Gib ein gültiges Datum ein, zum Beispiel 24.12.2026.");
         }
-    }
-    if antwort.has_focus()
-        && !text.is_empty()
-        && NaiveDate::parse_from_str(&text, "%d.%m.%Y").is_err()
-    {
-        ui.painter()
-            .hline(eingabe.x_range(), eingabe.bottom() - 2.0, (2.0, f.rot));
-        antwort.on_hover_text("Gib ein gültiges Datum ein, zum Beispiel 24.12.2026.");
+        ui.data_mut(|d| d.insert_temp(speicher, text));
+    } else if antwort.lost_focus() {
+        if text.is_empty() {
+            neu = Some(None);
+        }
+        ui.data_mut(|d| d.remove::<String>(speicher));
+        ui.ctx().request_repaint();
     }
 
     let knopf = Rect::from_min_size(lage.right_top() - vec2(40.0, 0.0), vec2(40.0, 40.0));
