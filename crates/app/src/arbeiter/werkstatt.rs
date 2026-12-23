@@ -7,6 +7,7 @@ use ablage::ausgabe::Bild;
 use ablage::zwischen::{Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::auswerten;
+use bild::fingerabdruck::fingerabdruck;
 use bild::laden::{Bedarf, Foto, Fremdbild, Fremdfehler, Ladefehler};
 use bild::schreiben::{Packen, packen};
 use bild::text::Angaben;
@@ -29,6 +30,10 @@ pub trait Werkstatt: Send + Sync + 'static {
         zwischen: &Zwischen,
         foto: &FotoInfo,
     ) -> Result<(Vorschau, Option<Kopf>), Ladefehler>;
+    /// Fingerabdruck aus dem Vorschaubild, dazu die Maße, wenn das Foto dafür gelesen wurde
+    fn abdruck(&self, zwischen: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)>;
+    /// Schärfe für den Vergleich ähnlicher Fotos
+    fn schaerfe(&self, pfad: &Path) -> Option<f32>;
     /// Das fertige JPEG für den Zielordner
     fn fertig(&self, auswahl: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String>;
     /// Freier Platz in Bytes
@@ -85,6 +90,17 @@ impl Werkstatt for Echt {
         foto: &FotoInfo,
     ) -> Result<(Vorschau, Option<Kopf>), Ladefehler> {
         zwischen.vorschau(foto, &fremd)
+    }
+
+    fn abdruck(&self, zwischen: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)> {
+        let (klein, kopf) = zwischen.vorschau(foto, &fremd).ok()?;
+        let bild = RgbImage::from_raw(klein.breite, klein.hoehe, klein.rgb)?;
+        Some((fingerabdruck(&bild), kopf))
+    }
+
+    fn schaerfe(&self, pfad: &Path) -> Option<f32> {
+        let foto = self.laden(pfad, auswerten::SEITE_SCHAERFE).ok()?;
+        Some(auswerten::schaerfe(&foto.bild))
     }
 
     fn fertig(&self, auswahl: &Auswahl, fertig: &Bild) -> Result<Vec<u8>, String> {

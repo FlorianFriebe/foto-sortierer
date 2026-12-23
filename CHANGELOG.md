@@ -20,6 +20,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Fotos auswerten: Vorschlag für den Ausschnitt, der Gesichter schützt, Schärfe im Vergleich, Horizont, Farben aus dem Foto
 - Fertige Bilder: Zuschnitt, Drehen und Begradigen, Licht, Rand bei „Ganz“, JPEG mit Qualität, Höchstgröße und Aufnahmedatum
 - Text im Bild: Datum, Ort und Notiz in vier Schriften, mit Umbruch, Silbentrennung, Blocksatz und fünf Hintergründen
+- Ähnliche Fotos werden im Hintergrund zusammengefasst, doppelte erkannt und verwackelte im Vergleich gefunden, beim nächsten Start ohne neues Rechnen
 - Oberfläche: Farbtafel mit fünf Akzenten in Hell und Dunkel, Inter, Phosphor-Symbole, federnde Bewegung
 - Vergleich mit der Vorlage: Jede fertige Ansicht wird Teil für Teil mit den freigegebenen Bildern abgeglichen
 - Bauteile wie im Prototyp: Knöpfe, Umschaltungen, Regler, Felder, Listen, Karten, Fortschritt und Fotos, dazu eine Musterseite
