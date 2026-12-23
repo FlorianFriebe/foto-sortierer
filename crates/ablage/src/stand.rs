@@ -165,19 +165,39 @@ impl Ablage {
             Ok(gelesen) => gelesen,
             Err(e) => return self.nicht_anfassen(pfad, &e, &mut geladen.meldungen),
         };
+        let ziel = Path::new(&geladen.einstellungen.zielordner);
         let mut auswahl = match gelesen {
-            Gelesen::Nichts => return,
-            Gelesen::Da(a) => a,
-            Gelesen::Vorige(a) => {
+            Gelesen::Nichts => {
+                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
+                    return;
+                };
                 geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
+                    "Der Stand von „{}“ war unvollständig und kommt jetzt aus {woher}.",
                     a.name
                 ));
                 a
             }
+            Gelesen::Da(a) => a,
+            Gelesen::Vorige(a) => {
+                if let Some((neuer, woher)) = self
+                    .aus_sicherung(ziel, &id)
+                    .filter(|(s, _)| s.geaendert > a.geaendert)
+                {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
+                        neuer.name
+                    ));
+                    neuer
+                } else {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
+                        a.name
+                    ));
+                    a
+                }
+            }
             Gelesen::Verloren => {
-                let ziel = Path::new(&geladen.einstellungen.zielordner);
-                let Some(a) = aus_kopie(ziel, &id) else {
+                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
                     geladen.meldungen.push(format!(
                         "Der Stand einer Auswahl war nicht mehr lesbar. Er liegt noch in {}.",
                         self.orte.auswahlen().display()
@@ -185,7 +205,7 @@ impl Ablage {
                     return;
                 };
                 geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war beschädigt und kommt jetzt aus der Kopie im Zielordner.",
+                    "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
                     a.name
                 ));
                 a
@@ -200,6 +220,45 @@ impl Ablage {
             |ziel, id| aus_kopie(Path::new(ziel), id).is_some(),
         );
         geladen.auswahlen.push(auswahl);
+    }
+
+    /// Vergleicht Kopie im Zielordner und eigenen Papierkorb und nimmt den Stand mit neuerem
+    /// `geaendert`.
+    fn aus_sicherung(&self, ziel: &Path, id: &AuswahlId) -> Option<(Auswahl, &'static str)> {
+        let kopie = aus_kopie(ziel, id);
+        let abgelegt = self.aus_abgelegt(id);
+        match (kopie, abgelegt) {
+            (Some(k), Some(a)) if a.geaendert > k.geaendert => Some((a, "dem Papierkorb")),
+            (Some(k), _) => Some((k, "der Kopie im Zielordner")),
+            (None, Some(a)) => Some((a, "dem Papierkorb")),
+            (None, None) => None,
+        }
+    }
+
+    /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
+    fn aus_abgelegt(&self, id: &AuswahlId) -> Option<Auswahl> {
+        for zusatz in [None, Some("neu"), Some("vorher")] {
+            let name = match zusatz {
+                None => format!("{}.json", id.0),
+                Some(z) => format!("{}.{z}.json", id.0),
+            };
+            let Ok(inhalt) = fs::read(self.orte.abgelegt().join(name)) else {
+                continue;
+            };
+            let Ok(wert) = serde_json::from_slice::<Value>(&inhalt) else {
+                continue;
+            };
+            if wert["version"]
+                .as_u64()
+                .is_some_and(|v| v > u64::from(FASSUNG))
+            {
+                continue;
+            }
+            if let Ok(a) = serde_json::from_value::<Auswahl>(wert) {
+                return Some(a);
+            }
+        }
+        None
     }
 
     pub fn einstellungen_sichern(&self, einstellungen: &Einstellungen) -> io::Result<()> {

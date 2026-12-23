@@ -399,7 +399,10 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
 
     let enter = kuerzel == Kuerzel::nur(Key::Enter) && !gehalten;
     match z.ansicht {
-        Ansicht::Start => None,
+        Ansicht::Start => match aktion {
+            Some(Aktion::Rueckgaengig) => Some(Befehl::Rueckgaengig),
+            _ => None,
+        },
         Ansicht::Ordner => match aktion {
             Some(Aktion::Rueckgaengig) => Some(Befehl::Rueckgaengig),
             _ => enter.then_some(Befehl::Starten),

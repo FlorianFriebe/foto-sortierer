@@ -51,6 +51,9 @@ impl Lauf<'_> {
         let Some(foto) = self.aktuell() else {
             return;
         };
+        if self.z.foto(&foto).is_none() {
+            return self.hinweis(Hinweis::FotoNichtDa);
+        }
         let vorher = self.ja_zahl();
         if entscheidung == Entscheidung::Ja {
             self.vorschlag_festhalten(&foto);
@@ -106,6 +109,9 @@ impl Lauf<'_> {
     }
 
     pub(super) fn rueckgaengig(&mut self) {
+        if self.z.ansicht == Ansicht::Start {
+            return self.start_rueckgaengig();
+        }
         if self.z.vergleich.is_some() {
             return;
         }
