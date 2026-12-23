@@ -9,6 +9,7 @@ use bild::aufnahme::Kopf;
 use bild::auswerten;
 use bild::laden::{Bedarf, Foto, Fremdbild, Fremdfehler, Ladefehler};
 use bild::schreiben::{Packen, packen};
+use bild::text::Angaben;
 use image::RgbImage;
 use kern::auswahl::Auswahl;
 use kern::rahmen::ausgabe;
@@ -101,7 +102,23 @@ impl Werkstatt for Echt {
         let foto = bild::laden::laden(&fertig.info.pfad, Bedarf::Mindestens(&seite), &fremd)
             .map_err(|e| e.to_string())?;
         let (_, ziel) = groesse(foto.groesse);
-        let gerechnet = bild::rechnen::rechnen(&foto, b, rahmen, ziel);
+        let mut gerechnet = bild::rechnen::rechnen(&foto, b, rahmen, ziel);
+        let angaben = Angaben {
+            datum: Some(foto.aufnahme.zeit.date()),
+            ort: &fertig.ort,
+            notiz: &b.notiz,
+        };
+        let verhaeltnis = ziel.0 as f32 / ziel.1.max(1) as f32;
+        let text = bild::text::fuer_foto(
+            &auswahl.text,
+            fertig.stil.as_ref(),
+            b.textplatz,
+            &angaben,
+            verhaeltnis,
+        );
+        if let Some(text) = text {
+            text.zeichnen(&mut gerechnet);
+        }
         let ablage = &auswahl.ablage;
         let wie = Packen {
             qualitaet: ablage.qualitaet,

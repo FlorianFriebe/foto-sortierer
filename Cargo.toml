@@ -22,13 +22,17 @@ egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
 egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
 fast_image_resize = { version = "6", features = ["rayon"] }
+fontique = "0.14"
+hypher = { version = "0.1", default-features = false, features = ["alloc", "german"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 jpeg-encoder = "0.7"
 kamadak-exif = "0.6"
 moxcms = "0.8"
+parley = "0.14"
 rayon = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+swash = "0.2"
 tempfile = "3"
 thiserror = "2"
 toml = "1"
@@ -58,6 +62,10 @@ fast_image_resize = { opt-level = 3 }
 image = { opt-level = 3 }
 jpeg-encoder = { opt-level = 3 }
 moxcms = { opt-level = 3 }
+parley = { opt-level = 3 }
+parley_engine = { opt-level = 3 }
+swash = { opt-level = 3 }
+zeno = { opt-level = 3 }
 zune-core = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
 
