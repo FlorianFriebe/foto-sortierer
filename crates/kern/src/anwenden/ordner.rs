@@ -1,5 +1,8 @@
 //! Ordner der Auswahl.
 
+use std::collections::HashSet;
+use std::path::PathBuf;
+
 use super::Lauf;
 use crate::auswahl::{AuswahlId, Entscheidung, FotoId, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
@@ -14,7 +17,7 @@ impl Lauf<'_> {
             Befehl::OrdnerHinzufuegen(pfade) => {
                 let neu_fuer = self.z.aktiv().map(|a| a.id.clone());
                 if neu_fuer.is_some() {
-                    for pfad in pfade {
+                    for pfad in ohne_geschwister(pfade) {
                         self.auftrag(Auftrag::OrdnerLesen {
                             pfad,
                             neu_fuer: neu_fuer.clone(),
@@ -156,6 +159,22 @@ impl Lauf<'_> {
             }
         }
     }
+}
+
+/// Von Fotos aus demselben Ordner nur das erste: Es zählt ohnehin der Ordner. Sonst liest das
+/// Programm ihn für jedes gezogene Foto noch einmal.
+fn ohne_geschwister(mut pfade: Vec<PathBuf>) -> Vec<PathBuf> {
+    // Was hier fehlt, wird nur öfter gelesen. Welche Fotos zählen, entscheidet `ablage::suche`.
+    const FOTOS: [&str; 7] = ["jpg", "jpeg", "png", "heic", "webp", "tif", "tiff"];
+    let mut ordner = HashSet::new();
+    pfade.retain(|pfad| {
+        let foto = pfad.extension().is_some_and(|e| {
+            let hat = |endung: &&str| e.eq_ignore_ascii_case(endung);
+            FOTOS.iter().any(hat)
+        });
+        !foto || ordner.insert(pfad.parent().map(PathBuf::from))
+    });
+    pfade
 }
 
 /// Fotos kommen nach Aufnahmezeit, bei gleicher Zeit nach dem Namen.
