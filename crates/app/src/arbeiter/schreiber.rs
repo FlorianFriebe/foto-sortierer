@@ -27,6 +27,9 @@ pub(super) struct Abgleich {
     pub auswahl: Auswahl,
     pub bilder: Vec<Bild>,
     pub neu_zaehlen: bool,
+    /// Manche Aufnahmezeit kommt noch. Durchgezählt wird erst danach, sonst stimmt die Reihenfolge
+    /// nicht.
+    pub zeiten_fehlen: bool,
 }
 
 struct Wartend {
@@ -313,6 +316,7 @@ impl<W: Werkstatt> Schreiber<W> {
                     auswahl,
                     bilder,
                     neu_zaehlen,
+                    zeiten_fehlen,
                 } = *abgleich;
                 let id = auswahl.id.clone();
                 if neu_zaehlen {
@@ -331,8 +335,9 @@ impl<W: Werkstatt> Schreiber<W> {
                     jetzt,
                     gleichzeitig: self.gleichzeitig,
                 };
-                let ergebnis = abgleichen(&auswahl, &bilder, nachzaehlen.contains(&id), &umgebung);
-                if ergebnis.fehler.is_none() {
+                let zaehlen = nachzaehlen.contains(&id) && !zeiten_fehlen;
+                let ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                if zaehlen && ergebnis.fehler.is_none() {
                     // Umbenannt wird vor dem Rechnen, das gilt also auch nach einem Abbruch.
                     nachzaehlen.remove(&id);
                 }

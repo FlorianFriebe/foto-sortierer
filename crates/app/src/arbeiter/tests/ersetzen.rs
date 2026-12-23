@@ -1,6 +1,6 @@
 //! „Ordner suchen“: Ein Quellordner ist umgezogen. Je Regel ein Test mit echten Dateien.
 
-use kern::auswahl::{Baustein, FotoStand, OrdnerWahl};
+use kern::auswahl::{FotoStand, OrdnerWahl};
 use kern::befehl::Hinweis;
 use kern::zustand::StartSchritt;
 
