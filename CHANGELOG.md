@@ -14,7 +14,9 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - `probe.exe`: Touchpad-Probe in fünf Schritten, legt eine Textdatei mit den Fingerbewegungen neben sich ab. Wischen und Spreizen sind danach eingestellt
 - Stand und Einstellungen werden laufend gesichert, die vorige Fassung bleibt erhalten; das Programm läuft nur einmal
 - Fotos lesen: JPG, PNG, WebP, BMP, TIFF, GIF, dazu HEIC und AVIF über Windows. Aufrecht, in den richtigen Farben, mit Aufnahmedatum und verständlichen Fehlern
+- Fotos auswerten: Vorschlag für den Ausschnitt, der Gesichter schützt, Schärfe im Vergleich, Horizont, Farben aus dem Foto
 - Oberfläche: Farbtafel mit fünf Akzenten in Hell und Dunkel, Inter, Phosphor-Symbole, federnde Bewegung
+- Vergleich mit der Vorlage: Jede fertige Ansicht wird Teil für Teil mit den freigegebenen Bildern abgeglichen
 
 ### Entfallen
 
