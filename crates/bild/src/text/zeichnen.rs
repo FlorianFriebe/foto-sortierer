@@ -18,6 +18,8 @@ use super::weich::Weich;
 const FETTER: f32 = 1.0 / 64.0;
 /// Ecken des Kastens, als Vielfaches der Schriftgröße
 const ECKE: f32 = 0.5;
+/// So viele Punkte werden in einem Zug mit der Unschärfe gemischt.
+const BLOCK: usize = 64;
 
 thread_local! {
     static STIFT: RefCell<ScaleContext> = RefCell::new(ScaleContext::new());
@@ -160,9 +162,16 @@ impl Satz {
                 zeilen(bild, feld, |y, punkte| {
                     let deckung = self.verlauf((y + feld.y) as f32 + 0.5, hoehe as f32);
                     let reihe = weich.reihe(y + feld.y - oben);
-                    for (x, punkt) in punkte.iter_mut().enumerate() {
-                        for (wert, neu) in punkt.iter_mut().zip(reihe(x)) {
-                            *wert = gemischt(*wert, neu, deckung);
+                    // Erst alle Farben eines Blocks holen, dann mischen: So rechnet der Prozessor
+                    // mehrere Werte auf einmal
+                    let mut farben = [[0.0; 3]; BLOCK];
+                    for (i, block) in punkte.chunks_mut(BLOCK).enumerate() {
+                        for (j, farbe) in farben[..block.len()].iter_mut().enumerate() {
+                            *farbe = reihe(i * BLOCK + j);
+                        }
+                        let werte = block.as_flattened_mut().iter_mut();
+                        for (wert, neu) in werte.zip(farben.as_flattened()) {
+                            *wert = gemischt(*wert, *neu, deckung);
                         }
                     }
                 });
@@ -337,7 +346,102 @@ fn mischen(punkt: &mut [u8; 3], farbe: Farbe, deckung: f32) {
     }
 }
 
+/// `neu` liegt zwischen 0 und 255, `deckung` zwischen 0 und 1.
 fn gemischt(alt: u8, neu: f32, deckung: f32) -> u8 {
     let alt = f32::from(alt);
-    (alt + (neu - alt) * deckung + 0.5) as u8
+    abgeschnitten(alt + (neu - alt) * deckung + 0.5)
+}
+
+/// Dasselbe wie `wert as u8` für 0 bis unter 256. Mit `as` rechnet der Prozessor jeden Wert
+/// einzeln, so mehrere auf einmal.
+fn abgeschnitten(wert: f32) -> u8 {
+    // Ab hier gibt es keine Nachkommastellen mehr, die Ganzzahl steht in den unteren Bits
+    const GANZ: f32 = 8_388_608.0;
+    let gerundet = wert + GANZ;
+    let zu_viel = u32::from(gerundet - GANZ > wert);
+    gerundet.to_bits().wrapping_sub(zu_viel) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use image::Rgb;
+    use kern::auswahl::TextStil;
+
+    use super::super::setzen;
+    use super::*;
+
+    #[test]
+    fn abgeschnitten_wie_umgewandelt() {
+        // Jede Zahl von 0,25 bis unter 256. Beim Mischen kommt mindestens 0,5 heraus.
+        let falsch = (0.25_f32.to_bits()..256.0_f32.to_bits())
+            .into_par_iter()
+            .map(f32::from_bits)
+            .find_any(|wert| abgeschnitten(*wert) != *wert as u8);
+        assert_eq!(falsch, None);
+    }
+
+    /// Der unscharfe Hintergrund, jeder Punkt für sich gemischt.
+    fn einzeln(satz: &Satz, bild: &mut RgbImage, punkte: f32) {
+        let (breite, hoehe) = (bild.width() as usize, bild.height() as usize);
+        let weite = f32::from(satz.stil.staerke) / 100.0 * 3.5 * punkte;
+        let feld = satz.verlaufsfeld(breite, hoehe);
+        if weite < 0.05 || feld.hoehe == 0 {
+            return;
+        }
+        let rand = (weite * 3.0).ceil() as usize;
+        let oben = feld.y.saturating_sub(rand);
+        let unten = (feld.y + feld.hoehe + rand).min(hoehe);
+        let foto = bild.clone();
+        let weich = Weich::neu(breite, unten - oben, weite, |y| {
+            let foto = &foto;
+            move |x| foto.get_pixel(x as u32, (y + oben) as u32).0.map(f32::from)
+        });
+        for y in feld.y..feld.y + feld.hoehe {
+            let deckung = satz.verlauf(y as f32 + 0.5, hoehe as f32);
+            let reihe = weich.reihe(y - oben);
+            for x in 0..breite {
+                let punkt = &mut bild.get_pixel_mut(x as u32, y as u32).0;
+                for (wert, neu) in punkt.iter_mut().zip(reihe(x)) {
+                    let alt = f32::from(*wert);
+                    *wert = (alt + (neu - alt) * deckung + 0.5) as u8;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unschaerfe_wie_einzeln_gemischt() {
+        // Schmaler als ein Block, genau einer, knapp daneben und mehrere
+        for (breite, hoehe) in [(1, 1), (7, 40), (64, 48), (65, 90), (331, 217), (640, 360)] {
+            // Harte Kanten, dazu ganz Schwarz und ganz Weiß
+            let foto = RgbImage::from_fn(breite, hoehe, |x, y| {
+                let bunt = [(x * 7 + y * 3) % 256, x * y % 256, 255 - y % 256];
+                Rgb(match (x / 9 + y / 5) % 3 {
+                    0 => [0; 3],
+                    1 => [255; 3],
+                    _ => bunt.map(|wert| wert as u8),
+                })
+            });
+            for platz in [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]] {
+                for (staerke, weit) in [(0, 40), (1, 100), (20, 13), (60, 40), (100, 100), (60, 0)]
+                {
+                    let stil = TextStil {
+                        hintergrund: Hintergrund::Unschaerfe,
+                        staerke,
+                        hoehe: weit,
+                        ..TextStil::default()
+                    };
+                    let satz = setzen("Am Meer", &stil, platz, breite as f32 / hoehe as f32);
+                    let (mut ist, mut soll) = (foto.clone(), foto.clone());
+                    let punkte = breite as f32 / satz.bild[0];
+                    satz.hintergrund(&mut ist, punkte);
+                    einzeln(&satz, &mut soll, punkte);
+                    let fall = format!("{breite} x {hoehe}, {platz:?}, {staerke} %, {weit} %");
+                    assert!(ist == soll, "{fall}");
+                    let sichtbar = staerke == 60 && weit == 40 && breite > 64;
+                    assert!(!sichtbar || ist != foto, "{fall}: nichts zu sehen");
+                }
+            }
+        }
+    }
 }
