@@ -6,7 +6,7 @@
 use egui::{
     Color32, Context, CursorIcon, Id, Key, Mesh, Pos2, Rect, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo,
-    emath::Rot2,
+    emath::{GuiRounding, Rot2},
     epaint::{PathStroke, RectShape},
     vec2,
 };
@@ -29,8 +29,8 @@ use crate::{
 /// So weit ragt die Grifffläche über den Ausschnitt hinaus und in ihn hinein, zusammen 44.
 const AUSSEN: f32 = 14.0;
 const INNEN: f32 = 30.0;
-/// Länge und Stärke der Winkel
-const WINKEL: f32 = 22.0;
+/// Länge der Winkel samt ihrer Stärke, 22 davon ragen heraus
+const WINKEL: f32 = 26.0;
 const STAERKE: f32 = 4.0;
 /// 62 % Schwarz neben dem Ausschnitt
 const DUNKEL: f32 = 158.0;
@@ -117,7 +117,8 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let Some(g) = karte::gezeichnet(&ctx).filter(|_| auf || rand > 0.0) else {
         return;
     };
-    if rand != staerke_ziel(auf) || ecken != staerke_ziel(auf) {
+    let fertig = if auf { 1.0 } else { 0.0 };
+    if rand != fertig || ecken != fertig {
         ctx.request_repaint();
     }
     malen(ui, &g, rand * g.deckkraft, ecken * g.deckkraft, staerke);
@@ -128,10 +129,6 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             zeiger(ui, &g);
         }
     }
-}
-
-fn staerke_ziel(auf: bool) -> f32 {
-    if auf { 1.0 } else { 0.0 }
 }
 
 fn malen(ui: &Ui, g: &Gezeichnet, rand: f32, ecken: f32, gegriffen: f32) {
@@ -152,8 +149,10 @@ fn malen(ui: &Ui, g: &Gezeichnet, rand: f32, ecken: f32, gegriffen: f32) {
         StrokeKind::Inside,
     );
     maler.add(g.rechteck(rahmen));
+    // Auf ganzen Pixeln sind die Winkel scharf
+    let glatt = g.ausschnitt.round_to_pixels(ui.ctx().pixels_per_point());
     for ecke in 0..4 {
-        let linie = winkel(g.ausschnitt, ecke).map(|p| g.ort(p));
+        let linie = winkel(glatt, ecke).map(|p| g.ort(p));
         let strich = PathStroke::new(STAERKE, weiss(ecken));
         maler.add(Shape::line(linie.to_vec(), strich));
     }

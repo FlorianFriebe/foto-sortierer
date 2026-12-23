@@ -662,7 +662,7 @@ fn abweichung(fenster: &RgbImage, ort: (i32, i32), soll: &RgbImage) -> f32 {
     let (mut summe, mut anzahl) = (0.0, 0.0);
     for (x, y, punkt) in soll.enumerate_pixels() {
         let rand = x.min(b - 1 - x).min(y).min(h - 1 - y);
-        let in_ecke = x.min(b - 1 - x) < 26 && y.min(h - 1 - y) < 26;
+        let in_ecke = x.min(b - 1 - x) < 30 && y.min(h - 1 - y) < 30;
         if rand < 6 || in_ecke {
             continue;
         }
