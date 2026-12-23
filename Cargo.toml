@@ -20,12 +20,20 @@ chrono = { version = "0.4", default-features = false, features = ["alloc", "serd
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "wgpu", "x11"] }
 egui = "0.38"
 egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+fast_image_resize = { version = "6", features = ["rayon"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 jpeg-encoder = "0.7"
+kamadak-exif = "0.6"
+moxcms = "0.8"
+rayon = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
+thiserror = "2"
+windows = "0.101"
 winit = { version = "0.30", default-features = false }
+zune-core = "0.5"
+zune-jpeg = "0.5"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -38,9 +46,18 @@ todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
 
-# Fremder Code schon beim Entwickeln etwas schneller. Bildpakete bekommen mit A6 mehr.
+# Fremder Code schon beim Entwickeln etwas schneller, alles rund um Bilder voll.
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.dev.package]
+bild = { opt-level = 3, debug = "line-tables-only" }
+fast_image_resize = { opt-level = 3 }
+image = { opt-level = 3 }
+jpeg-encoder = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
 
 [profile.release]
 codegen-units = 1

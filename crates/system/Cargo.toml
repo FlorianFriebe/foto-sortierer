@@ -13,6 +13,10 @@ workspace = true
 
 [dependencies]
 kern.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
