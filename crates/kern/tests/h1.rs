@@ -343,3 +343,39 @@ fn reihenfolge_stimmt_auch_mit_fehlenden_und_leeren_ordnern() {
     t.gelesen("D:\\A", 1, Some(&id));
     assert_eq!(t.ordner(), ["D:\\A", "D:\\B", "D:\\C"]);
 }
+
+/// Pfade sind immer solche von Windows, auch wenn die Tests woanders laufen.
+#[test]
+fn ein_foto_meint_seinen_ordner_mit_jedem_trenner() {
+    for (foto, ordner) in [
+        (r"D:\foto.jpg", r"D:\"),
+        (r"D:\C\foto.JPG", r"D:\C"),
+        ("D:/C/foto.jpg", "D:/C"),
+        (r"D:\C/D\foto.jpg", r"D:\C/D"),
+        (r"\\nas\fotos\foto.jpg", r"\\nas\fotos\"),
+        (r"\\nas\fotos\Rom\foto.jpg", r"\\nas\fotos\Rom"),
+        (r"D:\Rom.2024\Bilder", r"D:\Rom.2024\Bilder"),
+        (r"D:\C\.jpg", r"D:\C\.jpg"),
+    ] {
+        let mut t = Test::neu(Vec::new());
+        t.los(Befehl::NeueAuswahl);
+        t.waehlen(&[foto]);
+        t.los(Befehl::Startseite);
+        assert_eq!(t.z.auswahlen[0].ordner[0].pfad, ordner, "{foto}");
+    }
+}
+
+#[test]
+fn geschwister_werden_mit_jedem_trenner_erkannt() {
+    let mut t = Test::neu(Vec::new());
+    t.los(Befehl::NeueAuswahl);
+    let auftraege = t.waehlen(&[r"D:\A\1.jpg", r"D:\A\2.jpg", r"D:\B\1.jpg"]);
+    let gelesen: Vec<_> = auftraege
+        .iter()
+        .filter_map(|a| match a {
+            Auftrag::OrdnerLesen { pfad, .. } => pfad.to_str(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gelesen, [r"D:\A\1.jpg", r"D:\B\1.jpg"]);
+}
