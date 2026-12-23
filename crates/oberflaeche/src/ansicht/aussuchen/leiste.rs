@@ -6,6 +6,18 @@ use kern::zustand::Werkzeug;
 use super::{anpassen, text, zuschnitt};
 use crate::ansicht::Blatt;
 
+/// Höchstens so breit, auch im großen Fenster
+pub const BREITE: f32 = 904.0;
+
+/// Höhe mit dem offenen Werkzeug.
+pub const fn hoehe(werkzeug: Option<Werkzeug>) -> f32 {
+    match werkzeug {
+        None => 70.0,
+        Some(Werkzeug::Zuschnitt | Werkzeug::Anpassen) => 196.0,
+        Some(Werkzeug::Text) => 254.0,
+    }
+}
+
 /// Platz: unten, höchstens 904 breit. Ein Werkzeug öffnet sich darin über den Knöpfen.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     match blatt.z.werkzeug {

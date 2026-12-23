@@ -15,8 +15,21 @@ pub enum Fassung {
     Original,
     /// wie [`Self::Original`], mit Licht und Farbe. Drehen und Zuschneiden macht erst das Zeichnen
     Bearbeitet,
+    /// wie [`Self::Klein`], mit Licht und Farbe
+    KleinBearbeitet,
+    /// blass und weich, liegt hinter dem Foto, das gerade dran ist
+    Dahinter,
+    /// was bei „Ganz“ neben dem Foto zu sehen ist, in der Form des fertigen Bildes
+    Rand,
     /// Text auf dem Foto in Anzeigegröße, sonst durchsichtig
     Text,
+}
+
+impl Fassung {
+    /// Lädt oder rechnet das Programm, sobald eine Ansicht danach fragt.
+    const fn auf_anfrage(self) -> bool {
+        matches!(self, Self::Klein | Self::Dahinter | Self::Rand)
+    }
 }
 
 #[derive(Default)]
@@ -29,33 +42,44 @@ struct Eintrag {
 #[derive(Default)]
 pub struct Bilder {
     fotos: HashMap<FotoId, Eintrag>,
-    /// Vorschaubilder, die beim letzten Zeichnen gebraucht wurden, auch noch fehlende
-    gebraucht: RefCell<Vec<FotoId>>,
+    /// was beim letzten Zeichnen gebraucht wurde, auch noch Fehlendes
+    gebraucht: RefCell<Vec<(FotoId, Fassung)>>,
 }
 
 impl Bilder {
-    /// `None`, solange das Bild noch geladen wird oder nicht lesbar ist. Ein fehlendes
-    /// Vorschaubild wird dadurch angefordert, ein eigener Befehl ist nicht nötig.
+    /// `None`, solange das Bild noch geladen wird oder nicht lesbar ist. Fehlt ein Vorschaubild
+    /// oder etwas, das daraus entsteht, wird es dadurch angefordert. Ein Befehl ist nicht nötig.
     pub fn holen(&self, foto: &FotoId, fassung: Fassung) -> Option<SizedTexture> {
-        if fassung == Fassung::Klein {
+        if fassung.auf_anfrage() {
             let mut gebraucht = self.gebraucht.borrow_mut();
-            if !gebraucht.contains(foto) {
-                gebraucht.push(foto.clone());
+            if !gebraucht
+                .iter()
+                .any(|(f, art)| f == foto && *art == fassung)
+            {
+                gebraucht.push((foto.clone(), fassung));
             }
         }
         let bild = self.fotos.get(foto)?.bilder.get(&fassung)?;
         Some(SizedTexture::from_handle(bild))
     }
 
-    /// Das beste Bild, das schon da ist: bearbeitet, sonst das Original, sonst das kleine.
+    /// Das beste Bild, das schon da ist: groß vor klein, bearbeitet vor dem Original.
     pub fn bestes(&self, foto: &FotoId) -> Option<SizedTexture> {
-        [Fassung::Bearbeitet, Fassung::Original, Fassung::Klein]
-            .into_iter()
-            .find_map(|fassung| self.holen(foto, fassung))
+        use Fassung::{Bearbeitet, Klein, KleinBearbeitet, Original};
+        self.erstes(foto, [Bearbeitet, Original, KleinBearbeitet, Klein])
     }
 
-    /// Welche Vorschaubilder seit der letzten Frage zu sehen waren, in dieser Reihenfolge.
-    pub fn gebraucht(&self) -> Vec<FotoId> {
+    /// Das beste Bild ohne Licht und Farbe, für „Vorher“.
+    pub fn unbearbeitet(&self, foto: &FotoId) -> Option<SizedTexture> {
+        self.erstes(foto, [Fassung::Original, Fassung::Klein])
+    }
+
+    fn erstes<const N: usize>(&self, foto: &FotoId, arten: [Fassung; N]) -> Option<SizedTexture> {
+        arten.into_iter().find_map(|art| self.holen(foto, art))
+    }
+
+    /// Was seit der letzten Frage zu sehen war und auf Anfrage entsteht, in dieser Reihenfolge.
+    pub fn gebraucht(&self) -> Vec<(FotoId, Fassung)> {
         self.gebraucht.take()
     }
 
@@ -128,7 +152,7 @@ mod tests {
         bilder.aufraeumen(Fassung::Bearbeitet, |_| false);
         bilder.aufraeumen(Fassung::Original, |f| *f == foto);
         assert_eq!(bilder.bestes(&foto).map(|b| b.size.x), Some(6.0));
-        assert_eq!(bilder.gebraucht(), std::slice::from_ref(&foto));
+        assert_eq!(bilder.gebraucht(), [(foto.clone(), Fassung::Klein)]);
         assert!(bilder.gebraucht().is_empty());
         bilder.fehler_setzen(&foto, "Datei fehlt".into());
         assert_eq!(bilder.fehler(&foto), Some("Datei fehlt"));

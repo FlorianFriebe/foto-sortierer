@@ -7,9 +7,9 @@ use egui::{
 use oberflaeche::{
     symbole::Symbol,
     teile::{
-        Art, Auswahlkarte, Auswahlliste, Bild, Einheit, Eintrag, Faecher, Fortschritt, KleinesBild,
-        Knopf, Leiste, Regler, Reglerart, Ring, Schalter, Stand, Teil, Textfeld, Umschaltung,
-        Werkzeugknopf, Zahlenfeld, zeige_als,
+        Art, Auswahlkarte, Auswahlliste, Bild, Einheit, Eintrag, Faecher, FertigesBild,
+        Fortschritt, KleinesBild, Knopf, Leiste, Regler, Reglerart, Ring, Schalter, Sicht, Stand,
+        Teil, Textfeld, Umschaltung, Werkzeugknopf, Zahlenfeld, zeige_als,
     },
 };
 
@@ -311,17 +311,12 @@ impl Muster {
                 let platz = Rect::from_center_size(platz.center(), vec2(128.0, 100.0));
                 let ueberfahren = lage == Ueber || ui.rect_contains_pointer(platz);
                 let mut kind = ui.new_child(UiBuilder::new().max_rect(platz));
-                let fotos: Vec<SizedTexture> =
-                    self.fotos[..3].iter().map(SizedTexture::from).collect();
+                let fotos: Vec<_> = self.fotos[..3].iter().map(ganz).collect();
                 kind.add(Faecher::neu(teil, &fotos, 128.0, ueberfahren));
             }
             "mini" => {
                 ui.set_width(160.0);
-                // 16:9 aus der Mitte eines Fotos in 3:2
-                let rand = (1.0 - 1.5 / (16.0 / 9.0)) / 2.0;
-                let ausschnitt = Rect::from_min_max(pos2(0.0, rand), pos2(1.0, 1.0 - rand));
-                let bild = KleinesBild::neu("Strand", SizedTexture::from(&self.fotos[3]));
-                ui.add(bild.ausschnitt(ausschnitt));
+                ui.add(KleinesBild::neu("Strand", ganz(&self.fotos[3]), 16.0 / 9.0));
             }
             _ => unreachable!("{name} fehlt auf der Musterseite"),
         }
@@ -342,4 +337,11 @@ fn foto(ctx: &Context, name: &str) -> TextureHandle {
     let groesse = [bild.width() as usize, bild.height() as usize];
     let bild = egui::ColorImage::from_rgba_unmultiplied(groesse, bild.as_raw());
     ctx.load_texture(name, bild, Default::default())
+}
+
+/// Ein Foto, wie es ist, ohne Bearbeitung.
+fn ganz(foto: &TextureHandle) -> FertigesBild {
+    let foto = SizedTexture::from(foto);
+    let alles = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    FertigesBild::neu(foto, Sicht::neu(foto.size, alles))
 }

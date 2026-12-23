@@ -2,24 +2,14 @@
 
 use std::collections::HashMap;
 
-use egui::{
-    Color32, Context, Id, LayerId, Order, Rect, Ui, Vec2, emath::Rot2, load::SizedTexture, vec2,
-};
+use egui::{Color32, Context, Id, LayerId, Order, Rect, Ui, vec2};
 use kern::zustand::Ansicht;
 
 use crate::{
     Aussehen,
     bewegung::{Bewegbar, Kurve, Takt},
-    farben::schatten,
-    teile::{anzeige::gedrehtes_foto, vergroessert},
+    teile::{FertigesBild, fertig, vergroessert},
 };
-
-/// Ein Foto und der Teil davon, der zu sehen ist, von 0 bis 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Foto {
-    pub bild: SizedTexture,
-    pub ausschnitt: Rect,
-}
 
 /// Drehung in Grad, Deckkraft und Ecken an einem Ende des Flugs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,8 +24,7 @@ pub struct Ende {
 pub struct Weg {
     pub dauer: f32,
     pub warten: f32,
-    /// mit der eingestellten Feder statt gleichmäßig
-    pub feder: bool,
+    pub kurve: Kurve,
     pub von: Ende,
     pub nach: Ende,
 }
@@ -50,7 +39,7 @@ impl Default for Weg {
         Self {
             dauer: 560.0,
             warten: 0.0,
-            feder: false,
+            kurve: Kurve::Glatt,
             von: ende(12.0),
             nach: ende(6.0),
         }
@@ -59,13 +48,12 @@ impl Default for Weg {
 
 #[derive(Clone, Copy, Debug)]
 struct Flug {
-    foto: Foto,
+    foto: FertigesBild,
     von: Rect,
     nach: Rect,
     weg: Weg,
     beginn: f64,
     dauer: f64,
-    kurve: Kurve,
 }
 
 /// Alle Fotos, die gerade fliegen, und wo sie in der Ansicht davor lagen.
@@ -78,6 +66,8 @@ pub struct Fluege {
     seit: f64,
     neu: bool,
     orte: HashMap<String, Rect>,
+    /// aus dem Bild davor, dieselbe Ansicht
+    zuletzt: HashMap<String, Rect>,
     vorher: HashMap<String, Rect>,
     unterwegs: HashMap<String, Flug>,
 }
@@ -89,11 +79,12 @@ impl Fluege {
         self.neu = self.ansicht.is_some_and(|bisher| bisher != ansicht);
         if self.neu {
             self.vorher = std::mem::take(&mut self.orte);
+            self.zuletzt.clear();
             self.unterwegs.clear();
             self.seit = jetzt;
         } else {
             self.vorher.clear();
-            self.orte.clear();
+            self.zuletzt = std::mem::take(&mut self.orte);
         }
         if self.ansicht.is_none() {
             self.seit = f64::NEG_INFINITY;
@@ -119,12 +110,17 @@ impl Fluege {
         self.vorher.get(name).copied()
     }
 
+    /// Wo etwas im vorigen Bild derselben Ansicht lag, auch wenn es erst später gezeichnet wird.
+    pub fn zuletzt(&self, name: &str) -> Option<Rect> {
+        self.zuletzt.get(name).copied()
+    }
+
     /// Schickt ein Foto los. `ziel` ist sein Name in der neuen Ansicht.
     pub fn holen(
         &mut self,
         ctx: &Context,
         ziel: &str,
-        foto: Foto,
+        foto: FertigesBild,
         von: Rect,
         nach: Rect,
         weg: Weg,
@@ -140,11 +136,6 @@ impl Fluege {
             weg,
             beginn: ctx.input(|i| i.time) + takt.sekunden(weg.warten),
             dauer: takt.sekunden(weg.dauer),
-            kurve: if weg.feder {
-                Kurve::feder(takt.feder)
-            } else {
-                Kurve::Glatt
-            },
         };
         self.unterwegs.insert(ziel.to_owned(), flug);
     }
@@ -176,20 +167,19 @@ impl Fluege {
         fluege.sort_by(|a, b| b.1.beginn.total_cmp(&a.1.beginn).then(a.0.cmp(b.0)));
         for (_, flug) in fluege {
             let t = ((jetzt - flug.beginn) / flug.dauer).clamp(0.0, 1.0) as f32;
-            let t = flug.kurve.wert(t);
+            let t = flug.weg.kurve.wert(t);
             let wert = |von: f32, nach: f32| f32::zwischen(von, nach, t);
             let (von, nach) = (flug.weg.von, flug.weg.nach);
             let lage = Rect::zwischen(flug.von, flug.nach, t);
             if !lage.is_positive() {
                 continue;
             }
-            let ecken = wert(von.ecken, nach.ecken).clamp(0.5, lage.size().min_elem() / 2.0);
-            let drehung = Rot2::from_angle(wert(von.drehung, nach.drehung).to_radians());
+            let (ecken, drehung) = (wert(von.ecken, nach.ecken), wert(von.drehung, nach.drehung));
             maler.set_opacity(wert(von.deckkraft, nach.deckkraft).clamp(0.0, 1.0));
             let dunkel = Color32::from_black_alpha(0x88);
-            schatten(&maler, lage, ecken, [0.0, 10.0], 30.0, -8.0, dunkel);
-            let uv = fuellend(flug.foto, lage.size());
-            maler.add(gedrehtes_foto(&flug.foto.bild, uv, lage, ecken, drehung));
+            fertig::schatten(&maler, lage, ecken, drehung, (10.0, 30.0, -8.0), dunkel);
+            let foto = flug.foto.fuellend(lage.size());
+            foto.malen(&maler, lage, ecken, drehung, Color32::WHITE);
         }
     }
 
@@ -225,24 +215,16 @@ fn erschienen(takt: &Takt, seit: f64, nr: usize) -> f32 {
     ((seit - warten) / dauer).clamp(0.0, 1.0) as f32
 }
 
-/// Teil des Ausschnitts, der das Feld ohne Verzerrung füllt. So passt er in jede Zwischenlage.
-fn fuellend(foto: Foto, feld: Vec2) -> Rect {
-    let sichtbar = foto.bild.size * foto.ausschnitt.size();
-    let faktor = (feld.x / sichtbar.x).max(feld.y / sichtbar.y);
-    let anteil = feld / (sichtbar * faktor);
-    Rect::from_center_size(foto.ausschnitt.center(), foto.ausschnitt.size() * anteil)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{RawInput, TextureId, pos2};
+    use crate::teile::Sicht;
+    use egui::{RawInput, TextureId, load::SizedTexture, pos2};
 
-    fn foto() -> Foto {
-        Foto {
-            bild: SizedTexture::new(TextureId::default(), [300.0, 200.0]),
-            ausschnitt: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        }
+    fn foto() -> FertigesBild {
+        let textur = SizedTexture::new(TextureId::default(), [300.0, 200.0]);
+        let alles = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        FertigesBild::neu(textur, Sicht::neu(textur.size, alles))
     }
 
     fn bild(ctx: &Context, zeit: f64, mut inhalt: impl FnMut(&Context)) {
@@ -298,15 +280,5 @@ mod tests {
             fluege.beginnen(ctx, (Ansicht::Start, false));
             assert!(!fluege.laeuft());
         });
-    }
-
-    #[test]
-    fn foto_wird_unterwegs_nicht_verzerrt() {
-        for feld in [vec2(300.0, 200.0), vec2(100.0, 100.0), vec2(40.0, 400.0)] {
-            let uv = fuellend(foto(), feld);
-            let gezeigt = foto().bild.size * uv.size();
-            assert!((gezeigt.x / gezeigt.y - feld.x / feld.y).abs() < 1e-3);
-            assert!(uv.width() <= 1.0001 && uv.height() <= 1.0001);
-        }
     }
 }

@@ -118,6 +118,8 @@ pub enum Uebergang {
     FotoZurAuswahl,
     NaechstesFoto,
     FotoLage,
+    /// losgelassen, bevor es für Ja oder Nein reichte
+    FotoZurueck,
     WerkzeugOeffnen,
     AufklappenAuf,
     AufklappenZu,
@@ -138,6 +140,7 @@ impl Uebergang {
             Self::FotoZurAuswahl => 480.0,
             Self::NaechstesFoto => 320.0,
             Self::FotoLage | Self::AnsichtWechseln => 500.0,
+            Self::FotoZurueck => 380.0,
             Self::AufklappenAuf => 440.0,
             Self::AufklappenZu => 140.0,
             Self::Umschalten => 450.0,
@@ -157,6 +160,7 @@ impl Uebergang {
             Self::Faerben => Kurve::Sanft,
             Self::NaechstesFoto
             | Self::FotoLage
+            | Self::FotoZurueck
             | Self::AufklappenAuf
             | Self::Umschalten
             | Self::MeldungEin

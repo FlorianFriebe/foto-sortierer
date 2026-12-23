@@ -13,7 +13,7 @@ use oberflaeche::{
     aufklapp::Aufklappfeld,
     kennung::{Merkmal, aufgezeichnet, aufzeichnen},
     rahmen::Fenster,
-    teile::{Knopf, Textfeld},
+    teile::{FertigesBild, Knopf, Sicht, Textfeld},
 };
 
 use crate::{beispiel, bilder, grafik, vergleich::vergleichen, vorlage};
@@ -210,10 +210,9 @@ fn schneller_wechsel_hinterlaesst_keine_reste() {
     let mut h = fenster("aussuchen");
     h.state_mut().probe = true;
     h.run_steps(2);
-    let foto = oberflaeche::flug::Foto {
-        bild: egui::load::SizedTexture::new(egui::TextureId::default(), [300.0, 200.0]),
-        ausschnitt: Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-    };
+    let textur = egui::load::SizedTexture::new(egui::TextureId::default(), [300.0, 200.0]);
+    let alles = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    let foto = FertigesBild::neu(textur, Sicht::neu(textur.size, alles));
     let ansichten = [Ansicht::Ansehen, Ansicht::Ordner, Ansicht::Aussuchen];
     for (i, ansicht) in ansichten.into_iter().cycle().take(30).enumerate() {
         let ctx = h.ctx.clone();

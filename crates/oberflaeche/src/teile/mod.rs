@@ -4,6 +4,7 @@
 
 pub(crate) mod anzeige;
 mod feld;
+pub(crate) mod fertig;
 mod karte;
 mod knopf;
 mod leiste;
@@ -13,6 +14,7 @@ mod umschaltung;
 
 pub use anzeige::{Faecher, Fortschritt, KleinesBild, Ring};
 pub use feld::{Textfeld, Zahlenfeld};
+pub use fertig::{FertigesBild, Sicht};
 pub use karte::Auswahlkarte;
 pub use knopf::{Art, Knopf, Werkzeugknopf, taste};
 pub use leiste::Leiste;

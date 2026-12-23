@@ -4,7 +4,7 @@
 //! dreht, deshalb kostet eine neue Lage nichts.
 
 use egui::{
-    Color32, CornerRadius, Painter, Pos2, Rect, TextureId, Vec2,
+    Color32, Painter, Pos2, Rect, TextureId, Vec2,
     emath::Rot2,
     epaint::{Mesh, Vertex},
     load::SizedTexture,
@@ -27,64 +27,106 @@ const EINS: Rect = Rect {
     max: Pos2 { x: 1.0, y: 1.0 },
 };
 
-/// Welcher Teil eines Fotos zu sehen ist, auch gedreht. Orte im aufrechten Foto von 0 bis 1.
+/// Welcher Teil eines Fotos zu sehen ist, auch gedreht. Gemessen in Höhen des aufrechten Fotos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sicht {
-    /// was links oben liegt
-    ecke: Pos2,
-    /// von dort zur rechten und zur unteren Kante
-    rechts: Vec2,
-    unten: Vec2,
+    /// Breite des aufrechten Fotos
+    foto: f32,
+    mitte: Pos2,
+    /// Richtung der oberen Kante im Foto
+    winkel: f32,
+    groesse: Vec2,
 }
 
 impl Sicht {
-    pub const GANZ: Self = Self {
-        ecke: Pos2::ZERO,
-        rechts: Vec2::RIGHT,
-        unten: Vec2::DOWN,
-    };
+    /// Teil eines aufrechten Fotos, `teil` von 0 bis 1.
+    pub fn neu(foto: Vec2, teil: Rect) -> Self {
+        let foto = foto.x / foto.y.max(1e-6);
+        let mass = vec2(foto, 1.0);
+        Self {
+            foto,
+            mitte: (teil.center().to_vec2() * mass).to_pos2(),
+            winkel: 0.0,
+            groesse: teil.size() * mass,
+        }
+    }
 
     pub fn von(z: &Zuschnitt) -> Self {
-        let [links_oben, rechts_oben, _, links_unten] = z.ecken().map(Pos2::from);
+        let foto = if z.drehung % 2 == 1 {
+            1.0 / z.foto
+        } else {
+            z.foto
+        };
+        let mass = vec2(foto, 1.0);
+        let [links_oben, rechts_oben, rechts_unten, _] = z
+            .ecken()
+            .map(|e| (Pos2::from(e).to_vec2() * mass).to_pos2());
+        let (oben, rechts) = (rechts_oben - links_oben, rechts_unten - rechts_oben);
         Self {
-            ecke: links_oben,
-            rechts: rechts_oben - links_oben,
-            unten: links_unten - links_oben,
+            foto,
+            mitte: links_oben + (rechts_unten - links_oben) / 2.0,
+            winkel: oben.angle(),
+            groesse: vec2(oben.length(), rechts.length()),
         }
     }
 
-    /// Ort im Foto zu einer Stelle in der Sicht, beide von 0 bis 1.
+    /// Das ganze gedrehte Foto, wie es beim Zuschneiden liegt.
+    pub fn ungeschnitten(zuschnitt: &Zuschnitt) -> Self {
+        Self::von(&Zuschnitt {
+            x: 0.0,
+            y: 0.0,
+            breite: 1.0,
+            hoehe: 1.0,
+            ..*zuschnitt
+        })
+    }
+
+    /// Ort im aufrechten Foto zu einer Stelle in der Sicht, beide von 0 bis 1.
     fn punkt(&self, an: Pos2) -> Pos2 {
-        self.ecke + self.rechts * an.x + self.unten * an.y
+        let weg = (an - EINS.center()) * self.groesse;
+        let ort = self.mitte + Rot2::from_angle(self.winkel) * weg;
+        pos2(ort.x / self.foto, ort.y)
     }
 
-    /// Nur einen Teil davon, `lage` von 0 bis 1.
-    pub fn teil(&self, lage: Rect) -> Self {
-        Self {
-            ecke: self.punkt(lage.min),
-            rechts: self.rechts * lage.width(),
-            unten: self.unten * lage.height(),
-        }
+    /// Wo das ganze Foto liegt, wenn diese Sicht `lage` füllt.
+    pub fn foto_lage(&self, lage: Rect) -> Rect {
+        let zurueck = Rot2::from_angle(-self.winkel);
+        let ecken = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
+            let weg = zurueck * (pos2(x * self.foto, y) - self.mitte);
+            lage.center() + weg / self.groesse * lage.size()
+        });
+        Rect::from_points(&ecken)
     }
 
-    /// Breite durch Höhe, wenn das Foto selbst so groß ist.
-    fn verhaeltnis(&self, foto: Vec2) -> f32 {
-        (self.rechts * foto).length() / (self.unten * foto).length().max(1e-6)
-    }
-}
-
-impl From<Rect> for Sicht {
-    fn from(lage: Rect) -> Self {
-        Self::GANZ.teil(lage)
+    /// Verkleinert, bis nichts mehr neben dem Foto liegt.
+    fn im_foto(mut self) -> Self {
+        let (sin, cos) = self.winkel.sin_cos();
+        let (b, h) = (self.groesse.x / 2.0, self.groesse.y / 2.0);
+        let halb = vec2(cos.abs() * b + sin.abs() * h, sin.abs() * b + cos.abs() * h);
+        let platz = vec2(
+            self.mitte.x.min(self.foto - self.mitte.x),
+            self.mitte.y.min(1.0 - self.mitte.y),
+        );
+        let faktor = (platz / halb.max(Vec2::splat(1e-6))).min_elem();
+        self.groesse *= faktor.clamp(0.01, 1.0);
+        self
     }
 }
 
 impl Bewegbar for Sicht {
     fn zwischen(von: Self, nach: Self, t: f32) -> Self {
-        Self {
-            ecke: Pos2::zwischen(von.ecke, nach.ecke, t),
-            rechts: Vec2::zwischen(von.rechts, nach.rechts, t),
-            unten: Vec2::zwischen(von.unten, nach.unten, t),
+        // auf dem kürzeren Weg herum
+        let weg = egui::emath::normalized_angle(nach.winkel - von.winkel);
+        let sicht = Self {
+            foto: f32::zwischen(von.foto, nach.foto, t),
+            mitte: Pos2::zwischen(von.mitte, nach.mitte, t),
+            winkel: von.winkel + weg * t,
+            groesse: Vec2::zwischen(von.groesse, nach.groesse, t),
+        };
+        if weg.abs() > 1e-3 {
+            sicht.im_foto()
+        } else {
+            sicht
         }
     }
 }
@@ -100,19 +142,19 @@ enum Rundum {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FertigesBild {
     foto: SizedTexture,
-    pub sicht: Sicht,
+    sicht: Sicht,
     /// wo das Foto im Bild liegt, von 0 bis 1
-    pub feld: Rect,
+    feld: Rect,
     rundum: Rundum,
     text: Option<TextureId>,
 }
 
 impl FertigesBild {
     /// Nur ein Ausschnitt eines Fotos, ohne Rand und Text.
-    pub fn neu(foto: SizedTexture, sicht: impl Into<Sicht>) -> Self {
+    pub fn neu(foto: SizedTexture, sicht: Sicht) -> Self {
         Self {
             foto,
-            sicht: sicht.into(),
+            sicht,
             feld: EINS,
             rundum: Rundum::Nichts,
             text: None,
@@ -127,7 +169,9 @@ impl FertigesBild {
 
     /// Wie [`Self::von`], immer aus dem Vorschaubild. Für alles, was klein bleibt.
     pub fn klein(z: &Zustand, bilder: &Bilder, foto: &FotoId) -> Option<Self> {
-        Self::mit(z, bilder, foto, bilder.holen(foto, Fassung::Klein)?)
+        let klein = bilder.holen(foto, Fassung::Klein);
+        let textur = bilder.holen(foto, Fassung::KleinBearbeitet).or(klein)?;
+        Self::mit(z, bilder, foto, textur)
     }
 
     fn mit(z: &Zustand, bilder: &Bilder, foto: &FotoId, textur: SizedTexture) -> Option<Self> {
@@ -150,9 +194,27 @@ impl FertigesBild {
         Some(bild)
     }
 
+    /// Zeigt einen anderen Teil des Fotos an einer anderen Stelle im Bild, für Bewegungen.
+    pub(crate) fn zeigen(self, sicht: Sicht, feld: Rect) -> Self {
+        Self {
+            sicht,
+            feld,
+            ..self
+        }
+    }
+
     pub fn ohne_text(mut self) -> Self {
         self.text = None;
         self
+    }
+
+    /// Wo das ganze Foto liegt, auch was abgeschnitten ist, wenn das Bild `lage` füllt.
+    pub fn foto_lage(&self, lage: Rect) -> Rect {
+        let feld = Rect::from_min_size(
+            lage.min + self.feld.min.to_vec2() * lage.size(),
+            self.feld.size() * lage.size(),
+        );
+        self.sicht.foto_lage(feld)
     }
 
     /// Dasselbe Bild mit anderen Farben, etwa für das Foto dahinter.
@@ -163,15 +225,12 @@ impl FertigesBild {
 
     /// Schneidet mittig so zu, dass nichts verzerrt wird, wenn das Feld eine andere Form hat.
     pub fn fuellend(mut self, feld: Vec2) -> Self {
-        if self.feld != EINS {
-            return self;
+        if self.feld == EINS {
+            let hat = self.sicht.groesse.x / self.sicht.groesse.y;
+            let soll = feld.x / feld.y.max(1e-6);
+            let anteil = vec2((soll / hat).min(1.0), (hat / soll).min(1.0));
+            self.sicht.groesse = self.sicht.groesse * anteil;
         }
-        let hat = self.sicht.verhaeltnis(self.foto.size);
-        let soll = feld.x / feld.y.max(1e-6);
-        let anteil = vec2((soll / hat).min(1.0), (hat / soll).min(1.0));
-        self.sicht = self
-            .sicht
-            .teil(Rect::from_center_size(EINS.center(), anteil));
         self
     }
 
@@ -180,11 +239,7 @@ impl FertigesBild {
         if !lage.is_positive() {
             return;
         }
-        let form = Form {
-            lage,
-            ecken: ecken.clamp(0.5, lage.size().min_elem() / 2.0),
-            drehung: Rot2::from_angle(drehung.to_radians()),
-        };
+        let form = Form::neu(lage, ecken, drehung);
         match self.rundum {
             Rundum::Nichts => {}
             Rundum::Farbe(f) => {
@@ -234,6 +289,14 @@ const JE_ECKE: usize = 8;
 const WEICH: f32 = 0.5;
 
 impl Form {
+    fn neu(lage: Rect, ecken: f32, drehung: f32) -> Self {
+        Self {
+            lage,
+            ecken: ecken.max(WEICH).min(lage.size().min_elem() / 2.0),
+            drehung: Rot2::from_angle(drehung.to_radians()),
+        }
+    }
+
     fn ort(&self, vom_mittelpunkt: Vec2) -> Pos2 {
         self.lage.center() + self.drehung * vom_mittelpunkt
     }
@@ -244,7 +307,8 @@ impl Form {
         let seiten = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
         seiten.into_iter().enumerate().flat_map(move |(ecke, s)| {
             (0..=JE_ECKE).map(move |i| {
-                let winkel = (ecke as f32 + i as f32 / JE_ECKE as f32) * std::f32::consts::FRAC_PI_2;
+                let winkel =
+                    (ecke as f32 + i as f32 / JE_ECKE as f32) * std::f32::consts::FRAC_PI_2;
                 halb * Vec2::from(s) + Vec2::angled(winkel) * (self.ecken + mehr)
             })
         })
@@ -317,6 +381,15 @@ impl Form {
     }
 }
 
+/// Rechteck mit runden Ecken in einer Farbe, wie [`FertigesBild::malen`].
+pub fn flaeche(maler: &Painter, lage: Rect, ecken: f32, drehung: f32, farbe: Color32) {
+    if lage.is_positive() {
+        let form = Form::neu(lage, ecken, drehung);
+        let weiss = |_| egui::epaint::WHITE_UV;
+        maler.add(form.netz(TextureId::default(), weiss, farbe));
+    }
+}
+
 /// Schatten unter einem gedrehten Bild. Er dreht sich mit, wie im Browser.
 pub fn schatten(
     maler: &Painter,
@@ -344,11 +417,6 @@ pub fn ecken(z: &Zustand) -> f32 {
     }
 }
 
-/// Runde Ecken als Wert für Formen von egui.
-pub fn runde_ecken(z: &Zustand) -> CornerRadius {
-    crate::farben::rund(ecken(z))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,30 +427,75 @@ mod tests {
     }
 
     #[test]
-    fn sicht_folgt_drehung_und_ausschnitt() {
+    fn sicht_zeigt_dasselbe_wie_der_zuschnitt() {
         let rahmen = Rahmen::default();
-        let quer = zuschnitt::lage((3000, 2000), &Bearbeitung::default(), &rahmen);
-        let sicht = Sicht::von(&quer);
-        assert!((sicht.verhaeltnis(vec2(300.0, 200.0)) - quer.verhaeltnis).abs() < 1e-3);
-        let gedreht = Bearbeitung {
-            drehung: 1,
-            lage: Lage::Ganz,
-            ..Bearbeitung::default()
+        for (drehung, begradigen, zoom) in
+            [(0, 0.0, 1.0), (1, 0.0, 2.0), (2, 9.0, 1.0), (3, -20.0, 3.0)]
+        {
+            let bearbeitung = Bearbeitung {
+                drehung,
+                begradigen,
+                zoom,
+                mitte: [0.2, 0.9],
+                ..Bearbeitung::default()
+            };
+            let zuschnitt = zuschnitt::lage((3000, 2000), &bearbeitung, &rahmen);
+            let sicht = Sicht::von(&zuschnitt);
+            for an in [[0.0, 0.0], [1.0, 0.0], [0.3, 0.8]] {
+                let soll = Pos2::from(zuschnitt.ins_foto(an));
+                let ist = sicht.punkt(an.into());
+                assert!(nah(ist, soll), "{bearbeitung:?}: {ist:?} statt {soll:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn beim_drehen_erscheint_nichts_neben_dem_foto() {
+        let sicht = |drehung| {
+            let b = Bearbeitung {
+                drehung,
+                lage: Lage::Ganz,
+                ..Bearbeitung::default()
+            };
+            Sicht::von(&zuschnitt::lage((3000, 2000), &b, &Rahmen::default()))
         };
-        let sicht = Sicht::von(&zuschnitt::lage((3000, 2000), &gedreht, &rahmen));
-        // nach rechts gedreht liegt links oben, was vorher links unten lag
-        assert!(nah(sicht.punkt(Pos2::ZERO), pos2(0.0, 1.0)));
-        assert!(nah(sicht.punkt(pos2(1.0, 0.0)), pos2(0.0, 0.0)));
+        for (von, nach) in [(0, 1), (3, 0), (1, 0), (0, 2)] {
+            for i in 0..=10 {
+                let hier = Sicht::zwischen(sicht(von), sicht(nach), i as f32 / 10.0);
+                for ecke in [
+                    pos2(0.0, 0.0),
+                    pos2(1.0, 0.0),
+                    pos2(1.0, 1.0),
+                    pos2(0.0, 1.0),
+                ] {
+                    let p = hier.punkt(ecke);
+                    assert!(
+                        EINS.expand(1e-3).contains(p),
+                        "{von} nach {nach}, {i}: {p:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
     fn foto_wird_unterwegs_nicht_verzerrt() {
         let foto = SizedTexture::new(TextureId::default(), [300.0, 200.0]);
         for feld in [vec2(300.0, 200.0), vec2(100.0, 100.0), vec2(40.0, 400.0)] {
-            let bild = FertigesBild::neu(foto, Sicht::GANZ).fuellend(feld);
-            assert!((bild.sicht.verhaeltnis(foto.size) - feld.x / feld.y).abs() < 1e-3);
-            assert!(bild.sicht.rechts.x <= 1.0001 && bild.sicht.unten.y <= 1.0001);
+            let bild = FertigesBild::neu(foto, Sicht::neu(foto.size, EINS)).fuellend(feld);
+            let hat = bild.sicht.groesse;
+            assert!((hat.x / hat.y - feld.x / feld.y).abs() < 1e-3);
+            assert!(hat.x <= 1.5001 && hat.y <= 1.0001);
         }
+    }
+
+    #[test]
+    fn ganzes_foto_ragt_aus_dem_ausschnitt() {
+        let lage = Rect::from_min_size(pos2(183.1, 76.0), vec2(913.8, 514.0));
+        let z = zuschnitt::lage((3000, 2000), &Bearbeitung::default(), &Rahmen::default());
+        let foto = Sicht::von(&z).foto_lage(lage);
+        assert!((foto.width() - 913.8).abs() < 0.1 && (foto.height() - 609.2).abs() < 0.3);
+        assert!((foto.min.y - 28.4).abs() < 0.2, "{foto:?}");
     }
 
     #[test]
@@ -393,7 +506,8 @@ mod tests {
             drehung: Rot2::IDENTITY,
         };
         let feld = Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0));
-        let netz = form.netz_in(TextureId::default(), feld, &Sicht::GANZ, Color32::WHITE);
+        let ganz = Sicht::neu(vec2(3.0, 2.0), EINS);
+        let netz = form.netz_in(TextureId::default(), feld, &ganz, Color32::WHITE);
         let kasten = netz.calc_bounds();
         assert!(nah(kasten.min, pos2(60.0, 20.0)) && nah(kasten.max, pos2(160.0, 120.0)));
         for v in &netz.vertices {

@@ -49,7 +49,11 @@ pub fn vergleichen(soll: &[Merkmal], ist: &[Merkmal]) -> Vec<Abweichung> {
             if vorlage.teil != nachbau.teil {
                 continue;
             }
-            let weg = vorlage.lage.center().distance(nachbau.lage.center());
+            let mut weg = vorlage.lage.center().distance(nachbau.lage.center());
+            if vorlage.text.is_none() {
+                // Fotos liegen oft genau übereinander, dann entscheidet die Größe
+                weg += (vorlage.lage.size() - nachbau.lage.size()).length() / 4.0;
+            }
             let gleicher_text = wortlaut(vorlage) == wortlaut(nachbau);
             // Gleicher Text gehört zusammen, auch wenn ein anderer näher liegt
             if gleicher_text {
