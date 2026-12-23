@@ -65,25 +65,26 @@ jobs:
       - name: Messen
         shell: bash
         run: |
-          cargo test --locked -p oberflaeche --test referenz --no-run
           cat > sonde.ps1 <<'E'
+          $alt = @{}
           while ($true) {
-            $p = Get-Process referenz* -ErrorAction SilentlyContinue | Select-Object -First 1
+            $jetzt = @{}; $zeilen = @()
+            foreach ($p in Get-Process) { if ($p.CPU) { $jetzt[$p.Id] = $p.CPU; $d = $p.CPU - $(if ($alt.ContainsKey($p.Id)) { $alt[$p.Id] } else { 0 }); $zeilen += [pscustomobject]@{ n = $p.ProcessName; d = $d; m = $p.PrivateMemorySize64/1MB } } }
+            $alt = $jetzt
             $frei = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024
-            if ($p) { "SONDE {0:HH:mm:ss} arbeitssatz {1:n0} privat {2:n0} griffe {3} faeden {4} cpu {5:n0} frei {6:n0}" -f (Get-Date), ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB), $p.HandleCount, $p.Threads.Count, $p.CPU, $frei }
-            Start-Sleep 5
+            $platte = (Get-PSDrive D).Free / 1GB
+            $oben = ($zeilen | Sort-Object d -Descending | Select-Object -First 6 | ForEach-Object { "{0}:{1:n1}s/{2:n0}MB" -f $_.n, $_.d, $_.m }) -join " "
+            "SONDE {0:HH:mm:ss} frei {1:n0} platte {2:n0} {3}" -f (Get-Date), $frei, $platte, $oben
+            Start-Sleep 4
           }
           E
-          lauf() {
-            echo "=== $1"
-            powershell -File sonde.ps1 > sonde.txt & local s=$!
-            timeout 170 cargo test --locked -p oberflaeche --test referenz -- --nocapture $2 > lauf.txt 2>&1 || true
-            taskkill //F //IM "referenz*" > /dev/null 2>&1 || true
-            kill $s || true
-            grep -aE "MESS|test |panicked|Err" lauf.txt || true
-            cat sonde.txt
-          }
-          lauf "allein"
-          MESS_FREI=1 lauf "gleichzeitig"
-          lauf "nacheinander" "--test-threads=1"
+          cargo clippy --workspace --all-targets --locked -- -D warnings || true
+          powershell -File sonde.ps1 > sonde.txt & s=$!
+          cargo test --workspace --locked --no-fail-fast -- --nocapture > lauf.txt 2>&1 || true
+          echo "=== allein danach"; date +%T
+          cargo test --locked -p oberflaeche --test referenz -- --nocapture > lauf2.txt 2>&1 || true
+          date +%T; kill $s || true
+          echo "=== erster Lauf"; grep -aE "MESS|test |panicked|Err|Running" lauf.txt || true
+          echo "=== zweiter Lauf"; grep -aE "MESS|test |panicked|Err" lauf2.txt || true
+          echo "=== Sonde"; cat sonde.txt
           exit 1 # nur Messung, gilt nie als bestanden
