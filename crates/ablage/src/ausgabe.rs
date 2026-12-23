@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use kern::auswahl::{Auswahl, Baustein, Bearbeitung, Entscheidung, FotoId, Lage, TextStil};
 use kern::namen::{Angaben, dateiname, eindeutig, ist_fassung, natuerlich};
+use kern::umzug::Zielkennungen;
 use kern::zustand::FotoInfo;
 use serde_json::json;
 
@@ -85,6 +86,8 @@ impl Fehler {
     }
 }
 
+/// Fotos stehen hier mit der Kennung, unter der sie der Zielordner führt. Zum Foto im Stand kommt
+/// man mit [`Zielkennungen::foto`].
 #[derive(Debug, Default)]
 pub struct Ergebnis {
     /// Wo das fertige Bild jetzt liegt, nur bei Unterschieden zum Stand
@@ -111,7 +114,23 @@ pub fn abgleichen(
     neu_zaehlen: bool,
     umgebung: &Umgebung,
 ) -> Ergebnis {
-    mit_halt(auswahl, bilder, neu_zaehlen, umgebung, &mut || Ok(()))
+    let halt = &mut || Ok(());
+    let kennungen = Zielkennungen::von(auswahl);
+    if kennungen.gleich() {
+        return mit_halt(auswahl, bilder, neu_zaehlen, umgebung, halt);
+    }
+    // Der Zielordner führt umgezogene Fotos weiter unter ihrer früheren Kennung. So bleiben ihre
+    // Bilder liegen, und die Liste passt zu jedem Stand, auch wenn sich der neue nicht sichern ließ.
+    let mut auswahl = auswahl.clone();
+    auswahl.fotos = std::mem::take(&mut auswahl.fotos)
+        .into_iter()
+        .map(|(foto, stand)| (kennungen.im_ziel(&foto).clone(), stand))
+        .collect();
+    let mut bilder = bilder.to_vec();
+    for bild in &mut bilder {
+        bild.info.id = kennungen.im_ziel(&bild.info.id).clone();
+    }
+    mit_halt(&auswahl, &bilder, neu_zaehlen, umgebung, halt)
 }
 
 /// `halt` läuft vor jedem Schreiben. Tests brechen damit an jeder Stelle ab.

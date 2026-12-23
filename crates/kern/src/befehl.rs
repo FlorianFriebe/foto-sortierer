@@ -24,6 +24,19 @@ pub enum Befehl {
     Umbenennen(AuswahlId, String),
     /// Aus der Liste nehmen, fertige Bilder bleiben (S13)
     AuswahlEntfernen(AuswahlId),
+    /// „Ordner suchen“ auf der Karte: Windows-Dialog für den neuen Ort des Quellordners `alt`.
+    /// `alt` ist sein Pfad, wie er in der Auswahl steht.
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
+    },
+    /// Der Quellordner `alt` liegt jetzt in `neu`. Ersetzt wird er erst, wenn dort mindestens ein
+    /// entschiedenes Foto wiedergefunden ist.
+    OrdnerErsetzen {
+        auswahl: AuswahlId,
+        alt: String,
+        neu: PathBuf,
+    },
     /// Einen der drei Schritte oben öffnen (S46)
     AnsichtOeffnen(Ansicht),
     /// Stand des Bilderrahmen-Swipers (N10)
@@ -244,6 +257,13 @@ pub enum Meldung {
         fehlt: bool,
         grund: String,
     },
+    /// Der Ordner, der in dieser Auswahl `alt` ersetzen soll, ist gelesen
+    ErsatzGelesen {
+        auswahl: AuswahlId,
+        alt: String,
+        ordner: String,
+        fotos: Vec<FotoInfo>,
+    },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
     /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
@@ -289,6 +309,17 @@ pub enum Auftrag {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
     },
+    /// Liest den Ordner, der `alt` ersetzen soll. Bis dahin ändert sich nichts.
+    OrdnerErsetzenLesen {
+        pfad: PathBuf,
+        auswahl: AuswahlId,
+        alt: String,
+    },
+    /// Windows-Dialog für den neuen Ort eines Quellordners
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
+    },
     /// Windows-Dialog für einen Fotoordner
     OrdnerSuchen,
     /// Windows-Dialog für den Zielordner
@@ -317,6 +348,15 @@ pub enum Hinweis {
     },
     OrdnerSchonDa(String),
     OrdnerOhneFotos(String),
+    OrdnerErsetzt {
+        name: String,
+        /// entschiedene Fotos, die dort fehlen
+        fehlend: usize,
+        /// Fotos, zu denen es dort schon eine Entscheidung gab. Sie gilt weiter.
+        schon_entschieden: usize,
+    },
+    /// Kein entschiedenes Foto darin, es blieb alles beim Alten
+    OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
     FotoNichtDa,

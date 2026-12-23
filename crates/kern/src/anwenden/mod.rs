@@ -4,6 +4,7 @@ mod angaben;
 mod ansehen;
 mod aussuchen;
 mod durchgang;
+mod ersetzen;
 mod licht;
 mod meldungen;
 mod ordner;
@@ -301,6 +302,9 @@ impl Lauf<'_> {
             | Befehl::Weitermachen(..)
             | Befehl::Umbenennen(..)
             | Befehl::AuswahlEntfernen(..) => self.befehl_start(befehl),
+            Befehl::OrdnerErsetzenSuchen { .. } | Befehl::OrdnerErsetzen { .. } => {
+                self.befehl_ersetzen(befehl);
+            }
             Befehl::VorgaengerUebernehmen => self.befehl_uebernahme(befehl),
             Befehl::OrdnerSuchen
             | Befehl::OrdnerHinzufuegen(..)

@@ -65,6 +65,38 @@ impl From<Hinweis> for Inhalt {
             Hinweis::OrdnerOhneFotos(name) => {
                 (ordner, format!("In „{name}“ sind keine Fotos."), false)
             }
+            Hinweis::OrdnerErsetzt {
+                name,
+                fehlend,
+                schon_entschieden,
+            } => {
+                let mut text = format!("Deine Entscheidungen gelten jetzt in „{name}“.");
+                if fehlend > 0 {
+                    let fotos = anzahl(
+                        fehlend,
+                        "entschiedenes Foto fehlt",
+                        "entschiedene Fotos fehlen",
+                    );
+                    let was = if fehlend == 1 {
+                        "seine Entscheidung bleibt"
+                    } else {
+                        "ihre Entscheidungen bleiben"
+                    };
+                    text += &format!(" {fotos} dort, {was} gemerkt.");
+                }
+                if schon_entschieden > 0 {
+                    let fotos = anzahl(schon_entschieden, "Foto war", "Fotos waren");
+                    text += &format!(" {fotos} dort schon entschieden, dabei bleibt es.");
+                }
+                (ordner, text, true)
+            }
+            Hinweis::OrdnerPasstNicht(name) => (
+                ordner,
+                format!(
+                    "In „{name}“ ist kein Foto, das du schon entschieden hast. Es bleibt alles, wie es war."
+                ),
+                false,
+            ),
             Hinweis::OrdnerAusListe(name) => (
                 ordner,
                 format!("„{name}“ ist aus der Liste. Die Fotos bleiben, wo sie sind."),
@@ -160,6 +192,7 @@ impl From<Hinweis> for Inhalt {
 enum Quelle {
     StartUmbenannt,
     StartEntfernt,
+    StartErsetzt,
     OrdnerZurueck,
     Entfernt,
     Uebertragen,
@@ -170,6 +203,7 @@ impl Quelle {
         match hinweis {
             Hinweis::Umbenannt(_) => Some(Self::StartUmbenannt),
             Hinweis::AuswahlEntfernt(_) => Some(Self::StartEntfernt),
+            Hinweis::OrdnerErsetzt { .. } => Some(Self::StartErsetzt),
             Hinweis::WiederOffen(n) if *n > 0 => Some(Self::OrdnerZurueck),
             Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
             Hinweis::Entfernt(_) => Some(Self::Entfernt),
@@ -180,7 +214,9 @@ impl Quelle {
 
     fn schritte(self, z: &Zustand) -> usize {
         match self {
-            Self::StartUmbenannt | Self::StartEntfernt => z.start_verlauf.len(),
+            Self::StartUmbenannt | Self::StartEntfernt | Self::StartErsetzt => {
+                z.start_verlauf.len()
+            }
             Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen => {
                 z.aktiv().map_or(0, |a| a.verlauf.len())
             }
@@ -199,6 +235,11 @@ impl Quelle {
                 z.ansicht == Ansicht::Start
                     && z.start_verlauf.len() == schritte
                     && matches!(z.start_verlauf.last(), Some(StartSchritt::Entfernt { .. }))
+            }
+            Self::StartErsetzt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::OrdnerErsetzt(_)))
             }
             Self::OrdnerZurueck => {
                 matches!(z.ansicht, Ansicht::Ordner | Ansicht::Aussuchen)

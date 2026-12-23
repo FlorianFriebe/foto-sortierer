@@ -34,6 +34,20 @@ pub enum Schritt {
     },
 }
 
+impl Schritt {
+    /// Geht alle Fotos durch, von denen der Schritt handelt.
+    pub(crate) fn kennungen(&mut self, tun: &mut dyn FnMut(&mut FotoId)) {
+        match self {
+            Self::Entschieden { vorher, .. } => tun(&mut vorher.foto),
+            Self::Gruppe(schritte) => schritte.iter_mut().for_each(|s| s.kennungen(tun)),
+            Self::Entfernt { vorher } | Self::OrdnerZurueck { vorher, .. } => {
+                vorher.iter_mut().for_each(|v| tun(&mut v.foto));
+            }
+            Self::Uebertragen { vorher } => vorher.iter_mut().for_each(|(foto, _)| tun(foto)),
+        }
+    }
+}
+
 /// Setzt eine Entscheidung und gibt zurück, was vorher galt.
 pub(crate) fn setzen(
     auswahl: &mut Auswahl,

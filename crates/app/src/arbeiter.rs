@@ -30,6 +30,7 @@ use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
 use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
+use kern::umzug::Zielkennungen;
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
@@ -57,6 +58,13 @@ enum Ergebnis {
     Ordner {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
+        fund: io::Result<Fund>,
+    },
+    /// Ordner, der in dieser Auswahl `alt` ersetzen soll
+    Ersatz {
+        pfad: PathBuf,
+        auswahl: AuswahlId,
+        alt: String,
         fund: io::Result<Fund>,
     },
     Angaben(Vec<(FotoId, Gemerkt)>),
@@ -193,13 +201,7 @@ impl Arbeiter {
     /// Oberfläche aufzuhalten. Jeder eigene Datenträger bzw. jede Netzwerkfreigabe läuft in einem
     /// eigenen Faden, damit ein fehlendes Netzlaufwerk nichts anderes blockiert.
     pub fn start_ordner_lesen(&self, z: &Zustand) {
-        let ziele: Vec<PathBuf> = z
-            .auswahlen
-            .iter()
-            .map(|a| &a.ablage.ort)
-            .filter(|o| !o.is_empty())
-            .map(PathBuf::from)
-            .collect();
+        let ziele = ziele(z);
         let mut gesehen = HashSet::new();
         let mut nach_wurzel: Vec<(String, Vec<PathBuf>)> = Vec::new();
         for pfad in z
@@ -492,11 +494,19 @@ impl Arbeiter {
                     self.post.ablegen(id);
                 }
                 Auftrag::OrdnerLesen { pfad, neu_fuer } => {
-                    let ziele = z.auswahlen.iter().map(|a| &a.ablage.ort);
                     let arbeit = Arbeit::Ordner {
                         pfad,
-                        ziele: ziele.filter(|o| !o.is_empty()).map(PathBuf::from).collect(),
+                        ziele: ziele(z),
                         neu_fuer,
+                    };
+                    self.schlange.einreihen(Stufe::Gleich, arbeit);
+                }
+                Auftrag::OrdnerErsetzenLesen { pfad, auswahl, alt } => {
+                    let arbeit = Arbeit::Ersatz {
+                        pfad,
+                        ziele: ziele(z),
+                        auswahl,
+                        alt,
                     };
                     self.schlange.einreihen(Stufe::Gleich, arbeit);
                 }
@@ -675,6 +685,12 @@ impl Arbeiter {
                 neu_fuer,
                 fund,
             } => ordner_meldungen(&pfad, neu_fuer, fund),
+            Ergebnis::Ersatz {
+                pfad,
+                auswahl,
+                alt,
+                fund,
+            } => ersatz_meldungen(&pfad, auswahl, alt, fund),
             Ergebnis::Angaben(angaben) => {
                 let angaben: HashMap<_, _> = angaben.into_iter().collect();
                 let mut gesehen = HashSet::new();
@@ -757,26 +773,31 @@ impl Arbeiter {
         id: AuswahlId,
         ergebnis: ausgabe::Ergebnis,
     ) -> Vec<Meldung> {
+        // Der Zielordner kennt die Fotos vielleicht noch unter der Kennung von vor einem Umzug.
+        let auswahl = z.auswahlen.iter().find(|a| a.id == id);
+        let kennungen = auswahl.map(Zielkennungen::von).unwrap_or_default();
         let mut meldungen: Vec<_> = ergebnis
             .abgelegt
             .into_iter()
-            .map(|(foto, datei)| {
+            .filter_map(|(foto, datei)| {
                 self.stoerungen.remove(&format!("foto {}", foto.als_text()));
-                Meldung::Abgelegt {
+                Some(Meldung::Abgelegt {
                     auswahl: id.clone(),
-                    foto,
+                    foto: kennungen.foto(&foto)?.clone(),
                     datei,
-                }
+                })
             })
             .collect();
         if !ergebnis.geloescht.is_empty() {
+            let fotos = ergebnis.geloescht.iter();
             meldungen.push(Meldung::ImZielGeloescht {
                 auswahl: id.clone(),
-                fotos: ergebnis.geloescht,
+                fotos: fotos.filter_map(|f| kennungen.foto(f)).cloned().collect(),
             });
         }
         for (foto, grund) in ergebnis.misslungen {
-            let name = z.foto(&foto).map_or("Ein Foto", |f| f.name.as_str());
+            let info = kennungen.foto(&foto).and_then(|f| z.foto(f));
+            let name = info.map_or("Ein Foto", |f| f.name.as_str());
             let text = format!("{name} ließ sich nicht ablegen: {grund}");
             meldungen.extend(self.stoerung(format!("foto {}", foto.als_text()), text));
         }
@@ -825,6 +846,12 @@ fn masse_melden(z: &Zustand, foto: &FotoId, kopf: Kopf) -> Option<Meldung> {
     let mut neu = info.clone();
     Gemerkt::from(kopf).eintragen(&mut neu);
     (neu != *info).then_some(Meldung::FotoAusgewertet(neu))
+}
+
+/// Zielordner aller Auswahlen. Fertige Bilder darin gelten nicht als Fotos.
+fn ziele(z: &Zustand) -> Vec<PathBuf> {
+    let orte = z.auswahlen.iter().map(|a| &a.ablage.ort);
+    orte.filter(|o| !o.is_empty()).map(PathBuf::from).collect()
 }
 
 /// Datenträger oder Netzwerkfreigabe eines Pfads, damit getrennte Ziele sich nicht aufhalten.
@@ -876,12 +903,39 @@ fn ordner_meldungen(
         fotos: fund.fotos,
         neu_fuer,
     }];
-    if let Some(erster) = fund.verschlossen.first() {
-        let text = match fund.verschlossen.len() {
-            1 => format!("{} ließ sich nicht öffnen.", erster.display()),
-            n => format!("{n} Unterordner ließen sich nicht öffnen."),
-        };
-        meldungen.push(Meldung::Fehler(text));
-    }
+    meldungen.extend(verschlossen_melden(&fund.verschlossen));
     meldungen
+}
+
+/// Ließ sich der Ersatz nicht lesen, bleibt es beim alten Ordner.
+fn ersatz_meldungen(
+    pfad: &std::path::Path,
+    auswahl: AuswahlId,
+    alt: String,
+    fund: io::Result<Fund>,
+) -> Vec<Meldung> {
+    match fund {
+        Ok(fund) => {
+            let mut meldungen = vec![Meldung::ErsatzGelesen {
+                auswahl,
+                alt,
+                ordner: fund.ordner.to_string_lossy().into_owned(),
+                fotos: fund.fotos,
+            }];
+            meldungen.extend(verschlossen_melden(&fund.verschlossen));
+            meldungen
+        }
+        // Das Programm endet gerade.
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => Vec::new(),
+        Err(e) => vec![Meldung::Fehler(format!("{}: {e}", pfad.display()))],
+    }
+}
+
+fn verschlossen_melden(ordner: &[PathBuf]) -> Option<Meldung> {
+    let text = match ordner {
+        [] => return None,
+        [einer] => format!("{} ließ sich nicht öffnen.", einer.display()),
+        alle => format!("{} Unterordner ließen sich nicht öffnen.", alle.len()),
+    };
+    Some(Meldung::Fehler(text))
 }

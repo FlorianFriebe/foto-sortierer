@@ -154,6 +154,7 @@ impl Lauf<'_> {
                 }
                 self.hinweis(Hinweis::WiederDa(1));
             }
+            StartSchritt::OrdnerErsetzt(ersetzung) => self.ersetzen_zuruecknehmen(*ersetzung),
         }
     }
 }
