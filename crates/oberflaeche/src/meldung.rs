@@ -90,6 +90,11 @@ impl From<Hinweis> for Inhalt {
                 }
                 (ordner, text, true)
             }
+            Hinweis::OrdnerUmgestellt(name) => (
+                ordner,
+                format!("„{name}“ steht jetzt anstelle des fehlenden Ordners."),
+                true,
+            ),
             Hinweis::OrdnerPasstNicht(name) => (
                 ordner,
                 format!(
@@ -203,7 +208,9 @@ impl Quelle {
         match hinweis {
             Hinweis::Umbenannt(_) => Some(Self::StartUmbenannt),
             Hinweis::AuswahlEntfernt(_) => Some(Self::StartEntfernt),
-            Hinweis::OrdnerErsetzt { .. } => Some(Self::StartErsetzt),
+            Hinweis::OrdnerErsetzt { .. } | Hinweis::OrdnerUmgestellt(_) => {
+                Some(Self::StartErsetzt)
+            }
             Hinweis::WiederOffen(n) if *n > 0 => Some(Self::OrdnerZurueck),
             Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
             Hinweis::Entfernt(_) => Some(Self::Entfernt),

@@ -3,6 +3,7 @@
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
 mod ersetzen;
+mod vorbereitet;
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};

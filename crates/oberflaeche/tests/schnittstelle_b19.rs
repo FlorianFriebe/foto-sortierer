@@ -196,6 +196,9 @@ fn ersetzter_ordner_wird_gemeldet_und_nur_auf_der_startseite_zurueckgenommen() {
         p.z.auswahlen[0].fotos.insert(id, stand.clone());
         f.id = kern::auswahl::FotoId::neu(&pfad(&neu), 1, 1);
     }
+    let mut ohne = p.z.auswahlen[0].clone();
+    ohne.fotos.clear();
+    let alle = fotos.clone();
     let weg = 2;
     fotos.truncate(fotos.len() - weg);
     let gelesen = |fotos| {
@@ -226,7 +229,7 @@ fn ersetzter_ordner_wird_gemeldet_und_nur_auf_der_startseite_zurueckgenommen() {
          2 entschiedene Fotos fehlen dort, ihre Entscheidungen bleiben gemerkt."
     )));
     let ort = rueckgaengig_ort(&p);
-    p.z.offen = Some(auswahl);
+    p.z.offen = Some(auswahl.clone());
     p.z.ansicht = kern::zustand::Ansicht::Aussuchen;
     p.bild(16.0, vec![]);
     let meldung = p.lage("toast bar").expect("Meldung noch sichtbar");
@@ -235,6 +238,19 @@ fn ersetzter_ordner_wird_gemeldet_und_nur_auf_der_startseite_zurueckgenommen() {
         .any(|m| meldung.contains_rect(m.lage) && m.text.is_some_and(|t| t.text == "Rückgängig"));
     assert!(!knopf_da, "in Aussuchen nähme er eine Entscheidung zurück");
     p.z.ansicht = kern::zustand::Ansicht::Start;
+    p.bild(16.0, vec![Event::PointerMoved(ort)]);
+    p.bild(16.0, vec![knopf(ort, true)]);
+    p.bild(16.0, vec![knopf(ort, false)]);
+    p.bild(16.0, vec![]);
+    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, alt);
+
+    // Ohne Entscheidungen ist von ihnen auch nicht die Rede.
+    p.z.auswahlen[0] = ohne;
+    mit_hinweisen(&mut p, gelesen(alle));
+    p.ruhen();
+    let text = format!("„{name}“ steht jetzt anstelle des fehlenden Ordners.");
+    assert!(texte(&p).contains(&text));
+    let ort = rueckgaengig_ort(&p);
     p.bild(16.0, vec![Event::PointerMoved(ort)]);
     p.bild(16.0, vec![knopf(ort, true)]);
     p.bild(16.0, vec![knopf(ort, false)]);

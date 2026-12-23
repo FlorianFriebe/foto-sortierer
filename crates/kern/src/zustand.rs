@@ -148,6 +148,25 @@ pub struct Ersetzung {
     pub alt_fehler: Option<OrdnerFehler>,
 }
 
+/// Ein Ordner, den jemand für eine Auswahl gewählt hat. Gelesen sind sie in beliebiger Reihenfolge,
+/// in der Liste stehen sie so, wie sie gewählt wurden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anforderung {
+    pub auswahl: AuswahlId,
+    pub pfad: String,
+    pub stand: AnforderungStand,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnforderungStand {
+    /// wird noch gelesen und steht noch nicht in der Liste
+    Laeuft,
+    /// gelesen, zählt nur noch für die Reihenfolge der übrigen
+    Da,
+    /// steht schon in der Liste, weil die Auswahl vorher verlassen wurde
+    Uebernommen,
+}
+
 /// Warum ein Quellordner zuletzt nicht erreichbar war.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrdnerFehler {
@@ -171,6 +190,8 @@ pub struct Zustand {
     pub bestand: BTreeMap<String, Vec<FotoInfo>>,
     /// Quellordner, die zuletzt nicht erreichbar waren, nach Pfad
     pub nicht_erreichbar: BTreeMap<String, OrdnerFehler>,
+    /// gewählte Ordner, von denen noch nicht alle gelesen sind, in der Reihenfolge der Wahl
+    pub angefordert: Vec<Anforderung>,
     pub ansicht: Ansicht,
     pub werkzeug: Option<Werkzeug>,
     /// das eine sichtbare Feld im Text-Werkzeug
@@ -196,6 +217,7 @@ impl Zustand {
             offen: None,
             bestand: BTreeMap::new(),
             nicht_erreichbar: BTreeMap::new(),
+            angefordert: Vec::new(),
             ansicht: Ansicht::Start,
             werkzeug: None,
             textfeld: TextTeil::Notiz,
@@ -240,6 +262,12 @@ impl Zustand {
             .iter()
             .find(|(_, fotos)| fotos.iter().any(|f| f.id == *id))
             .map(|(pfad, _)| pfad.as_str())
+    }
+
+    /// Sind alle gewählten Ordner eingelesen?
+    pub(crate) fn alles_gelesen(&self, auswahl: &Auswahl) -> bool {
+        let mut ordner = auswahl.ordner.iter().filter(|o| o.gewaehlt);
+        ordner.all(|o| self.bestand.contains_key(&o.pfad))
     }
 
     /// Alle Fotos einer Auswahl in ihrer Reihenfolge, nach Ordnern, Zeitraum und Lage gefiltert.

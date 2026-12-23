@@ -127,9 +127,7 @@ impl Programm {
         self.erledigen(ctx, auftraege);
         let post: Vec<_> = self.post.try_iter().collect();
         self.ausfuehren(ctx, post);
-        let entwurf = self.zustand.entwurf.as_ref();
-        if self.gleich_starten && entwurf.is_some_and(|a| !a.ordner.is_empty()) {
-            self.gleich_starten = false;
+        if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
         if let Some(arbeiter) = &self.arbeiter {
@@ -155,6 +153,15 @@ fn mit_ordner(z: &Zustand, ordner: &Path) -> Vec<Befehl> {
     }
     befehle.push(Befehl::OrdnerHinzufuegen(vec![ordner.to_owned()]));
     befehle
+}
+
+/// Ist der hineingezogene Ordner gelesen? Wer inzwischen zur Startseite ging, will nicht mehr gleich
+/// aussuchen, auch nicht mit der nächsten Auswahl.
+fn jetzt_starten(z: &Zustand, wartet: &mut bool) -> bool {
+    let gelesen = z.entwurf.as_ref().map(|a| !a.ordner.is_empty());
+    let starten = *wartet && gelesen == Some(true);
+    *wartet &= gelesen == Some(false);
+    starten
 }
 
 /// Größe des Fensters, wenn sie für den nächsten Start zählt.
@@ -238,6 +245,7 @@ impl eframe::App for Programm {
 mod tests {
     use super::*;
     use kern::auswahl::OrdnerWahl;
+    use kern::befehl::Meldung;
 
     fn auf(z: &mut Zustand, befehle: Vec<Befehl>) -> Vec<Auftrag> {
         let jetzt = zeit(Instant::now());
@@ -266,5 +274,35 @@ mod tests {
         let id = auswahl.id.clone();
         z.auswahlen.push(auswahl);
         assert_eq!(mit_ordner(&z, &ordner), [Befehl::Weitermachen(id)]);
+    }
+
+    #[test]
+    fn nach_dem_haus_beginnt_keine_auswahl_von_selbst() {
+        let mut z = Zustand::neu(Default::default(), Vec::new(), zeit(Instant::now()));
+        let ordner = Path::new("Fotos").join("Urlaub");
+        let gelesen = |z: &Zustand, ordner: &Path| {
+            Befehl::Gemeldet(Meldung::OrdnerGelesen {
+                ordner: ordner.to_string_lossy().into_owned(),
+                fotos: Vec::new(),
+                neu_fuer: z.aktiv().map(|a| a.id.clone()),
+            })
+        };
+        let befehle = mit_ordner(&z, &ordner);
+        auf(&mut z, befehle);
+        let mut wartet = true;
+        assert!(!jetzt_starten(&z, &mut wartet));
+        assert!(wartet, "der Ordner wird noch gelesen");
+        let spaet = gelesen(&z, &ordner);
+        auf(&mut z, vec![Befehl::Startseite]);
+        assert!(!jetzt_starten(&z, &mut wartet));
+        auf(&mut z, vec![spaet]);
+        // Die Auswahl steht auf der Startseite. Eine neue beginnt nicht von selbst.
+        assert_eq!(z.auswahlen[0].ordner.len(), 1);
+        auf(&mut z, vec![Befehl::NeueAuswahl]);
+        z.entwurf.as_mut().unwrap().ordner = vec![OrdnerWahl::neu("Fotos")];
+        assert!(!jetzt_starten(&z, &mut wartet));
+        // Wartet es noch, beginnt genau diese, und nur einmal.
+        wartet = true;
+        assert!(jetzt_starten(&z, &mut wartet) && !wartet);
     }
 }

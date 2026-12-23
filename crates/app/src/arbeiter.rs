@@ -351,9 +351,13 @@ impl Arbeiter {
     ) -> Vec<Auftrag> {
         const VERSUCH_ABSTAND: Duration = Duration::from_millis(50);
         let beginn = Instant::now();
+        let mut rest = Vec::new();
+        if z.entwurf.is_some() {
+            // Eine vorbereitete Auswahl bleibt, genau wie beim Klick aufs Haus.
+            rest = self.befehl(z, Befehl::Startseite, uhr());
+        }
         self.schlange.beenden();
         self.post.eilen();
-        let mut rest = Vec::new();
         let mut wiederholen: BTreeMap<Was, Instant> = BTreeMap::new();
         let mut gescheitert: BTreeMap<Was, String> = BTreeMap::new();
         loop {

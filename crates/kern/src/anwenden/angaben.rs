@@ -1,14 +1,16 @@
 //! Angaben zur Auswahl: Rahmen, Zeitraum, Ablage.
 
 use super::Lauf;
-use crate::auswahl::{Ablauf, Phase};
+use crate::auswahl::{Ablauf, Phase, auswahl_name};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 
 impl Lauf<'_> {
     pub(super) fn befehl_angaben(&mut self, befehl: Befehl) {
         match befehl {
             Befehl::NameSetzen(name) => {
-                self.auswahl(|a| a.name = name);
+                if let Some(name) = auswahl_name(&name) {
+                    self.auswahl(|a| a.name = name);
+                }
             }
             Befehl::ZeitraumSetzen(mut zeitraum) => {
                 zeitraum.begrenzen();
