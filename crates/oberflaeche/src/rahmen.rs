@@ -16,6 +16,7 @@ use crate::{
     farben::Farben,
     flug::Fluege,
     meldung::Meldungen,
+    schliessen::{Antwort, Nachfrage},
     schrift::Schnitt,
     schritte,
     symbole::Symbol,
@@ -36,6 +37,7 @@ pub struct Fenster {
     takt: Takt,
     meldungen: Meldungen,
     zum_zielordner: bool,
+    nachfrage: Nachfrage,
     pub fluege: Fluege,
 }
 
@@ -52,6 +54,16 @@ impl Fenster {
     pub fn melden(&mut self, hinweise: Vec<Hinweis>) {
         self.zum_zielordner |= hinweise.contains(&Hinweis::ZielordnerFehlt);
         self.meldungen.neu(hinweise);
+    }
+
+    /// Fragt nach, weil sich der letzte Stand nicht sichern ließ. `grund` ist ein ganzer Satz.
+    pub fn schliessen_nachfragen(&mut self, grund: String) {
+        self.nachfrage.stellen(grund);
+    }
+
+    /// Antwort auf [`Self::schliessen_nachfragen`], jede nur einmal.
+    pub fn schliessen_antwort(&mut self) -> Option<Antwort> {
+        self.nachfrage.antwort()
     }
 
     /// Zeichnet das ganze Fenster und gibt zurück, was der Mensch getan hat.
@@ -83,7 +95,13 @@ impl Fenster {
         let mut befehle = blatt.fertig();
         self.fluege.zeichnen(&ctx);
         self.meldungen.zeigen(&ctx, z, &mut befehle);
-        tasten::auswerten(&ctx, z, &mut befehle);
+        if self.nachfrage.offen() {
+            // Dahinter ändert sich nichts, auch nicht mit Tasten.
+            befehle.clear();
+            self.nachfrage.zeigen(&ctx);
+        } else {
+            tasten::auswerten(&ctx, z, &mut befehle);
+        }
         for befehl in &befehle {
             if matches!(befehl, Befehl::Entscheiden(_)) {
                 self.takt.entschieden(ctx.input(|i| i.time));

@@ -4,6 +4,8 @@
 
 mod einlesen;
 mod ersetzen;
+mod im_ziel;
+mod schliessen;
 mod vorbereitet;
 
 use std::fs;
@@ -26,6 +28,10 @@ struct Probe {
     geladen: Mutex<Vec<String>>,
     ladezeit_ms: AtomicUsize,
     speicherzeit_ms: AtomicUsize,
+    /// `fertig` wartet, solange das gesetzt ist
+    ausgabe_haengt: AtomicBool,
+    /// So oft hat `fertig` begonnen
+    ausgaben: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
     /// `kopf` wartet bei dem Foto mit diesem Namen
@@ -157,6 +163,10 @@ impl Werkstatt for Attrappe {
     }
 
     fn fertig(&self, _: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String> {
+        self.0.ausgaben.fetch_add(1, Ordering::SeqCst);
+        while self.0.ausgabe_haengt.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         warten(&self.0.speicherzeit_ms);
         Ok(format!("{} {}", bild.info.name, bild.bearbeitung.zoom).into_bytes())
     }
@@ -224,14 +234,22 @@ impl Test {
 
     /// Startet das Programm, auch ein zweites Mal im selben Ordner.
     fn in_ordner(ordner: tempfile::TempDir) -> Self {
+        let (t, meldungen) = Self::mit_meldungen(ordner);
+        assert_eq!(meldungen, [""; 0]);
+        t
+    }
+
+    /// Wie [`Self::in_ordner`], dazu alles, was beim Laden zu sagen war.
+    fn mit_meldungen(ordner: tempfile::TempDir) -> (Self, Vec<String>) {
         let orte = Orte::in_ordner(ordner.path().join("programm"));
         let (ablage, geladen) = Ablage::laden(orte.clone());
-        assert_eq!(geladen.meldungen, [""; 0]);
         let probe = Arc::new(Probe::default());
-        let arbeiter = Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        let mut arbeiter =
+            Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        arbeiter.nachsichern(geladen.ungesichert);
         let post = arbeiter.post.clone();
         let jetzt = Zeit { ms: 0, uhr: uhr() };
-        Self {
+        let t = Self {
             ordner,
             z: Zustand::neu(geladen.einstellungen, geladen.auswahlen, jetzt),
             arbeiter: Some(arbeiter),
@@ -239,7 +257,8 @@ impl Test {
             probe,
             beginn: Instant::now(),
             rest: Vec::new(),
-        }
+        };
+        (t, geladen.meldungen)
     }
 
     fn jetzt(&self) -> Zeit {

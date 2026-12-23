@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use crate::auswahl::{
-    AblageEinst, Ablauf, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie, Lage,
-    Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
+    AblageEinst, Ablauf, Auswahl, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie,
+    Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
@@ -300,6 +300,16 @@ pub enum Meldung {
         /// Gilt nur, solange das noch ihr Zielordner ist
         ort: String,
         grund: Option<String>,
+    },
+    /// Im Zielordner liegt ein Stand, der im eigenen nicht enthalten ist. Bis das geklärt ist,
+    /// bleibt dort alles, wie es ist.
+    StandImZiel {
+        stand: Box<Auswahl>,
+        /// Hier liegt der Stand, der nicht weiter gilt
+        sicherung: PathBuf,
+        /// `true`: Beide haben Eigenes, aufgehoben ist der aus dem Zielordner. `false`: Der eigene
+        /// steckte ganz in ihm und ist aufgehoben.
+        abweichend: bool,
     },
     BilderMitHinweis(Vec<FotoId>),
     Fehler(String),

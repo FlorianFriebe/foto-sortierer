@@ -1,14 +1,16 @@
-//! Ein einziger Faden schreibt: Stand, Einstellungen und fertige Bilder. Dadurch kommt nichts
-//! durcheinander, auch wenn sehr schnell entschieden wird.
+//! Zwei Fäden schreiben. Der eine sichert Stand und Einstellungen im eigenen Ordner und wartet nie
+//! auf ein Bild oder den Zielordner. Der andere macht alles im Zielordner: fertige Bilder und die
+//! Kopie des Stands. Beide nehmen immer das Neueste, auch wenn sehr schnell entschieden wird.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ablage::ausgabe::{Bild, Umgebung, abgleichen};
-use ablage::stand::{Ablage, Was};
+use ablage::ausgabe::{self, Bild, Umgebung, abgleichen};
+use ablage::stand::{Ablage, Fremd, Was, datei::Fehler};
 use kern::auswahl::{Auswahl, AuswahlId};
 use kern::einstellungen::Einstellungen;
 
@@ -38,6 +40,27 @@ struct Wartend {
     ab: Instant,
 }
 
+/// Wer im Hintergrund schreibt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Faden {
+    /// nur im eigenen Ordner
+    Stand,
+    /// nur im Zielordner
+    Ziel,
+}
+
+/// Was sich ein Faden von einem Posten zum nächsten merkt.
+#[derive(Default)]
+struct Merker {
+    /// Auswahlen, die noch durchgezählt werden
+    nachzaehlen: BTreeSet<AuswahlId>,
+    /// Kopien, für die es den Zielordner noch nicht gab. Beim ersten Mal legt ihn der Abgleich an.
+    ohne_ziel: BTreeMap<AuswahlId, Box<Auswahl>>,
+    /// Zuletzt aufgehobene Stände und wo sie liegen. Bis die Oberfläche geantwortet hat, kann
+    /// derselbe noch einmal auffallen.
+    aufgehoben: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
+}
+
 enum Posten {
     Einstellungen(Box<Einstellungen>),
     Auswahl(Box<Auswahl>),
@@ -53,32 +76,68 @@ struct Fach {
     ablegen: BTreeSet<AuswahlId>,
     abgleiche: BTreeMap<AuswahlId, Wartend>,
     kopien: BTreeMap<AuswahlId, Box<Auswahl>>,
-    kopien_ab: Option<Instant>,
-    arbeitet: bool,
+    /// Vorher kommt die nächste Kopie dieser Auswahl nicht dran.
+    kopien_ab: BTreeMap<AuswahlId, Instant>,
+    stand_arbeitet: bool,
+    ziel_arbeitet: bool,
+    /// Diese Auswahl wird gerade abgeglichen.
+    gleicht_ab: Option<AuswahlId>,
     /// nicht mehr warten, das Programm endet gleich
     eilig: bool,
     /// laufenden Abgleich nach den Bildern in Arbeit beenden
     abbrechen: bool,
+    /// Der eigene Ordner ist nicht beschreibbar, die Kopie geht deshalb vor allen Bildern.
+    kopie_zuerst: bool,
     ende: bool,
+    /// Fäden, die fertig sind
     #[cfg(test)]
-    beendet: bool,
+    beendet: usize,
 }
 
 impl Fach {
+    fn arbeitet(&mut self, faden: Faden) -> &mut bool {
+        match faden {
+            Faden::Stand => &mut self.stand_arbeitet,
+            Faden::Ziel => &mut self.ziel_arbeitet,
+        }
+    }
+
     /// Nächster Posten oder die Zeit, bis zu der nichts fällig ist.
-    fn naechster(&mut self, jetzt: Instant) -> Result<Posten, Option<Instant>> {
+    fn naechster(&mut self, faden: Faden, jetzt: Instant) -> Result<Posten, Option<Instant>> {
+        match faden {
+            Faden::Stand => self.naechster_stand().ok_or(None),
+            Faden::Ziel => self.naechster_im_ziel(jetzt),
+        }
+    }
+
+    fn stand_leer(&self) -> bool {
+        !self.stand_arbeitet
+            && self.einstellungen.is_none()
+            && self.auswahlen.is_empty()
+            && (!self.eilig || self.ablegen.is_empty())
+    }
+
+    fn naechster_stand(&mut self) -> Option<Posten> {
         if let Some(e) = self.einstellungen.take() {
-            return Ok(Posten::Einstellungen(e));
+            return Some(Posten::Einstellungen(e));
         }
         if let Some((_, a)) = self.auswahlen.pop_first() {
-            return Ok(Posten::Auswahl(a));
+            return Some(Posten::Auswahl(a));
         }
         // Erst beim Beenden wandern entfernte Auswahlen in den Papierkorb, damit Zurückholen
         // den Stand auf der Platte nie verliert, selbst wenn kein Schreiben möglich ist.
+        if !self.eilig {
+            return None;
+        }
+        self.ablegen.pop_first().map(Posten::Ablegen)
+    }
+
+    fn naechster_im_ziel(&mut self, jetzt: Instant) -> Result<Posten, Option<Instant>> {
+        // Am Ende geht der Stand vor, Bilder holt der nächste Start nach.
         if self.eilig
-            && let Some(id) = self.ablegen.pop_first()
+            && let Some((_, a)) = self.kopien.pop_first()
         {
-            return Ok(Posten::Ablegen(id));
+            return Ok(Posten::Kopie(a));
         }
         let mut wann = None;
         if !self.abbrechen {
@@ -97,9 +156,11 @@ impl Fach {
                 }
             }
         }
-        if let Some(ab) = self.kopien_ab.filter(|_| !self.kopien.is_empty()) {
-            if self.eilig || ab <= jetzt {
-                if let Some((_, a)) = self.kopien.pop_first() {
+        let ab = |id| self.kopien_ab.get(id).copied().unwrap_or(jetzt);
+        let naechste = self.kopien.keys().map(|id| (ab(id), id.clone())).min();
+        if let Some((ab, id)) = naechste {
+            if ab <= jetzt {
+                if let Some(a) = self.kopien.remove(&id) {
                     return Ok(Posten::Kopie(a));
                 }
             } else {
@@ -133,6 +194,15 @@ impl Post {
     pub fn auswahl(&self, a: Auswahl) {
         self.mit(|f| {
             f.ablegen.remove(&a.id);
+            // Die Kopie kann vor einem wartenden Abgleich in den Zielordner kommen. Sie ist trotzdem
+            // kein fremder Stand.
+            if let Some(w) = f.abgleiche.get_mut(&a.id)
+                && w.abgleich.auswahl.ablage.ort == a.ablage.ort
+            {
+                w.abgleich.auswahl.herkunft.clone_from(&a.herkunft);
+            }
+            // Nicht erst nach dem Sichern: Hängt der eigene Datenträger, bleibt die Kopie.
+            f.kopien.insert(a.id.clone(), Box::new(a.clone()));
             f.auswahlen.insert(a.id.clone(), Box::new(a));
         });
     }
@@ -173,6 +243,10 @@ impl Post {
         self.mit(|f| f.abbrechen = true);
     }
 
+    pub fn kopie_zuerst(&self) {
+        self.mit(|f| f.kopie_zuerst = true);
+    }
+
     pub fn beenden(&self) {
         self.mit(|f| {
             f.abbrechen = true;
@@ -183,24 +257,27 @@ impl Post {
     /// Nichts mehr zu schreiben?
     pub fn leer(&self) -> bool {
         let f = self.fach();
-        !f.arbeitet
-            && f.einstellungen.is_none()
-            && f.auswahlen.is_empty()
-            && (!f.eilig || f.ablegen.is_empty())
+        f.stand_leer()
+            && !f.ziel_arbeitet
             && (f.abbrechen || f.abgleiche.is_empty())
             && f.kopien.is_empty()
     }
 
-    #[cfg(test)]
+    /// Nichts mehr im eigenen Ordner zu schreiben? Bilder und Kopien zählen nicht.
     pub fn stand_leer(&self) -> bool {
+        self.fach().stand_leer()
+    }
+
+    /// Kommt für diese Auswahl noch ein Abgleich?
+    pub fn gleicht_ab(&self, id: &AuswahlId) -> bool {
         let f = self.fach();
-        !f.arbeitet && f.auswahlen.is_empty() && (!f.eilig || f.ablegen.is_empty())
+        f.abgleiche.contains_key(id) || f.gleicht_ab.as_ref() == Some(id)
     }
 
     #[cfg(test)]
     pub fn warte_ende(&self) {
         let mut fach = self.fach();
-        while !fach.beendet {
+        while fach.beendet < 2 {
             fach = self
                 .neues
                 .wait(fach)
@@ -210,18 +287,25 @@ impl Post {
 
     fn weiter(&self, id: &AuswahlId) -> bool {
         let f = self.fach();
-        !f.abbrechen && !f.abgleiche.contains_key(id)
+        let kopie_wartet = f.kopie_zuerst && !f.kopien.is_empty();
+        !f.abbrechen && !kopie_wartet && !f.abgleiche.contains_key(id)
     }
 
     /// Wartet auf den nächsten Posten. `None` am Ende.
-    fn nehmen(&self) -> Option<Posten> {
+    fn nehmen(&self, faden: Faden) -> Option<Posten> {
         let mut fach = self.fach();
-        fach.arbeitet = false;
+        *fach.arbeitet(faden) = false;
+        if faden == Faden::Ziel {
+            fach.gleicht_ab = None;
+        }
         loop {
             let jetzt = Instant::now();
-            match fach.naechster(jetzt) {
+            match fach.naechster(faden, jetzt) {
                 Ok(posten) => {
-                    fach.arbeitet = true;
+                    *fach.arbeitet(faden) = true;
+                    if let Posten::Abgleich(abgleich) = &posten {
+                        fach.gleicht_ab = Some(abgleich.auswahl.id.clone());
+                    }
                     return Some(posten);
                 }
                 Err(_) if fach.ende => return None,
@@ -255,31 +339,36 @@ pub(super) struct Schreiber<W> {
 
 impl<W: Werkstatt> Schreiber<W> {
     pub fn starten(self) -> io::Result<()> {
+        let schreiber = Arc::new(self);
+        schreiber.clone().faden(Faden::Stand, "stand")?;
+        schreiber.faden(Faden::Ziel, "zielordner")
+    }
+
+    fn faden(self: Arc<Self>, faden: Faden, name: &str) -> io::Result<()> {
         std::thread::Builder::new()
-            .name("schreiber".into())
+            .name(name.into())
             .spawn(move || {
-                let mut nachzaehlen = BTreeSet::new();
-                while let Some(posten) = self.post.nehmen() {
+                let mut merker = Merker::default();
+                while let Some(posten) = self.post.nehmen(faden) {
                     // Auch ein unerwarteter Fehler darf das Speichern nicht für immer beenden.
-                    let ergebnis = catch_unwind(AssertUnwindSafe(|| {
-                        self.erledigen(posten, &mut nachzaehlen)
-                    }))
-                    .unwrap_or_else(|_| {
-                        Some(Ergebnis::Fehler(
-                            "Beim Speichern ist etwas schiefgegangen.".into(),
-                        ))
-                    });
+                    let ergebnis =
+                        catch_unwind(AssertUnwindSafe(|| self.erledigen(posten, &mut merker)))
+                            .unwrap_or_else(|_| {
+                                Some(Ergebnis::Fehler(
+                                    "Beim Speichern ist etwas schiefgegangen.".into(),
+                                ))
+                            });
                     if let Some(ergebnis) = ergebnis {
                         self.bote.senden(ergebnis);
                     }
                 }
                 #[cfg(test)]
-                self.post.mit(|f| f.beendet = true);
+                self.post.mit(|f| f.beendet += 1);
             })?;
         Ok(())
     }
 
-    fn erledigen(&self, posten: Posten, nachzaehlen: &mut BTreeSet<AuswahlId>) -> Option<Ergebnis> {
+    fn erledigen(&self, posten: Posten, merker: &mut Merker) -> Option<Ergebnis> {
         match posten {
             Posten::Einstellungen(e) => {
                 let ergebnis = self.ablage.einstellungen_sichern(&e);
@@ -287,29 +376,36 @@ impl<W: Werkstatt> Schreiber<W> {
             }
             Posten::Auswahl(a) => {
                 let ergebnis = self.ablage.auswahl_sichern(&a);
-                let was = Was::Auswahl(a.id.clone());
-                self.post.mit(|f| {
-                    if !f.ablegen.contains(&a.id) {
-                        f.kopien_ab.get_or_insert_with(Instant::now);
-                        f.kopien.insert(a.id.clone(), a);
-                    }
-                });
-                Some(Ergebnis::Gesichert(was, ergebnis))
+                Some(Ergebnis::Gesichert(Was::Auswahl(a.id), ergebnis))
             }
             Posten::Ablegen(id) => {
                 let fehler = self.ablage.auswahl_ablegen(&id).err()?;
                 Some(Ergebnis::Fehler(fehler.to_string()))
             }
             Posten::Kopie(a) => {
-                let ergebnis = self.ablage.kopie_sichern(&a);
+                let id = a.id.clone();
+                if !Path::new(&a.ablage.ort).is_dir() {
+                    merker.ohne_ziel.insert(id.clone(), a);
+                    return Some(Ergebnis::Kopie(id, Ok(())));
+                }
+                merker.ohne_ziel.remove(&id);
+                let ergebnis = match self.ablage.kopie_sichern(&a) {
+                    Ok(Some(fremd)) => match self.klaeren(merker, &a, fremd) {
+                        Ok(frage) => return Some(frage),
+                        Err(e) => Err(e),
+                    },
+                    Ok(None) => Ok(()),
+                    Err(e) => Err(e),
+                };
+                let wiederholen = matches!(ergebnis, Err(Fehler::Datei(..)));
                 self.post.mit(|f| {
-                    if f.kopien.is_empty() {
-                        f.kopien_ab = Some(Instant::now() + KOPIE);
+                    f.kopien_ab.insert(id.clone(), Instant::now() + KOPIE);
+                    if wiederholen && !f.eilig && !f.ablegen.contains(&id) {
+                        // Vielleicht wartet inzwischen schon ein neuerer Stand.
+                        f.kopien.entry(id.clone()).or_insert(a);
                     }
                 });
-                // Ist der Zielordner nicht beschreibbar, meldet das schon der Abgleich.
-                drop(ergebnis);
-                None
+                Some(Ergebnis::Kopie(id, ergebnis))
             }
             Posten::Abgleich(abgleich) => {
                 let Abgleich {
@@ -320,7 +416,7 @@ impl<W: Werkstatt> Schreiber<W> {
                 } = *abgleich;
                 let id = auswahl.id.clone();
                 if neu_zaehlen {
-                    nachzaehlen.insert(id.clone());
+                    merker.nachzaehlen.insert(id.clone());
                 }
                 let jetzt = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -335,14 +431,66 @@ impl<W: Werkstatt> Schreiber<W> {
                     jetzt,
                     gleichzeitig: self.gleichzeitig,
                 };
-                let zaehlen = nachzaehlen.contains(&id) && !zeiten_fehlen;
-                let ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
+                let mut ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                if let Some(ausgabe::Fehler::Fremd(fremd)) = ergebnis.fehler {
+                    match self.klaeren(merker, &auswahl, fremd) {
+                        Ok(frage) => return Some(frage),
+                        Err(e) => ergebnis.fehler = Some(ausgabe::Fehler::Stand(e)),
+                    }
+                }
                 if zaehlen && ergebnis.fehler.is_none() {
                     // Umbenannt wird vor dem Rechnen, das gilt also auch nach einem Abbruch.
-                    nachzaehlen.remove(&id);
+                    merker.nachzaehlen.remove(&id);
+                }
+                if Path::new(&auswahl.ablage.ort).is_dir()
+                    && let Some(a) = merker.ohne_ziel.remove(&id)
+                    && a.ablage.ort == auswahl.ablage.ort
+                {
+                    self.post.mit(|f| {
+                        if !f.ablegen.contains(&id) {
+                            f.kopien.entry(id.clone()).or_insert(a);
+                        }
+                    });
                 }
                 Some(Ergebnis::Abgeglichen(id, ergebnis))
             }
         }
+    }
+
+    /// Hebt auf, was nicht weiter gilt, und fragt nach. Bis zur Antwort bleibt im Zielordner alles,
+    /// wie es ist.
+    fn klaeren(
+        &self,
+        merker: &mut Merker,
+        hier: &Auswahl,
+        fremd: Fremd,
+    ) -> Result<Ergebnis, Fehler> {
+        let (stand, sicherung, abweichend) = match fremd {
+            Fremd::Neuer(dort) => (dort, self.aufheben(merker, hier)?, false),
+            Fremd::Anders(dort) => {
+                let sicherung = self.aufheben(merker, &dort)?;
+                (dort, sicherung, true)
+            }
+        };
+        Ok(Ergebnis::Fremd {
+            stand,
+            sicherung,
+            abweichend,
+        })
+    }
+
+    /// Legt einen Stand als Sicherung in den eigenen Ordner, jeden nur einmal.
+    fn aufheben(&self, merker: &mut Merker, stand: &Auswahl) -> Result<PathBuf, Fehler> {
+        if let Some((alt, ort)) = merker.aufgehoben.get(&stand.id)
+            && alt.enthaelt(stand)
+            && stand.enthaelt(alt)
+        {
+            return Ok(ort.clone());
+        }
+        let ort = self.ablage.aufheben(stand)?;
+        let neu = (Box::new(stand.clone()), ort.clone());
+        merker.aufgehoben.insert(stand.id.clone(), neu);
+        Ok(ort)
     }
 }

@@ -148,6 +148,8 @@ impl Zufall {
 fn kern_des_stands(a: &Auswahl) -> Auswahl {
     let mut a = a.clone();
     a.geaendert = uhr();
+    a.folge = 0;
+    a.herkunft.clear();
     a.dauer_ms = 0;
     a.aktuell = None;
     // Ein Ja hält den Vorschlag fest, das bleibt auch nach dem Zurücknehmen so.
@@ -725,6 +727,25 @@ fn ja_haelt_fest_was_zu_sehen_war() {
     t.ja();
     let vorher = t.z.bearbeitung(t.a(), &foto);
     let mut info = t.z.foto(&foto).unwrap().clone();
+    info.vorschlag = Some([0.1, 0.9]);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
+    assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+}
+
+/// Sonst entsteht das fertige Bild zweimal, und das erste landet im Papierkorb des Zielordners.
+#[test]
+fn ja_vor_den_massen_gilt_ab_den_massen() {
+    let mut t = Test::gestartet();
+    let foto = t.a().aktuell.clone().unwrap();
+    let mut info = t.z.foto(&foto).unwrap().clone();
+    let (breite, hoehe) = (info.breite, info.hoehe);
+    (info.breite, info.hoehe) = (0, 0);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    t.ja();
+    assert_eq!(t.a().fotos[&foto].bearbeitung, None);
+    (info.breite, info.hoehe) = (breite, hoehe);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    let vorher = t.z.bearbeitung(t.a(), &foto);
     info.vorschlag = Some([0.1, 0.9]);
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
     assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);

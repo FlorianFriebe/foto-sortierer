@@ -1,0 +1,322 @@
+//! Der letzte Stand ist beim Schließen sicher (H1, Befunde 2, 3, 4 und 9).
+
+use kern::befehl::Hinweis;
+
+use super::*;
+
+fn orte(t: &Test) -> Orte {
+    Orte::in_ordner(t.ordner.path().join("programm"))
+}
+
+/// Was von einer Auswahl wirklich auf der Platte liegt.
+fn auf_der_platte(t: &Test, id: &AuswahlId) -> Auswahl {
+    serde_json::from_slice(&fs::read(orte(t).auswahl(id)).unwrap()).unwrap()
+}
+
+fn fehler(t: &Test) -> Vec<&str> {
+    let texte = t.rest.iter().filter_map(|a| match a {
+        Auftrag::Hinweis(Hinweis::Fehler(text)) => Some(text.as_str()),
+        _ => None,
+    });
+    texte.collect()
+}
+
+/// Unter diesem Namen entsteht die neue Fassung. Ein Ordner dort hält das Schreiben sicher auf.
+fn sperre(t: &Test, id: &AuswahlId) -> PathBuf {
+    orte(t).auswahlen().join(format!("{}.neu.json", id.0))
+}
+
+fn stand_sichern(t: &mut Test, frist: Duration) -> Result<(), String> {
+    let beginn = t.beginn;
+    let uhr = || Zeit {
+        ms: beginn.elapsed().as_millis() as u64,
+        uhr: uhr(),
+    };
+    let arbeiter = t.arbeiter.as_mut().unwrap();
+    let (rest, ergebnis) = arbeiter.stand_sichern(&mut t.z, uhr, frist);
+    t.rest.extend(rest);
+    ergebnis
+}
+
+/// Eine Auswahl mit einem Ja, fertig gesichert, samt Kopie im Zielordner. Die Startseite ist offen.
+fn gesicherte_auswahl() -> (Test, AuswahlId) {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let id = t.a().id.clone();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(20));
+    t.post.warte_ende();
+    assert!(Orte::kopie(&t.ziel()).is_file());
+    (Test::in_ordner(t.ordner), id)
+}
+
+/// Befund 2: Die Bildausgabe steht, trotzdem liegt jede Entscheidung auf der Platte.
+#[test]
+fn stand_wartet_nie_auf_die_bildausgabe() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let id = t.a().id.clone();
+    t.probe.ausgabe_haengt.store(true, Ordering::SeqCst);
+    let (erstes, zweites) = (t.aktuell(), {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.aktuell()
+    });
+    t.bis("Ausgabe steht", |t| {
+        t.probe.ausgaben.load(Ordering::SeqCst) > 0
+    });
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    t.los(Befehl::Startseite);
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    t.los(Befehl::Schriftgroesse(1));
+    let groesse = t.z.einstellungen.aussehen.schriftgroesse;
+
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    let vorher = auf_der_platte(&t, &id);
+    assert_eq!(vorher.name, "Flur");
+    assert_eq!(vorher.entscheidung(&zweites), Some(Entscheidung::Nein));
+
+    // Auch was erst im letzten Augenblick kommt, ist da, wenn das Programm endet.
+    t.los(Befehl::Umbenennen(id.clone(), "Küche".into()));
+    t.beenden(Duration::from_secs(2));
+    let danach = auf_der_platte(&t, &id);
+    assert_eq!(danach.name, "Küche");
+    t.probe.ausgabe_haengt.store(false, Ordering::SeqCst);
+    t.post.warte_ende();
+
+    let wieder = Test::in_ordner(t.ordner);
+    let a = &wieder.z.auswahlen[0];
+    assert_eq!(a.name, "Küche");
+    assert_eq!(a.entscheidung(&erstes), Some(Entscheidung::Ja));
+    assert_eq!(a.entscheidung(&zweites), Some(Entscheidung::Nein));
+    assert_eq!(wieder.z.einstellungen.aussehen.schriftgroesse, groesse);
+}
+
+/// Befund 3: Lässt sich der Stand nicht sichern, sagt es das Schließen, und danach geht es weiter.
+#[test]
+fn schliessen_sagt_wenn_der_stand_nicht_sicher_ist() {
+    let (mut t, id) = gesicherte_auswahl();
+    let sperre = sperre(&t, &id);
+    fs::create_dir(&sperre).unwrap();
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    let grund = stand_sichern(&mut t, Duration::from_secs(1)).unwrap_err();
+    assert!(grund.contains("nicht sichern"), "{grund}");
+    assert_ne!(auf_der_platte(&t, &id).name, "Flur");
+
+    // Das Programm läuft weiter. „Noch einmal“ klappt, sobald nichts mehr im Weg ist.
+    t.los(Befehl::Umbenennen(id.clone(), "Küche".into()));
+    fs::remove_dir(&sperre).unwrap();
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    assert_eq!(auf_der_platte(&t, &id).name, "Küche");
+}
+
+/// Hält ein Fehler nur kurz an, merkt niemand etwas davon.
+#[test]
+fn schliessen_wiederholt_bis_es_klappt() {
+    let (mut t, id) = gesicherte_auswahl();
+    let sperre = sperre(&t, &id);
+    fs::create_dir(&sperre).unwrap();
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    let frei = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        fs::remove_dir(sperre).unwrap();
+    });
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    frei.join().unwrap();
+    assert_eq!(auf_der_platte(&t, &id).name, "Flur");
+    assert_eq!(fehler(&t), [""; 0]);
+}
+
+/// Befund 3: „Trotzdem schließen“. Der neue Name steht nur in der Kopie und gilt beim nächsten
+/// Start, der ältere Stand bleibt liegen.
+#[test]
+fn nach_trotzdem_schliessen_gilt_die_neuere_kopie() {
+    let (mut t, id) = gesicherte_auswahl();
+    let alt = auf_der_platte(&t, &id);
+    let sperre = sperre(&t, &id);
+    fs::create_dir(&sperre).unwrap();
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::Weitermachen(id.clone()));
+    let foto = t.aktuell();
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    t.los(Befehl::Startseite);
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    stand_sichern(&mut t, Duration::from_millis(100)).unwrap_err();
+    t.beenden(Duration::from_secs(2));
+    t.post.warte_ende();
+    fs::remove_dir(&sperre).unwrap();
+    assert_eq!(auf_der_platte(&t, &id), alt);
+
+    let (wieder, meldungen) = Test::mit_meldungen(t.ordner);
+    let neu = &wieder.z.auswahlen[0];
+    assert_eq!(neu.name, "Flur");
+    assert_eq!(neu.entscheidung(&foto), Some(Entscheidung::Nein));
+    assert_eq!(meldungen.len(), 1);
+    assert!(meldungen[0].contains("neuerer Stand"), "{meldungen:?}");
+    let sicherung = orte(&wieder)
+        .auswahlen()
+        .join(format!("{}.sicherung-1.json", id.0));
+    let sicherung: Auswahl = serde_json::from_slice(&fs::read(sicherung).unwrap()).unwrap();
+    assert_eq!(sicherung.name, alt.name);
+    assert_eq!(auf_der_platte(&wieder, &id).name, "Flur");
+    let wieder = Test::in_ordner(wieder.ordner);
+    assert_eq!(wieder.z.auswahlen[0].name, "Flur");
+}
+
+/// Beim ersten Mal entsteht der Zielordner erst mit dem Abgleich. Die Kopie des Stands kommt
+/// trotzdem hinein, im laufenden Programm und beim Beenden.
+#[test]
+fn kopie_kommt_auch_in_einen_neuen_zielordner() {
+    for beenden in [true, false] {
+        let mut t = Test::neu(&namen(1));
+        t.auswahl_starten();
+        let foto = t.aktuell();
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.los(Befehl::Startseite);
+        let id = t.z.auswahlen[0].id.clone();
+        let entschieden = |t: &Test| {
+            // Die Liste der fertigen Bilder steht in derselben Datei.
+            let inhalt = fs::read(Orte::kopie(&t.ziel())).unwrap_or_default();
+            let stand: serde_json::Value = serde_json::from_slice(&inhalt).unwrap_or_default();
+            let a = serde_json::from_value::<Auswahl>(stand["auswahlen"][&id.0].clone());
+            a.is_ok_and(|a| a.entscheidung(&foto) == Some(Entscheidung::Ja))
+        };
+        if beenden {
+            t.beenden(Duration::from_secs(20));
+            t.post.warte_ende();
+            assert!(entschieden(&t));
+        } else {
+            t.bis("Kopie", entschieden);
+        }
+    }
+}
+
+/// #98, #99 und #100 zusammen: Mit dem Stand aus der Kopie geht es weiter, ohne dass ein fertiges
+/// Bild doppelt kommt, und was danach entschieden wird, ist wieder das Neueste.
+#[test]
+fn nach_der_kopie_geht_es_mit_denselben_bildern_weiter() {
+    let (mut t, id) = gesicherte_auswahl();
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.bis("Bild", |t| {
+        t.z.auswahlen[0].fotos.values().any(|f| f.datei.is_some())
+    });
+    t.los(Befehl::Startseite);
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    let vorher = t.fertige();
+    assert_eq!(vorher.len(), 1);
+    let sperre = sperre(&t, &id);
+    fs::create_dir(&sperre).unwrap();
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    t.beenden(Duration::from_secs(2));
+    t.post.warte_ende();
+    fs::remove_dir(&sperre).unwrap();
+
+    let (mut t, meldungen) = Test::mit_meldungen(t.ordner);
+    assert!(meldungen[0].contains("neuerer Stand"), "{meldungen:?}");
+    let kopie = t.z.auswahlen[0].clone();
+    assert_eq!((&kopie.id, kopie.name.as_str()), (&id, "Flur"));
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(20));
+    t.post.warte_ende();
+    let danach = t.fertige();
+    assert_eq!(danach.len(), 2, "{danach:?}");
+    assert!(danach.contains(&vorher[0]), "{danach:?}");
+
+    let wieder = Test::in_ordner(t.ordner);
+    let a = &wieder.z.auswahlen[0];
+    assert!(a.neuer_als(&kopie));
+    let ja = a.fotos.values().filter(|f| f.entscheidung.is_some());
+    assert_eq!(ja.count(), 2);
+}
+
+/// Befund 3: Eine Kopie, die misslingt, wird genau einmal gemeldet.
+#[test]
+fn misslungene_kopie_wird_gemeldet() {
+    let (mut t, id) = gesicherte_auswahl();
+    let kopie = Orte::kopie(&t.ziel());
+    let beiseite = kopie.with_extension("beiseite");
+    fs::rename(&kopie, &beiseite).unwrap();
+    fs::create_dir(&kopie).unwrap();
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    t.bis("Meldung", |t| !fehler(t).is_empty());
+    let texte = fehler(&t);
+    assert_eq!(texte.len(), 1, "{texte:?}");
+    assert!(texte[0].contains(".foto-sortierer.json"), "{texte:?}");
+    // Der eigene Stand ist davon nicht betroffen.
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    assert_eq!(auf_der_platte(&t, &id).name, "Flur");
+}
+
+/// Befund 4: Lässt sich Gerettetes beim Start nicht gleich sichern, holt das laufende Programm es
+/// nach.
+#[test]
+fn gerettetes_wird_nachgesichert() {
+    let (mut t, id) = gesicherte_auswahl();
+    t.beenden(Duration::from_secs(20));
+    t.post.warte_ende();
+    let orte = orte(&t);
+    let ordner = orte.auswahlen();
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    geladen.einstellungen.zielordner = t.ziel().to_string_lossy().into_owned();
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    // Nur noch eine unlesbare Datei liegt da, wie nach einem Start ohne den Zielordner.
+    fs::rename(
+        orte.auswahl(&id),
+        ordner.join(format!("{}.unlesbar-1.json", id.0)),
+    )
+    .unwrap();
+    let vorher = ordner.join(format!("{}.vorher.json", id.0));
+    if vorher.exists() {
+        fs::remove_file(vorher).unwrap();
+    }
+
+    // Der Rest eines abgebrochenen Schreibens lässt sich lesen, aber nicht ersetzen.
+    let sperre = sperre(&t, &id);
+    fs::write(&sperre, "halb").unwrap();
+    let schreibschutz = |an| {
+        let mut rechte = fs::metadata(&sperre).unwrap().permissions();
+        rechte.set_readonly(an);
+        fs::set_permissions(&sperre, rechte).unwrap();
+    };
+    schreibschutz(true);
+    let (mut t, meldungen) = Test::mit_meldungen(t.ordner);
+    assert_eq!(t.z.auswahlen.len(), 1, "{meldungen:?}");
+    assert_eq!(meldungen.len(), 1);
+    assert!(!orte.auswahl(&id).exists());
+    schreibschutz(false);
+    t.bis("nachgesichert", |_| orte.auswahl(&id).is_file());
+}
+
+/// Befund 9: Der Zwischenspeicher hängt, das Programm endet trotzdem zur Frist.
+#[test]
+fn merkmale_halten_das_beenden_nicht_auf() {
+    let mut t = Test::neu(&namen(1));
+    t.auswahl_starten();
+    let sicherung = t.arbeiter().aehnlich.sicherung.clone();
+    let (gesperrt, warte_sperre) = channel();
+    let (freigeben, warte_frei) = channel::<()>();
+    let haengt = std::thread::spawn(move || {
+        let _schreibt = sicherung.schreibt.lock().unwrap();
+        gesperrt.send(()).unwrap();
+        // Ohne die Frist hinge das Beenden bis hierhin.
+        warte_frei.recv_timeout(Duration::from_secs(20)).is_ok()
+    });
+    warte_sperre.recv().unwrap();
+    let schaerfe = Ergebnis::Schaerfe(t.aktuell(), Some(50.0));
+    t.arbeiter().bote.senden(schaerfe);
+    t.beenden(Duration::from_millis(500));
+    let _ = freigeben.send(());
+    assert!(
+        haengt.join().unwrap(),
+        "Beenden hat auf die Merkmale gewartet"
+    );
+}

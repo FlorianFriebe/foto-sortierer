@@ -1,6 +1,7 @@
 //! Alles, was das Programm gerade weiß. Geändert wird es nur in [`crate::anwenden`].
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
 
 use chrono::NaiveDateTime;
@@ -241,10 +242,13 @@ pub struct Zustand {
     pub ansehen: Ansehen,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
+    /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
+    pub lauf: String,
 }
 
 impl Zustand {
-    pub fn neu(einstellungen: Einstellungen, auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+    pub fn neu(einstellungen: Einstellungen, mut auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+        auswahlen.iter_mut().for_each(Auswahl::herkunft_festhalten);
         Self {
             einstellungen,
             auswahlen,
@@ -266,6 +270,7 @@ impl Zustand {
             ansehen: Ansehen::default(),
             einstellungen_offen: None,
             jetzt,
+            lauf: format!("{:016x}", zufall()),
         }
     }
 
@@ -501,4 +506,10 @@ pub fn ist_offen(auswahl: &Auswahl, foto: &FotoId) -> bool {
             entscheidung == Some(Entscheidung::Ja) && !stand.is_some_and(|s| s.zugeschnitten)
         }
     }
+}
+
+/// Eine Zahl, die sich auch über Neustarts und Rechner hinweg nicht wiederholt.
+pub(crate) fn zufall() -> u64 {
+    // Jeder `RandomState` hat eigene, vom Betriebssystem gewürfelte Schlüssel.
+    RandomState::new().build_hasher().finish()
 }

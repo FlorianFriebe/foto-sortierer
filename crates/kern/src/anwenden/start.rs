@@ -1,12 +1,11 @@
 //! Startseite: anlegen, weitermachen, umbenennen, entfernen, rückgängig.
 
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
 
 use super::Lauf;
 use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, auswahl_name};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
-use crate::zustand::{Ansicht, StartSchritt, Zeit};
+use crate::zustand::{Ansicht, StartSchritt, Zeit, zufall};
 
 impl Lauf<'_> {
     pub(super) fn befehl_start(&mut self, befehl: Befehl) {
@@ -212,10 +211,8 @@ impl Lauf<'_> {
 /// Zuletzt gleichzeitig geänderte Auswahlen ordnet das Laden nach der Kennung. Mit `ms` stehen sie
 /// auch dann so, wie sie angelegt wurden.
 fn neue_kennung(jetzt: Zeit) -> AuswahlId {
-    // Jeder `RandomState` hat eigene, vom Betriebssystem gewürfelte Schlüssel.
-    let zufall = RandomState::new().build_hasher().finish();
     let tag = jetzt.uhr.format("%Y%m%d-%H%M%S");
-    AuswahlId(format!("{tag}-{:010}-{zufall:016x}", jetzt.ms))
+    AuswahlId(format!("{tag}-{:010}-{:016x}", jetzt.ms, zufall()))
 }
 
 /// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.
