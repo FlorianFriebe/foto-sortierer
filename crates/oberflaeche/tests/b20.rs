@@ -79,8 +79,8 @@ fn lage(p: &Probe, teil: &str) -> Rect {
 /// Kennung der letzten Kachel. Die Nummer zählt über alle Auswahlen.
 fn letzte(p: &Probe) -> String {
     let teile = teile(p);
-    let kacheln = teile.iter().filter(|m| m.teil.starts_with("ordner:"));
-    kacheln.last().unwrap().teil.to_string()
+    let mut kacheln = teile.iter().filter(|m| m.teil.starts_with("ordner:"));
+    kacheln.next_back().unwrap().teil.to_string()
 }
 
 fn ganz_im_bild(p: &Probe, teil: &str) {

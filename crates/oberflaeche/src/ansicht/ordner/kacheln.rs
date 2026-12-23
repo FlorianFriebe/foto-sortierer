@@ -468,7 +468,7 @@ impl Kachel<'_> {
                     let sehen =
                         Knopf::neu("ordner-fotos", "Fotos ansehen").breite(ui.available_width());
                     let ansehen = ui.add_enabled(!self.fotos.is_empty(), sehen);
-                    if oeffnen && ansehen.enabled() {
+                    if oeffnen && !self.fotos.is_empty() {
                         ansehen.request_focus();
                     }
                     if ansehen.clicked() {
