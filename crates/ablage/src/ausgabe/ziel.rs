@@ -21,6 +21,7 @@ const EIGENE_ORDNER: [&str; 2] = ["Quer/", "Hochkant/"];
 const VORN: &str = ".foto-sortierer-";
 const ARBEIT: &str = ".foto-sortierer-arbeit";
 const INHALT: &str = "inhalt_fnv128";
+const VON_HAND: &str = "von_hand";
 
 pub(super) struct Ziel<'a> {
     pub wurzel: PathBuf,
@@ -118,6 +119,20 @@ fn gleich(a: Abdruck, b: Abdruck) -> bool {
     a.groesse == b.groesse && (abstand <= 2 || abstand.abs_diff(3600) <= 2)
 }
 
+/// Beschreibt eine frisch angelegte Datei und schließt sie.
+fn fuellen(mut datei: File, ort: &Path, bild: &[u8]) -> io::Result<Abdruck> {
+    datei.write_all(bild)?;
+    datei.sync_all()?;
+    drop(datei);
+    abdruck(ort)?.ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Hat jemand unser Bild geändert, gehört es ihm: Wir merken uns nur noch, dass es für das
+/// Foto dort liegt.
+pub(super) fn von_hand(d: &Geschrieben) -> bool {
+    d.mehr.contains_key(VON_HAND)
+}
+
 impl<'a> Ziel<'a> {
     pub fn oeffnen(
         auswahl: &Auswahl,
@@ -174,13 +189,15 @@ impl<'a> Ziel<'a> {
         self.stand.dateien.iter()
     }
 
-    /// Fertige Bilder einer Auswahl, ohne Papierkorb.
+    /// Fertige Bilder einer Auswahl, ohne Papierkorb und ohne von Hand geänderte, die nach
+    /// einem Nein oder einer neuen Bearbeitung nur noch daliegen.
     pub fn eigene<'b>(
         &'b self,
         auswahl: &'b AuswahlId,
     ) -> impl Iterator<Item = (&'b String, &'b Geschrieben)> {
-        self.alle()
-            .filter(move |(pfad, d)| d.auswahl == *auswahl && !liegt_darin(pfad))
+        self.alle().filter(move |(pfad, d)| {
+            d.auswahl == *auswahl && !liegt_darin(pfad) && d.entfernt.is_none()
+        })
     }
 
     pub fn eintrag(&mut self, pfad: &str) -> Option<&mut Geschrieben> {
@@ -210,19 +227,25 @@ impl<'a> Ziel<'a> {
         }
     }
 
-    /// Prüft den beim Schreiben gemerkten Inhalt. Ein neuer Abdruck am alten
-    /// Pfad belegt nichts, selbst bei gleicher Länge und Änderungszeit.
+    /// Ist das die Datei aus der Liste? Bei gleicher Größe entscheidet der beim Schreiben
+    /// gemerkte Inhalt, nicht die Zeit: Sie ändert sich schon beim Kopieren auf eine andere Karte.
+    ///
+    /// Frühere Listen kennen keinen Inhalt. Dort müssen Größe und Zeit stimmen. Das reicht zum
+    /// Verschieben, zum endgültigen Entfernen nie.
     fn passt(&self, pfad: &str, d: &Geschrieben) -> Result<bool, Fehler> {
-        let Some(soll) = d.mehr.get(INHALT).and_then(|v| v.as_str()) else {
+        let Some(a) = self.abdruck(pfad)? else {
             return Ok(false);
         };
-        if !self.abdruck(pfad)?.is_some_and(|a| gleich(a, d.abdruck)) {
+        let Some(soll) = d.mehr.get(INHALT) else {
+            return Ok(gleich(a, d.abdruck));
+        };
+        if a.groesse != d.abdruck.groesse {
             return Ok(false);
         }
         let ist = File::open(self.wurzel.join(pfad))
             .and_then(inhalt)
             .map_err(|e| self.fehler(pfad, e))?;
-        Ok(ist == soll)
+        Ok(soll.as_str() == Some(&ist))
     }
 
     pub fn unveraendert(&self, pfad: &str) -> Result<bool, Fehler> {
@@ -232,39 +255,92 @@ impl<'a> Ziel<'a> {
         }
     }
 
-    /// Fremde Dateien geben nur ihren Eintrag frei, nie ihren Platz. Eine
-    /// tatsächlich fehlende Datei muss der Aufrufer gesondert behandeln (S58).
+    /// Vergleicht die Liste mit dem Ordner und gibt zurück, was fehlt (S58). Kopierte Bilder
+    /// bekommen ihre neue Zeit, geänderte gelten als von Hand geändert.
     pub fn bestand(&mut self, auswahl: &AuswahlId) -> Result<Vec<(String, FotoId)>, Fehler> {
         let mut fehlt = Vec::new();
-        let mut fremd = Vec::new();
+        let mut kopiert = Vec::new();
+        let mut geaendert = Vec::new();
         for (pfad, d) in self.eigene(auswahl) {
-            match self.abdruck(pfad)? {
+            let da = self.abdruck(pfad)?;
+            match da {
                 None if self.nichts_unter(pfad)? => fehlt.push((pfad.clone(), d.foto.clone())),
-                Some(a) if gleich(a, d.abdruck) && !d.rezept.is_empty() => {}
-                _ => fremd.push(pfad.clone()),
+                Some(a) if gleich(a, d.abdruck) && !von_hand(d) => {}
+                _ => match (da, self.passt(pfad, d)) {
+                    (Some(a), Ok(true)) => kopiert.push((pfad.clone(), a)),
+                    (_, Ok(_)) if !von_hand(d) => geaendert.push(pfad.clone()),
+                    // Schon bekannt, oder jemand hat die Datei gerade offen. Dann klärt es der
+                    // nächste Abgleich. Vor jeder Bewegung prüfen wir ohnehin noch einmal.
+                    _ => {}
+                },
             }
         }
-        for pfad in fremd {
-            self.vergessen(&pfad);
+        for (pfad, a) in kopiert {
+            if let Some(d) = self.eintrag(&pfad) {
+                d.abdruck = a;
+                d.mehr.remove(VON_HAND);
+            }
         }
+        for pfad in geaendert {
+            self.von_hand_merken(&pfad);
+        }
+        self.verlassene_vergessen(auswahl)?;
         Ok(fehlt)
     }
 
-    /// Frühere Listen haben nur Größe und Zeit. Für ein noch unverändertes
-    /// Rezept kann die Werkstatt den Beleg aus dem Original nachliefern.
+    /// Von Hand geänderte Bilder, die nur noch daliegen, kann der Nutzer jederzeit löschen.
+    fn verlassene_vergessen(&mut self, auswahl: &AuswahlId) -> Result<(), Fehler> {
+        let mut weg = Vec::new();
+        for (pfad, _) in self.verlassene(auswahl) {
+            if self.nichts_unter(pfad)? {
+                weg.push(pfad.clone());
+            }
+        }
+        for pfad in weg {
+            self.vergessen(&pfad);
+        }
+        Ok(())
+    }
+
+    fn verlassene<'b>(
+        &'b self,
+        auswahl: &'b AuswahlId,
+    ) -> impl Iterator<Item = (&'b String, &'b Geschrieben)> {
+        self.alle().filter(move |(pfad, d)| {
+            d.auswahl == *auswahl && !liegt_darin(pfad) && d.entfernt.is_some()
+        })
+    }
+
+    pub fn von_hand_merken(&mut self, pfad: &str) {
+        if let Some(d) = self.eintrag(pfad) {
+            d.mehr.insert(VON_HAND.into(), true.into());
+        }
+    }
+
+    /// Das Foto gibt sein von Hand geändertes Bild auf. Die Datei bleibt, wo sie ist.
+    pub fn verlassen(&mut self, pfad: &str, jetzt: i64) {
+        if let Some(d) = self.eintrag(pfad) {
+            d.entfernt = Some(jetzt);
+        }
+    }
+
+    /// Nach Rückgängig gilt das von Hand geänderte Bild wieder. Sonst käme ein zweites dazu.
+    pub fn wieder_aufnehmen(&mut self, auswahl: &AuswahlId, foto: &FotoId, rezept: &str) {
+        let pfad = self
+            .verlassene(auswahl)
+            .find(|(_, d)| d.foto == *foto && d.rezept == rezept)
+            .map(|(pfad, _)| pfad.clone());
+        if let Some(d) = pfad.and_then(|p| self.eintrag(&p)) {
+            d.entfernt = None;
+        }
+    }
+
+    /// Frühere Listen haben nur Größe und Zeit.
     pub fn kennt_inhalt(&self, pfad: &str) -> bool {
         self.stand
             .dateien
             .get(pfad)
             .is_some_and(|d| d.mehr.contains_key(INHALT))
-    }
-
-    pub fn inhalt_merken(&mut self, pfad: &str, bild: &[u8]) -> Result<(), Fehler> {
-        let wert = inhalt(bild).map_err(|e| self.fehler(pfad, e))?;
-        if let Some(d) = self.eintrag(pfad) {
-            d.mehr.insert(INHALT.into(), wert.into());
-        }
-        Ok(())
     }
 
     /// Kleingeschriebene Pfade von allem, was nicht zu dieser Auswahl gehört.
@@ -356,12 +432,17 @@ impl<'a> Ziel<'a> {
     ) -> Result<(), Fehler> {
         let mut schreiben = || {
             (self.halt)()?;
-            let (teil, mut datei) = self.beginnen(pfad)?;
-            datei.write_all(bild)?;
-            datei.sync_all()?;
-            drop(datei);
-            let stand = abdruck(&self.wurzel.join(&teil))?.ok_or(io::ErrorKind::NotFound)?;
-            Ok((teil, stand))
+            let (teil, datei) = self.beginnen(pfad)?;
+            let ort = self.wurzel.join(&teil);
+            match (self.halt)().and_then(|()| fuellen(datei, &ort, bild)) {
+                Ok(stand) => Ok((teil, stand)),
+                Err(e) => {
+                    // Eben erst angelegt, also sicher unsere. Bei vollem Datenträger soll nicht
+                    // jeder Versuch ein halbes Bild zurücklassen.
+                    let _ = fs::remove_file(&ort);
+                    Err(e)
+                }
+            }
         };
         let (teil, stand) = schreiben().map_err(|e| self.fehler(pfad, e))?;
         if self.kennt(pfad) {
@@ -369,8 +450,10 @@ impl<'a> Ziel<'a> {
         }
         let mut eintrag = neu(stand);
         eintrag.von = Some(teil);
-        self.stand.dateien.insert(pfad.to_owned(), eintrag);
-        self.inhalt_merken(pfad, bild)
+        let wert = inhalt(bild).map_err(|e| self.fehler(pfad, e))?;
+        eintrag.mehr.insert(INHALT.into(), wert.into());
+        self.ersetzen(pfad, Some((pfad, eintrag)));
+        Ok(())
     }
 
     /// Schreibt die Liste und verschiebt danach alles Vorgemerkte.
@@ -423,9 +506,20 @@ impl<'a> Ziel<'a> {
                 .map_err(|e| self.fehler(nach, e))?;
             self.ersetzen(nach, Some((nach, danach)));
         } else {
-            // Ein inzwischen belegter Platz gehört uns nicht. Nur ein noch
-            // nachweisbares eigenes Bild darf am bisherigen Ort gemerkt bleiben.
-            let bleibt = eigene && !ist_teil(&von) && !self.kennt(&von);
+            // Ein inzwischen belegter Platz gehört uns nicht, unser Bild bleibt am bisherigen
+            // Ort. Hat es jemand inzwischen geändert, merken wir uns auch das.
+            let sichtbar = !von.starts_with('.');
+            let bleibt = !self.kennt(&von)
+                && if eigene {
+                    !ist_teil(&von)
+                } else {
+                    sichtbar && !self.nichts_unter(&von)?
+                };
+            if !eigene {
+                danach.mehr.insert(VON_HAND.into(), true.into());
+            } else if !liegt_darin(&von) {
+                danach.entfernt = None;
+            }
             self.ersetzen(nach, bleibt.then_some((&von, danach)));
         }
         Ok(())
