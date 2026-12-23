@@ -25,6 +25,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Fenster mit Kopfzeile und den drei Schritten, Meldungen mit „Rückgängig“, alle Tasten, Vollbild mit F11, gemerkte Fenstergröße; ohne passende Grafik zeichnet OpenGL
 - Einstellungen öffnen sich mit ihren sechs Bereichen; das Programm lädt und sichert im Hintergrund und wählt Ordner mit dem Dialog von Windows
 - Aussuchen: wischen, ziehen oder tippen für Ja und Nein, das nächste Foto liegt schon dahinter, Rückgängig ohne Grenze, leiser Ton auf Wunsch
+- Untere Leiste: Rückgängig, Drehen, Quer oder Hochkant, Nein, Ja und die drei Werkzeuge, mit Tastenhinweisen. Sie wächst weich nach oben, wenn du ein Werkzeug öffnest
 
 ### Entfallen
 

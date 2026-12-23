@@ -305,11 +305,20 @@ fn enter_drueckt_den_gewaehlten_knopf_und_pfeile_entscheiden_weiter() {
         [Befehl::Entscheiden(Entscheidung::Ja)],
         "Pfeile springen nicht zwischen Knöpfen"
     );
-    let gewaehlt = h.root().children_recursive().find_map(|k| {
-        let knoten = k.accesskit_node();
-        (knoten.is_focused()).then(|| knoten.author_id().map(str::to_owned))?
-    });
-    assert_eq!(gewaehlt.as_deref(), Some("heim"));
+    let gewaehlt = |h: &Harness<'_, Programm>| {
+        h.root().children_recursive().find_map(|k| {
+            let knoten = k.accesskit_node();
+            (knoten.is_focused()).then(|| knoten.author_id().map(str::to_owned))?
+        })
+    };
+    // Die Kopfzeile kommt nach dem Inhalt
+    for _ in 0..40 {
+        if gewaehlt(&h).as_deref() == Some("heim") {
+            break;
+        }
+        druecken(&mut h, Key::Tab);
+    }
+    assert_eq!(gewaehlt(&h).as_deref(), Some("heim"));
     druecken(&mut h, Key::Enter);
     assert_eq!(h.state().befehle.last(), Some(&Befehl::Startseite));
     assert!(!h.state().befehle.contains(&Befehl::WerkzeugSchliessen));

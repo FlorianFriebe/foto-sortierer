@@ -64,8 +64,8 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 
 | Nr. | Verhalten | Paket | fertig |
 |---|---|---|---|
-| S26 | Drehen um 90°, R und Umschalt+R | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | |
-| S27 | Quer oder Hochkant, H | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | |
+| S26 | Drehen um 90°, R und Umschalt+R | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
+| S27 | Quer oder Hochkant, H | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
 | S28 | Ganz: ganzes Foto mit Rand, F | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
 | S29 | Ausschnitt verschieben, auch Doppeltippen und halten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
 | S30 | Ausschnitt vergrößern: Ecke, Rad, zwei Finger, + und −, Regler, 1- bis 8-fach | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |

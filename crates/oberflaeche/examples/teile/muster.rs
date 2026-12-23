@@ -211,12 +211,12 @@ impl Muster {
                     .clicked()
             }
             "werkzeug" => {
-                let knopf = Werkzeugknopf::neu(teil, "Zuschnitt", Symbol::Zuschnitt, "Z");
-                geklickt = ui.add(knopf).clicked();
+                let knopf = Werkzeugknopf::neu(teil, "Zuschnitt", Symbol::Zuschnitt);
+                geklickt = ui.add(knopf.taste(Some("Z")).an(false)).clicked();
             }
             "werkzeugan" => {
-                let knopf = Werkzeugknopf::neu(teil, "Text", Symbol::Text, "T").an(true);
-                geklickt = ui.add(knopf).clicked();
+                let knopf = Werkzeugknopf::neu(teil, "Text", Symbol::Text).an(true);
+                geklickt = ui.add(knopf.taste(Some("T"))).clicked();
             }
             "haken" | "hakenan" => feld(ui, &mut |ui| {
                 ui.set_opacity(1.0);

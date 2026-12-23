@@ -42,7 +42,8 @@ fn seite(ui: &mut egui::Ui, p: &mut Probe) {
     if ui.add(knopf).clicked() {
         p.geklickt.push("weiter");
     }
-    let werkzeug = Werkzeugknopf::neu("text", "Text", oberflaeche::symbole::Symbol::Text, "T");
+    let werkzeug =
+        Werkzeugknopf::neu("text", "Text", oberflaeche::symbole::Symbol::Text).taste(Some("T"));
     if ui.add(werkzeug).clicked() {
         p.geklickt.push("text");
     }

@@ -3,6 +3,7 @@
 //! Jedes Bauteil bekommt die Kennung aus dem Prototyp (`data-a`). Sie muss im Fenster einmalig sein.
 
 pub(crate) mod anzeige;
+mod entscheiden;
 mod feld;
 pub(crate) mod fertig;
 mod karte;
@@ -13,6 +14,7 @@ mod regler;
 mod umschaltung;
 
 pub use anzeige::{Faecher, Fortschritt, KleinesBild, Ring};
+pub use entscheiden::Entscheidungsknopf;
 pub use feld::{Textfeld, Zahlenfeld};
 pub use fertig::{FertigesBild, Sicht};
 pub use karte::Auswahlkarte;

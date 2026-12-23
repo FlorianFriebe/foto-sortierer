@@ -1,5 +1,7 @@
 //! Tasten: Belegung, zwei je Aktion, und was sie in jeder Ansicht bewirken (docs/design.md, Abschnitt 7).
 
+use std::time::Duration;
+
 use egui::{Context, Event, EventFilter, Id, Key, Modifiers, Popup};
 
 use kern::{
@@ -215,6 +217,16 @@ impl Aktion {
             Some(eigene) => eigene.iter().filter_map(|t| Kuerzel::lesen(t)).collect(),
             None => self.vorgabe().to_vec(),
         }
+    }
+
+    /// Die erste Taste, kurz genug für einen Knopf.
+    pub fn hinweis(self, einstellungen: &Einstellungen) -> Option<String> {
+        let taste = self.tasten(einstellungen).into_iter().next()?;
+        Some(if taste == Kuerzel::nur(Key::Backspace) {
+            "⌫".to_owned()
+        } else {
+            taste.text()
+        })
     }
 
     /// Selbst vergebene Tasten gehen vor, damit sie eine Vorgabe ablösen können.
@@ -502,6 +514,26 @@ struct Empfaenger {
     aufgeklappt: bool,
 }
 
+/// So lange sieht ein Knopf nach seiner Taste gedrückt aus (Sekunden).
+const DRUCK: f64 = 0.13;
+
+fn zuletzt() -> Id {
+    Id::unique("oberflaeche::zuletzt_gedrueckt")
+}
+
+/// Ob gerade eine Taste zu dieser Handlung gewirkt hat. Ihr Knopf zeigt es kurz.
+pub(crate) fn eben(ctx: &Context, aktion: Aktion) -> bool {
+    let Some((letzte, wann)) = ctx.data(|d| d.get_temp::<(Aktion, f64)>(zuletzt())) else {
+        return false;
+    };
+    let rest = wann + DRUCK - ctx.input(|i| i.time);
+    if letzte != aktion || rest <= 0.0 {
+        return false;
+    }
+    ctx.request_repaint_after(Duration::from_secs_f64(rest));
+    true
+}
+
 fn platz() -> Id {
     Id::unique("oberflaeche::empfaenger")
 }
@@ -553,8 +585,14 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
             Key::Escape => vorher.aufgeklappt,
             _ => false,
         };
-        if !vergeben {
-            befehle.extend(befehl(z, kuerzel, gehalten));
+        if vergeben {
+            continue;
         }
+        let befehl = befehl(z, kuerzel, gehalten);
+        if let (Some(_), Some(aktion)) = (&befehl, Aktion::zu(kuerzel, &z.einstellungen)) {
+            let jetzt = ctx.input(|i| i.time);
+            ctx.data_mut(|d| d.insert_temp(zuletzt(), (aktion, jetzt)));
+        }
+        befehle.extend(befehl);
     }
 }

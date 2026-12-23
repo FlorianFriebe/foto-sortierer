@@ -1,176 +1,27 @@
 //! Entscheiden, Rückgängig und Gesten im ganzen Fenster, mit echter Zeit und ohne Grafik.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
-#[path = "referenz/beispiel.rs"]
-#[expect(dead_code, reason = "die Referenzprüfung braucht mehr davon")]
-mod beispiel;
-
-use std::time::Instant;
+mod programm;
 
 use egui::{
-    Color32, ColorImage, Context, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit,
-    PointerButton, Pos2, RawInput, Rect, TouchPhase, pos2, vec2,
+    Color32, ColorImage, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, pos2,
+    vec2,
 };
 use kern::{
-    anwenden,
     auswahl::{
         Auswahl, Entscheidung,
         Entscheidung::{Ja, Nein},
-        FotoId,
     },
     befehl::Befehl,
     einstellungen::JaWeg,
-    zustand::{Ansicht, Werkzeug, Zeit, Zustand},
+    zustand::{Ansicht, Werkzeug},
 };
 use oberflaeche::{
     ansicht::aussuchen::karte,
     bilder::{Bilder, Fassung},
-    kennung::{aufgezeichnet, aufzeichnen},
-    rahmen::Fenster,
+    kennung::aufgezeichnet,
 };
-
-const GROESSE: Rect = Rect {
-    min: Pos2::ZERO,
-    max: Pos2 {
-        x: 1280.0,
-        y: 768.0,
-    },
-};
-/// Auf dem Foto
-const MITTE: Pos2 = pos2(640.0, 330.0);
-
-struct Programm {
-    ctx: Context,
-    fenster: Fenster,
-    z: Zustand,
-    bilder: Bilder,
-    ms: f64,
-}
-
-impl Programm {
-    fn neu(zustand: &str) -> Self {
-        let ctx = Context::default();
-        oberflaeche::einrichten(&ctx, Default::default());
-        aufzeichnen(&ctx);
-        let mut p = Self {
-            bilder: beispiel::bilder(&ctx),
-            fenster: Fenster::neu(true),
-            z: beispiel::ausgang(zustand).unwrap().zustand,
-            ctx,
-            ms: 0.0,
-        };
-        p.bild(0.0, vec![Event::PointerMoved(MITTE)]);
-        p.bild(16.0, vec![]);
-        p
-    }
-
-    /// Mehr Fotos, als das Beispiel hat, damit lange genug entschieden werden kann.
-    fn mit_vielen() -> Self {
-        let mut p = Self::neu("aussuchen");
-        for fotos in p.z.bestand.values_mut() {
-            let mehr: Vec<_> = (0..12)
-                .map(|i| {
-                    let mut foto = fotos[0].clone();
-                    foto.name = format!("{} {i}", foto.name);
-                    foto.id = FotoId::neu(&format!("{}-{i}", foto.pfad.display()), i, 0);
-                    let bild = ColorImage::filled([36, 24], Color32::GRAY);
-                    p.bilder.setzen(&p.ctx, &foto.id, Fassung::Klein, bild);
-                    foto
-                })
-                .collect();
-            fotos.extend(mehr);
-        }
-        p
-    }
-
-    /// Ein Bild, so viele Millisekunden nach dem vorigen. Gibt zurück, wie lange es dauerte.
-    fn bild(&mut self, nach: f64, events: Vec<Event>) -> f64 {
-        self.ms += nach;
-        let eingabe = RawInput {
-            screen_rect: Some(GROESSE),
-            time: Some(self.ms / 1000.0),
-            events,
-            ..Default::default()
-        };
-        let (fenster, z, bilder) = (&mut self.fenster, &self.z, &self.bilder);
-        let mut befehle = Vec::new();
-        let beginn = Instant::now();
-        let mut aus = self.ctx.run_ui(eingabe, |ui| {
-            befehle.extend(fenster.zeichnen(ui, z, bilder));
-        });
-        let netz = self.ctx.tessellate(aus.shapes, aus.pixels_per_point);
-        let dauer = beginn.elapsed().as_secs_f64() * 1000.0;
-        assert!(!netz.is_empty());
-        aus.textures_delta.clear();
-        for befehl in befehle {
-            self.tun(befehl);
-        }
-        dauer
-    }
-
-    fn tun(&mut self, befehl: Befehl) {
-        let zeit = Zeit {
-            ms: self.ms as u64,
-            ..self.z.jetzt
-        };
-        drop(anwenden(&mut self.z, befehl, zeit));
-    }
-
-    fn auswahl(&self) -> &Auswahl {
-        self.z.aktiv().unwrap()
-    }
-
-    fn aktuell(&self) -> FotoId {
-        self.z.aktuell().unwrap().clone()
-    }
-
-    /// Was im Verlauf steht, älteste zuerst.
-    fn entschieden(&self) -> Vec<Entscheidung> {
-        use kern::verlauf::Schritt;
-        let auswahl = self.auswahl();
-        auswahl
-            .verlauf
-            .iter()
-            .filter_map(|s| match s {
-                Schritt::Entschieden { vorher, .. } => auswahl.entscheidung(&vorher.foto),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn lage(&self, teil: &str) -> Option<Rect> {
-        let teile = aufgezeichnet(&self.ctx);
-        teile.iter().find(|m| m.teil == teil).map(|m| m.lage)
-    }
-
-    /// Wartet, bis sich nichts mehr bewegt.
-    fn ruhen(&mut self) {
-        for _ in 0..120 {
-            self.bild(16.0, vec![]);
-        }
-    }
-}
-
-fn taste(key: Key, modifiers: Modifiers) -> Vec<Event> {
-    [true, false]
-        .map(|pressed| Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        })
-        .into()
-}
-
-fn knopf(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
+use programm::{MITTE, Programm, knopf, taste};
 
 /// Bunte Folge, damit ein vertauschtes oder verlorenes Ja auffällt.
 fn folge() -> Vec<Entscheidung> {

@@ -131,6 +131,8 @@ pub enum Uebergang {
     Druecken,
     /// Farbe beim Überfahren
     Faerben,
+    /// Herz und Kreuz werden etwas größer
+    Symbol,
 }
 
 impl Uebergang {
@@ -145,7 +147,7 @@ impl Uebergang {
             Self::AufklappenZu => 140.0,
             Self::Umschalten => 450.0,
             Self::MeldungEin => 520.0,
-            Self::MeldungAus => 200.0,
+            Self::MeldungAus | Self::Symbol => 200.0,
             Self::Druecken => 350.0,
             Self::Faerben => 150.0,
         }
@@ -155,7 +157,7 @@ impl Uebergang {
         match self {
             Self::FotoEntscheiden => Kurve::Weg,
             Self::FotoZurAuswahl => Kurve::Flug,
-            Self::WerkzeugOeffnen | Self::AnsichtWechseln => Kurve::Glatt,
+            Self::WerkzeugOeffnen | Self::AnsichtWechseln | Self::Symbol => Kurve::Glatt,
             Self::AufklappenZu | Self::MeldungAus => Kurve::Linear,
             Self::Faerben => Kurve::Sanft,
             Self::NaechstesFoto
