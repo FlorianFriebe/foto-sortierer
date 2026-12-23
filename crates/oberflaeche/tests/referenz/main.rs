@@ -17,8 +17,11 @@ mod vergleich;
 mod vorlage;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::{Duration, Instant};
 
 use beispiel::Handgriff;
 use bereiche::{Bereiche, Offen};
@@ -246,7 +249,7 @@ fn jedes_teil_gehoert_zu_einem_paket() {
 #[test]
 fn gebaute_teile_entsprechen_der_vorlage() {
     let (bereiche, ausnahmen) = (Bereiche::laden(), Ausnahmen::laden());
-    let fehler = verteilt(&fassungen(), |name, art| {
+    let (fehler, _) = verteilt(&fassungen(), |name, art| {
         pruefe_zustand(name, art, &bereiche, &ausnahmen)
     });
     assert!(
@@ -352,11 +355,15 @@ fn fassungen() -> Vec<(String, &'static str)> {
     alle
 }
 
-/// Verteilt die Fassungen auf alle Kerne und sammelt, was `pruefen` meldet.
+/// Verteilt die Fassungen auf alle Kerne und sammelt, was `pruefen` meldet. Weil ein Durchgang schon
+/// alle Kerne nutzt, läuft immer nur einer. Die Dauer zählt ohne das Warten auf den anderen.
 fn verteilt(
     fassungen: &[(String, &'static str)],
     pruefen: impl Fn(&str, &'static str) -> Vec<String> + Sync,
-) -> Vec<String> {
+) -> (Vec<String>, Duration) {
+    static EINER: Mutex<()> = Mutex::new(());
+    let _allein = EINER.lock().unwrap_or_else(PoisonError::into_inner);
+    let beginn = Instant::now();
     let naechste = AtomicUsize::new(0);
     let arbeiten = || {
         let mut fehler = Vec::new();
@@ -366,19 +373,19 @@ fn verteilt(
         fehler
     };
     let kerne = std::thread::available_parallelism().map_or(2, usize::from);
-    std::thread::scope(|s| {
+    let fehler = std::thread::scope(|s| {
         let faeden: Vec<_> = (0..kerne).map(|_| s.spawn(arbeiten)).collect();
         faeden.into_iter().flat_map(|f| f.join().unwrap()).collect()
-    })
+    });
+    (fehler, beginn.elapsed())
 }
 
 /// Alle Zustände in allen Fassungen, wie sie später geprüft werden, nur mit abgepausten Teilen.
 #[test]
 fn abgepauste_zustaende_stimmen_und_laufen_schnell_genug() {
-    let beginn = Instant::now();
     let fassungen = fassungen();
     assert_eq!(fassungen.len(), 87);
-    let fehler = verteilt(&fassungen, |name, art| {
+    let (fehler, dauer) = verteilt(&fassungen, |name, art| {
         let soll = vorlage::lesen(name, masse(art)).unwrap();
         let mut fenster = fenster(soll.fenster, art, abpausen, soll.teile.clone());
         fenster.run();
@@ -391,7 +398,7 @@ fn abgepauste_zustaende_stimmen_und_laufen_schnell_genug() {
             .collect()
     });
     assert!(fehler.is_empty(), "{}", fehler.join("\n"));
-    let dauer = beginn.elapsed().as_secs_f32();
+    let dauer = dauer.as_secs_f32();
     println!("{} Fassungen in {dauer:.1} s", fassungen.len());
     assert!(dauer < 60.0, "{dauer:.1} s sind zu lang");
 }
