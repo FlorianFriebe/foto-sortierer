@@ -122,12 +122,12 @@ fn ordner_ersetzen_meldung_nennt_fehlende_und_laesst_sich_zuruecknehmen() {
     let neu = "E:\\Ersatz\\Sommer";
     // Nur ein Foto im neuen Ordner, mit neuem Pfad
     neue_fotos.truncate(1);
-    let datei = neue_fotos[0]
-        .pfad
-        .file_name()
+    let alt_pfad = neue_fotos[0].pfad.to_string_lossy();
+    let relativ = alt_pfad
+        .strip_prefix(&alt)
+        .and_then(|rest| rest.strip_prefix(['\\', '/']))
         .unwrap()
-        .to_string_lossy()
-        .into_owned();
+        .to_owned();
     let alt_id = neue_fotos[0].id.als_text().to_owned();
     let (_, abdruck) = alt_id
         .rsplit_once('|')
@@ -137,7 +137,7 @@ fn ordner_ersetzen_meldung_nennt_fehlende_und_laesst_sich_zuruecknehmen() {
         })
         .unwrap();
     let (groesse, geaendert) = abdruck.split_once('|').unwrap();
-    let neu_pfad = format!("{neu}\\{datei}");
+    let neu_pfad = format!("{neu}\\{relativ}");
     neue_fotos[0].pfad = neu_pfad.clone().into();
     neue_fotos[0].id = kern::auswahl::FotoId::neu(
         &neu_pfad,

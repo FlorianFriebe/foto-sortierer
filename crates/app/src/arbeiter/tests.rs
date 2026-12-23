@@ -1074,6 +1074,49 @@ fn befund_3_fertige_bilder_bleiben_nach_ganz_von_vorn_und_ordnerwechsel() {
     );
 }
 
+/// Sperrt eine noch zu schreibende Datei gegen `File::create`, unter Windows per exklusivem
+/// Handle, unter Unix über Schreibschutz (beim Freigeben wieder beschreibbar).
+struct DateiSperre {
+    #[cfg(windows)]
+    _datei: fs::File,
+    #[cfg(not(windows))]
+    pfad: PathBuf,
+}
+
+impl DateiSperre {
+    fn neu(pfad: &Path) -> Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let datei = fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .share_mode(0)
+                .open(pfad)
+                .unwrap();
+            Self { _datei: datei }
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::File::create(pfad).unwrap();
+            fs::set_permissions(pfad, fs::Permissions::from_mode(0o444)).unwrap();
+            Self {
+                pfad: pfad.to_owned(),
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for DateiSperre {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.pfad, fs::Permissions::from_mode(0o600));
+    }
+}
+
 #[test]
 fn befund_4_gesperrte_standdatei_beim_beenden_wird_wiederholt_und_verliert_auswahl_nicht() {
     let mut t = Test::neu(&namen(2));
@@ -1092,19 +1135,7 @@ fn befund_4_gesperrte_standdatei_beim_beenden_wird_wiederholt_und_verliert_auswa
 
     // Fall A: Standdatei kurz sperren (wird nach 120ms wieder frei) -> beenden() wiederholt und sichert!
     let neu_pfad = orte.auswahlen().join(format!("{}.neu.json", id.0));
-    #[cfg(windows)]
-    let sperre = {
-        use std::os::windows::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .share_mode(0)
-            .open(&neu_pfad)
-            .unwrap()
-    };
-    #[cfg(not(windows))]
-    let sperre = fs::File::create(&neu_pfad).unwrap();
+    let sperre = DateiSperre::neu(&neu_pfad);
 
     t.los(Befehl::Rueckgaengig);
     let freigeben = std::thread::spawn(move || {
@@ -1136,19 +1167,7 @@ fn befund_4_gesperrte_standdatei_beim_beenden_wird_wiederholt_und_verliert_auswa
         t.arbeiter().post.stand_leer() && !orte.auswahl(&id).is_file()
     });
     let neu_pfad = orte.auswahlen().join(format!("{}.neu.json", id.0));
-    #[cfg(windows)]
-    let dauer_sperre = {
-        use std::os::windows::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .share_mode(0)
-            .open(&neu_pfad)
-            .unwrap()
-    };
-    #[cfg(not(windows))]
-    let dauer_sperre = fs::File::create(&neu_pfad).unwrap();
+    let dauer_sperre = DateiSperre::neu(&neu_pfad);
 
     wieder.los(Befehl::Rueckgaengig);
     wieder.beenden(Duration::from_millis(250));
