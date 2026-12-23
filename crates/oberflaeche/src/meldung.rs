@@ -5,8 +5,10 @@ use egui::{
     accesskit::Live, pos2, vec2,
 };
 use kern::{
+    auswahl::AuswahlId,
     befehl::{Befehl, Hinweis},
-    zustand::{Ansicht, Zustand},
+    verlauf::Schritt,
+    zustand::{Ansicht, StartSchritt, Zustand},
 };
 
 use crate::{
@@ -47,6 +49,12 @@ impl From<Hinweis> for Inhalt {
                 format!("„{name}“ ist gemerkt. Du kannst jederzeit weitermachen."),
                 false,
             ),
+            Hinweis::Umbenannt(name) => (haken, format!("Heißt jetzt „{name}“."), true),
+            Hinweis::AuswahlEntfernt(name) => (
+                haken,
+                format!("„{name}“ ist aus der Liste. Fertige Bilder bleiben."),
+                true,
+            ),
             Hinweis::OrdnerDabei { name, fotos } => {
                 let fotos = anzahl(fotos, "Foto", "Fotos");
                 (ordner, format!("„{name}“ ist dabei: {fotos}."), false)
@@ -65,6 +73,11 @@ impl From<Hinweis> for Inhalt {
             Hinweis::KeineFotos => (
                 Bild::Symbol(Symbol::Bild),
                 "Hier gibt es noch keine Fotos.".into(),
+                false,
+            ),
+            Hinweis::FotoNichtDa => (
+                Bild::Symbol(Symbol::Bild),
+                "Dieses Foto ist gerade nicht da.".into(),
                 false,
             ),
             Hinweis::ZielErreicht(ziel) => (
@@ -117,6 +130,11 @@ impl From<Hinweis> for Inhalt {
                 false,
             ),
             Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
+            Hinweis::RahmenEntfernt(name) => (
+                Bild::Symbol(Symbol::Rahmen),
+                format!("„{name}“ ist entfernt."),
+                false,
+            ),
             Hinweis::FormUngueltig => (
                 Bild::Symbol(Symbol::Zuschnitt),
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
@@ -137,9 +155,93 @@ impl From<Hinweis> for Inhalt {
     }
 }
 
+/// Zu welchem Verlaufsschritt ein „Rückgängig“-Knopf in der Meldung gehört.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Quelle {
+    StartUmbenannt,
+    StartEntfernt,
+    OrdnerZurueck,
+    Entfernt,
+    Uebertragen,
+}
+
+impl Quelle {
+    fn von(hinweis: &Hinweis) -> Option<Self> {
+        match hinweis {
+            Hinweis::Umbenannt(_) => Some(Self::StartUmbenannt),
+            Hinweis::AuswahlEntfernt(_) => Some(Self::StartEntfernt),
+            Hinweis::WiederOffen(n) if *n > 0 => Some(Self::OrdnerZurueck),
+            Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
+            Hinweis::Entfernt(_) => Some(Self::Entfernt),
+            Hinweis::Uebertragen(_) | Hinweis::LichtFuerOrdner { .. } => Some(Self::Uebertragen),
+            _ => None,
+        }
+    }
+
+    fn schritte(self, z: &Zustand) -> usize {
+        match self {
+            Self::StartUmbenannt | Self::StartEntfernt => z.start_verlauf.len(),
+            Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen => {
+                z.aktiv().map_or(0, |a| a.verlauf.len())
+            }
+        }
+    }
+
+    /// Nimmt `Befehl::Rueckgaengig` in dieser Ansicht genau diesen Schritt zurück?
+    fn passt(self, z: &Zustand, auswahl: Option<&AuswahlId>, schritte: usize) -> bool {
+        match self {
+            Self::StartUmbenannt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::Umbenannt { .. }))
+            }
+            Self::StartEntfernt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::Entfernt { .. }))
+            }
+            Self::OrdnerZurueck => {
+                matches!(z.ansicht, Ansicht::Ordner | Ansicht::Aussuchen)
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::OrdnerZurueck { .. }))
+                    })
+            }
+            Self::Entfernt => {
+                matches!(z.ansicht, Ansicht::Ansehen | Ansicht::Aussuchen)
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::Entfernt { .. }))
+                    })
+            }
+            Self::Uebertragen => {
+                z.ansicht == Ansicht::Aussuchen
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::Uebertragen { .. }))
+                    })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Wartend {
+    inhalt: Inhalt,
+    quelle: Option<Quelle>,
+}
+
 #[derive(Clone, Debug)]
 struct Gezeigt {
     inhalt: Inhalt,
+    quelle: Option<Quelle>,
+    auswahl: Option<AuswahlId>,
     beginn: f64,
     ende: f64,
     /// Schritte im Verlauf, als sie kam. Danach nähme „Rückgängig“ etwas anderes zurück.
@@ -150,7 +252,7 @@ struct Gezeigt {
 #[derive(Clone, Debug, Default)]
 pub struct Meldungen {
     gezeigt: Option<Gezeigt>,
-    wartend: Vec<Inhalt>,
+    wartend: Vec<Wartend>,
 }
 
 impl Meldungen {
@@ -158,7 +260,13 @@ impl Meldungen {
     pub fn neu(&mut self, hinweise: Vec<Hinweis>) {
         if !hinweise.is_empty() {
             self.gezeigt = None;
-            self.wartend = hinweise.into_iter().map(Inhalt::from).collect();
+            self.wartend = hinweise
+                .into_iter()
+                .map(|h| Wartend {
+                    quelle: Quelle::von(&h),
+                    inhalt: Inhalt::from(h),
+                })
+                .collect();
         }
     }
 
@@ -171,13 +279,16 @@ impl Meldungen {
         let jetzt = ctx.input(|i| i.time);
         let takt = Aussehen::von(ctx).takt;
         let aus = takt.dauer(Uebergang::MeldungAus);
-        let schritte = z.aktiv().map_or(0, |a| a.verlauf.len());
         if self.gezeigt.as_ref().is_some_and(|g| jetzt >= g.ende + aus) {
             self.gezeigt = None;
         }
         if self.gezeigt.is_none() && !self.wartend.is_empty() {
+            let naechste = self.wartend.remove(0);
+            let schritte = naechste.quelle.map_or(0, |q| q.schritte(z));
             self.gezeigt = Some(Gezeigt {
-                inhalt: self.wartend.remove(0),
+                inhalt: naechste.inhalt,
+                quelle: naechste.quelle,
+                auswahl: z.aktiv().map(|a| a.id.clone()),
                 beginn: jetzt,
                 ende: jetzt + SICHTBAR,
                 schritte,
@@ -186,7 +297,9 @@ impl Meldungen {
         let Some(g) = &mut self.gezeigt else {
             return;
         };
-        let ruecknehmbar = g.inhalt.ruecknehmbar && g.schritte == schritte;
+        let ruecknehmbar = g.inhalt.ruecknehmbar
+            && g.quelle
+                .is_some_and(|q| q.passt(z, g.auswahl.as_ref(), g.schritte));
         let (maus, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
         if maus && jetzt < g.ende {
             // Wer mit der Maus darauf steht, liest noch
@@ -312,4 +425,21 @@ fn zeichnen(
             (maus, gedrueckt)
         });
     antwort.inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wortlaut und Symbol wie `rfweg` im Prototyp.
+    #[test]
+    fn entfernter_rahmen_wird_gemeldet() {
+        let inhalt = Inhalt::from(Hinweis::RahmenEntfernt("Flur".into()));
+        let erwartet = Inhalt {
+            bild: Bild::Symbol(Symbol::Rahmen),
+            text: "„Flur“ ist entfernt.".into(),
+            ruecknehmbar: false,
+        };
+        assert_eq!(inhalt, erwartet);
+    }
 }
