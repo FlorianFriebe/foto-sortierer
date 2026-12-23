@@ -57,7 +57,7 @@ impl Ziel<'_> {
             .collect();
         for pfad in alte {
             (self.halt)().map_err(|e| Fehler::aus(&self.wurzel, e))?;
-            if self.unveraendert(&pfad)? {
+            if self.kennt_inhalt(&pfad) && self.unveraendert(&pfad)? {
                 let ort = self.wurzel.join(&pfad);
                 match fs::remove_file(&ort) {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => {

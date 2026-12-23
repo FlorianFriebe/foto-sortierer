@@ -11,6 +11,8 @@ use kern::auswahl::{AuswahlId, FotoStand};
 use super::*;
 use crate::stand::Ablage;
 
+mod geaendert;
+
 const TAG: i64 = 24 * 3600;
 
 fn uhr() -> NaiveDateTime {
@@ -379,28 +381,6 @@ fn fehlt_die_liste_gilt_nichts_als_geloescht() {
 }
 
 #[test]
-fn von_hand_geaendertes_geht_nicht_verloren() {
-    let mut t = Test::neu();
-    t.ja(0);
-    t.los(false);
-    let name = t.stand(0).datei.clone().unwrap();
-    let pfad = t.ziel().join(&name);
-    fs::write(&pfad, "von Hand bearbeitet").unwrap();
-    t.los(false);
-    assert_eq!(fs::read(&pfad).unwrap(), b"von Hand bearbeitet");
-    t.bilder[0].bearbeitung.zoom = 2.0;
-    t.los(false);
-    let fremd = BTreeMap::from([(name, b"von Hand bearbeitet".to_vec())]);
-    t.pruefen(&fremd);
-    t.nein(0);
-    t.los(false);
-    t.jetzt += 15 * TAG;
-    t.los(false);
-    t.pruefen(&fremd);
-    assert_eq!(t.papierkorb(), 0);
-}
-
-#[test]
 fn andere_karte_mit_gleichem_pfad_bleibt_unberuehrt() {
     for behalten in [true, false] {
         let mut t = Test::neu();
@@ -497,6 +477,10 @@ fn gleiche_groesse_und_zeit_sind_kein_beleg() {
         assert_eq!(fs::read(&ort).ok().as_ref(), Some(&fremd), "{fall}");
         if pfad.starts_with(".papierkorb/") {
             t.pruefen(&BTreeMap::new());
+        } else if fall == "umbenennen" {
+            // Gilt als von Hand geändert: kein Umzug, aber auch kein zweites Bild.
+            assert_eq!(t.namen(), [pfad.clone()]);
+            assert_eq!(t.stand(0).datei.as_ref(), Some(&pfad));
         } else {
             t.pruefen(&BTreeMap::from([(pfad, fremd)]));
         }
@@ -640,34 +624,6 @@ fn fertige_bilder_zaehlen_beim_suchen_nicht_als_fotos() {
 }
 
 #[test]
-fn alte_liste_nur_mit_passendem_original_uebernehmen() {
-    for (ausgetauscht, sofort_nein) in [(true, false), (false, false), (true, true), (false, true)]
-    {
-        let mut t = Test::neu();
-        t.ja(0);
-        t.los(false);
-        let liste = t.ziel().join(".foto-sortierer.json");
-        let pfad = t.stand(0).datei.clone().unwrap();
-        let mut stand: crate::stand::Zielstand =
-            serde_json::from_slice(&fs::read(&liste).unwrap()).unwrap();
-        stand.dateien.get_mut(&pfad).unwrap().mehr.clear();
-        fs::write(liste, serde_json::to_vec(&stand).unwrap()).unwrap();
-        let mut fremd = BTreeMap::new();
-        if ausgetauscht {
-            fremd.insert(pfad.clone(), austauschen(&t.ziel().join(&pfad)));
-        }
-        if !sofort_nein {
-            t.los(false);
-            t.pruefen(&fremd);
-        }
-        t.nein(0);
-        t.los(false);
-        t.pruefen(&fremd);
-        assert_eq!(t.papierkorb(), usize::from(!ausgetauscht || !sofort_nein));
-    }
-}
-
-#[test]
 fn angefangener_umzug_nimmt_keinen_fremden_inhalt_mit() {
     let mut t = Test::neu();
     t.ja(0);
@@ -690,7 +646,7 @@ fn ersetzte_fassung_bleibt_nach_abbruch_im_papierkorb_bekannt() {
     t.los(false);
     t.bilder[0].bearbeitung.zoom = 2.0;
     // Beide Dateien sind angekommen, nur die Bestätigung in der Liste fehlt.
-    assert!(t.roh(false, Some(4)).fehler.is_some());
+    assert!(t.roh(false, Some(5)).fehler.is_some());
     t.pruefen(&BTreeMap::new());
     assert_eq!(t.papierkorb(), 1);
     t.jetzt += 15 * TAG;
