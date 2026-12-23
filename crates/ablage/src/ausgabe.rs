@@ -203,7 +203,7 @@ struct Lauf<'a> {
 impl Lauf<'_> {
     fn los(&mut self, ziel: &mut Ziel, bilder: &[Bild], neu_zaehlen: bool) -> Result<(), Fehler> {
         ziel.papierkorb_leeren(self.umgebung.jetzt)?;
-        self.geloeschte(ziel);
+        self.geloeschte(ziel)?;
 
         let ja = |foto: &FotoId| self.auswahl.entscheidung(foto) == Some(Entscheidung::Ja);
         let mut dabei = HashSet::new();
@@ -219,26 +219,72 @@ impl Lauf<'_> {
                 .then_with(|| natuerlich(&a.name, &b.name))
                 .then_with(|| a.id.cmp(&b.id))
         });
-        // Was weder gebraucht wird noch bleiben soll, kommt weg.
-        let weg: Vec<_> = ziel
+        let liegt: HashSet<_> = ziel
             .eigene(&self.auswahl.id)
-            .filter(|(_, d)| {
-                let stand = self.auswahl.fotos.get(&d.foto);
-                !stand.is_some_and(|s| match s.entscheidung {
-                    Some(e) => e == Entscheidung::Ja,
-                    None => s.bleibt,
-                })
-            })
-            .map(|(pfad, _)| pfad.clone())
+            .map(|(_, d)| d.foto.clone())
             .collect();
-        let soll = self.planen(ziel, fertige, &weg, neu_zaehlen)?;
+        for bild in fertige.iter().filter(|b| !liegt.contains(&b.info.id)) {
+            let rezept = rezept(self.auswahl, bild);
+            ziel.wieder_aufnehmen(&self.auswahl.id, &bild.info.id, &rezept);
+        }
+        // Unveränderte Bilder müssen wir nicht bei jeder Entscheidung neu lesen.
+        // Wird ein Platz doch gebraucht, vor dem Planen der Bewegungen prüfen.
+        let (soll, weg) = loop {
+            // Was weder gebraucht wird noch bleiben soll, kommt weg.
+            let weg: Vec<_> = ziel
+                .eigene(&self.auswahl.id)
+                .filter(|(_, d)| {
+                    let stand = self.auswahl.fotos.get(&d.foto);
+                    !stand.is_some_and(|s| match s.entscheidung {
+                        Some(e) => e == Entscheidung::Ja,
+                        None => s.bleibt,
+                    })
+                })
+                .map(|(pfad, _)| pfad.clone())
+                .collect();
+            let plan = self.planen(ziel, &fertige, &weg, neu_zaehlen)?;
+            if !self.geaenderte_schonen(ziel, &plan, &weg)? {
+                break (plan, weg);
+            }
+        };
         self.ordnen(ziel, &soll, &weg)?;
         self.schreiben(ziel, &soll)
     }
 
+    /// Von Hand geänderte Bilder bewegen wir nie. Solange sie zur Bearbeitung passen, bleiben sie
+    /// das Bild ihres Fotos. Nach einem Nein oder einer neuen Bearbeitung liegen sie nur noch da,
+    /// und ihr Name ist belegt. Dann braucht der Plan einen anderen Platz.
+    ///
+    /// Gibt zurück, ob neu zu planen ist. Das geht je Bild höchstens zweimal so.
+    fn geaenderte_schonen(
+        &self,
+        ziel: &mut Ziel,
+        plan: &[Soll],
+        weg: &[String],
+    ) -> Result<bool, Fehler> {
+        let soll: HashMap<_, _> = plan.iter().map(|s| (&s.bild.info.id, s)).collect();
+        let mut geaendert = Vec::new();
+        for (pfad, d) in ziel.eigene(&self.auswahl.id) {
+            let bild = soll.get(&d.foto);
+            let ueberholt = weg.contains(pfad) || bild.is_some_and(|s| s.rezept != d.rezept);
+            let woanders = bild.is_some_and(|s| s.pfad != *pfad);
+            let bekannt = ziel::von_hand(d);
+            if (ueberholt || woanders) && (bekannt || !ziel.unveraendert(pfad)?) {
+                geaendert.push((pfad.clone(), ueberholt));
+            }
+        }
+        for (pfad, ueberholt) in &geaendert {
+            ziel.von_hand_merken(pfad);
+            if *ueberholt {
+                ziel.verlassen(pfad, self.umgebung.jetzt);
+            }
+        }
+        Ok(!geaendert.is_empty())
+    }
+
     /// Fehlt eine Datei, die laut Stand da ist, hat sie jemand gelöscht (S58).
-    fn geloeschte(&mut self, ziel: &mut Ziel) {
-        for (pfad, foto) in ziel.verschwundene(&self.auswahl.id) {
+    fn geloeschte(&mut self, ziel: &mut Ziel) -> Result<(), Fehler> {
+        for (pfad, foto) in ziel.bestand(&self.auswahl.id)? {
             let stand = self.auswahl.fotos.get(&foto);
             if ziel.liste_sicher && stand.is_some_and(|s| s.datei.is_some()) {
                 // Der Eintrag bleibt, bis der Stand davon weiß. Sonst käme das Bild zurück,
@@ -248,13 +294,14 @@ impl Lauf<'_> {
                 ziel.vergessen(&pfad);
             }
         }
+        Ok(())
     }
 
     /// Legt für jedes Bild Nummer und Namen fest.
     fn planen<'b>(
         &self,
         ziel: &Ziel,
-        fertige: Vec<&'b Bild>,
+        fertige: &[&'b Bild],
         weg: &[String],
         neu_zaehlen: bool,
     ) -> Result<Vec<Soll<'b>>, Fehler> {
@@ -262,7 +309,10 @@ impl Lauf<'_> {
         let mit_nummer = name.teile.contains(&Baustein::Nummer);
         let jetzige: HashMap<_, _> = ziel
             .eigene(&self.auswahl.id)
-            .map(|(pfad, d)| (d.foto.clone(), (pfad.clone(), d.nummer)))
+            .map(|(pfad, d)| {
+                let fest = ziel::von_hand(d);
+                (d.foto.clone(), (pfad.clone(), d.nummer, fest))
+            })
             .collect();
         let mut naechste = if neu_zaehlen {
             0
@@ -275,10 +325,10 @@ impl Lauf<'_> {
             hoechste.map_or(0, |n| n.saturating_add(1))
         };
         let mut wuensche = Vec::new();
-        for bild in fertige {
+        for &bild in fertige {
             let bisher = jetzige.get(&bild.info.id);
             let nummer = mit_nummer.then(|| {
-                let alte = bisher.and_then(|(_, nr)| *nr).filter(|_| !neu_zaehlen);
+                let alte = bisher.and_then(|(_, nr, _)| *nr).filter(|_| !neu_zaehlen);
                 alte.unwrap_or_else(|| {
                     naechste += 1;
                     naechste - 1
@@ -313,8 +363,15 @@ impl Lauf<'_> {
                 .filter(|(pfad, d)| !dabei.contains(&d.foto) && !weg.contains(pfad))
                 .map(|(pfad, _)| pfad.to_lowercase()),
         );
+        // Zuerst die von Hand geänderten, sie bleiben unter jedem Namen.
+        for (soll, _, _) in &mut wuensche {
+            if let Some((pfad, _, true)) = jetzige.get(&soll.bild.info.id) {
+                soll.pfad.clone_from(pfad);
+                belegt.insert(pfad.to_lowercase());
+            }
+        }
         for (soll, ordner, wunsch) in &mut wuensche {
-            let Some((pfad, _)) = jetzige.get(&soll.bild.info.id) else {
+            let Some((pfad, _, false)) = jetzige.get(&soll.bild.info.id) else {
                 continue;
             };
             let passt = pfad
@@ -340,7 +397,7 @@ impl Lauf<'_> {
     /// Namen, geht das über einen Zwischennamen.
     fn ordnen(&self, ziel: &mut Ziel, soll: &[Soll], weg: &[String]) -> Result<(), Fehler> {
         for pfad in weg {
-            ziel.wegwerfen(pfad, self.umgebung.jetzt);
+            ziel.wegwerfen(pfad, self.umgebung.jetzt)?;
         }
         let jetzige: HashMap<_, _> = ziel
             .eigene(&self.auswahl.id)
@@ -357,13 +414,15 @@ impl Lauf<'_> {
                     continue;
                 }
                 if besetzt.contains(&s.pfad.to_lowercase()) {
-                    let zwischen = ziel::zwischenname(&self.auswahl.id, foto);
+                    let zwischen = ziel.freier_name(&ziel::zwischenname(&self.auswahl.id, foto))?;
                     ziel.vormerken(jetzt, &zwischen);
                     spaeter.push((zwischen, s));
                 } else {
                     ziel.vormerken(jetzt, &s.pfad);
                 }
-            } else if let Some(alt) = papierkorb.get(&(foto.clone(), s.rezept.clone())) {
+            } else if let Some(alt) = papierkorb.get(&(foto.clone(), s.rezept.clone()))
+                && ziel.unveraendert(alt)?
+            {
                 spaeter.push((alt.clone(), s));
             }
         }
