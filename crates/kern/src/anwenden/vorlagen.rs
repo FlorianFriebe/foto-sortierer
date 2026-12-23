@@ -1,14 +1,14 @@
 //! Vorlagen.
 
 use super::{Lauf, entfernen};
-use crate::auswahl::Auswahl;
+use crate::auswahl::{Auswahl, AuswahlId};
 use crate::befehl::{Befehl, Hinweis};
 use crate::einstellungen::Vorlage;
 
 impl Lauf<'_> {
     pub(super) fn befehl_vorlagen(&mut self, befehl: Befehl) {
         match befehl {
-            Befehl::VorlageMerken(name) => self.vorlage_merken(name),
+            Befehl::VorlageMerken(auswahl, name) => self.vorlage_merken(auswahl, name),
             Befehl::VorlageAnwenden(nr) => {
                 if let Some(vorlage) = self.z.einstellungen.vorlagen.get(nr) {
                     let vorgaben = vorlage.vorgaben.clone();
@@ -22,8 +22,12 @@ impl Lauf<'_> {
         }
     }
 
-    pub(super) fn vorlage_merken(&mut self, name: String) {
-        let Some(vorgaben) = self.z.aktiv().map(Auswahl::vorgaben) else {
+    pub(super) fn vorlage_merken(&mut self, auswahl: Option<AuswahlId>, name: String) {
+        let quelle = match auswahl {
+            Some(id) => self.z.auswahlen.iter().find(|a| a.id == id),
+            None => self.z.aktiv(),
+        };
+        let Some(vorgaben) = quelle.map(Auswahl::vorgaben) else {
             return;
         };
         let name = match name.trim() {

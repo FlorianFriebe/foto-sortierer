@@ -57,6 +57,8 @@ struct Fach {
     /// laufenden Abgleich nach den Bildern in Arbeit beenden
     abbrechen: bool,
     ende: bool,
+    #[cfg(test)]
+    beendet: bool,
 }
 
 impl Fach {
@@ -68,7 +70,11 @@ impl Fach {
         if let Some((_, a)) = self.auswahlen.pop_first() {
             return Ok(Posten::Auswahl(a));
         }
-        if let Some(id) = self.ablegen.pop_first() {
+        // Erst beim Beenden wandern entfernte Auswahlen in den Papierkorb, damit Zurückholen
+        // den Stand auf der Platte nie verliert, selbst wenn kein Schreiben möglich ist.
+        if self.eilig
+            && let Some(id) = self.ablegen.pop_first()
+        {
             return Ok(Posten::Ablegen(id));
         }
         let mut wann = None;
@@ -123,6 +129,7 @@ impl Post {
 
     pub fn auswahl(&self, a: Auswahl) {
         self.mit(|f| {
+            f.ablegen.remove(&a.id);
             f.auswahlen.insert(a.id.clone(), Box::new(a));
         });
     }
@@ -176,9 +183,26 @@ impl Post {
         !f.arbeitet
             && f.einstellungen.is_none()
             && f.auswahlen.is_empty()
-            && f.ablegen.is_empty()
+            && (!f.eilig || f.ablegen.is_empty())
             && (f.abbrechen || f.abgleiche.is_empty())
             && f.kopien.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn stand_leer(&self) -> bool {
+        let f = self.fach();
+        !f.arbeitet && f.auswahlen.is_empty() && (!f.eilig || f.ablegen.is_empty())
+    }
+
+    #[cfg(test)]
+    pub fn warte_ende(&self) {
+        let mut fach = self.fach();
+        while !fach.beendet {
+            fach = self
+                .neues
+                .wait(fach)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     fn weiter(&self, id: &AuswahlId) -> bool {
@@ -246,6 +270,8 @@ impl<W: Werkstatt> Schreiber<W> {
                         self.bote.senden(ergebnis);
                     }
                 }
+                #[cfg(test)]
+                self.post.mit(|f| f.beendet = true);
             })?;
         Ok(())
     }
@@ -260,8 +286,10 @@ impl<W: Werkstatt> Schreiber<W> {
                 let ergebnis = self.ablage.auswahl_sichern(&a);
                 let was = Was::Auswahl(a.id.clone());
                 self.post.mit(|f| {
-                    f.kopien_ab.get_or_insert_with(Instant::now);
-                    f.kopien.insert(a.id.clone(), a);
+                    if !f.ablegen.contains(&a.id) {
+                        f.kopien_ab.get_or_insert_with(Instant::now);
+                        f.kopien.insert(a.id.clone(), a);
+                    }
                 });
                 Some(Ergebnis::Gesichert(was, ergebnis))
             }

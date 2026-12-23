@@ -27,19 +27,29 @@ const LINKS: f32 = 32.0;
 const RECHTS: f32 = 20.0;
 const LUECKE: f32 = 34.0;
 const KARTE: f32 = 392.0;
-const SUMME: f32 = 12.0 + 20.3 + 8.0 + 56.0;
+/// Unter der Karte: Abstand 12, Summe 20,3, Abstand 8, Startknopf 56, Rand 16
+const DARUNTER: f32 = 12.0 + 20.3 + 8.0 + 56.0 + 16.0;
 
-/// Platz: das ganze Fenster. Nur die linke Seite rollt bis unter die Kopfzeile.
-pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
-    let ganz = ui.max_rect();
+/// Platz für die linke Seite und höchstens für die Karte.
+fn plaetze(ganz: Rect) -> (Rect, Rect) {
+    let oben = ganz.top() + OBEN;
     let karte = Rect::from_min_max(
-        pos2(ganz.right() - RECHTS - KARTE, ganz.top() + OBEN),
-        ganz.max - vec2(RECHTS, 16.0 + SUMME),
+        pos2(ganz.right() - RECHTS - KARTE, oben),
+        pos2(ganz.right() - RECHTS, (ganz.bottom() - DARUNTER).max(oben)),
     );
     let links = Rect::from_min_max(
         ganz.min + vec2(LINKS, 0.0),
         pos2(karte.left() - LUECKE, ganz.bottom()),
     );
+    (links, karte)
+}
+
+/// Platz: das ganze Fenster. Nur die linke Seite rollt, bis unter die Kopfzeile.
+///
+/// Die Karte bleibt in ihrem Platz und wird nur so hoch wie ihr Inhalt. Summe und Startknopf
+/// liegen unter der Fläche, die `an` für die Karte zurückgibt.
+pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    let (links, karte) = plaetze(ui.max_rect());
     an(ui, links, blatt, |ui, blatt| {
         // Auch beim automatischen Rollen bis zur neuen Kachel zählt nur der Kachelrand.
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -54,11 +64,10 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 ui.add_space(28.0);
             });
     });
-    an(ui, karte, blatt, karte::zeichnen);
-    let belegt = karte;
+    let belegt = an(ui, karte, blatt, karte::zeichnen);
     let fuss = Rect::from_min_size(
         pos2(karte.left(), belegt.bottom() + 12.0),
-        vec2(KARTE, SUMME - 12.0),
+        vec2(KARTE, DARUNTER - 12.0 - 16.0),
     );
     an(ui, fuss, blatt, summe);
     kacheln::ablegen(ui, blatt);
@@ -111,11 +120,34 @@ fn summe(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         "Weiter aussuchen"
     };
     let los = Knopf::neu("los", titel)
-        .art(Art::Gross)
-        .hoehe(56.0)
+        .art(Art::Start)
         .breite(KARTE)
         .taste("↵");
     if ui.add_enabled(fotos > 0, los).clicked() {
         blatt.befehl(Befehl::Starten);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Rect, pos2, vec2};
+
+    use super::plaetze;
+
+    /// Maße aus docs/design/zustaende. Dort zählt die Titelleiste mit 32 Punkten mit.
+    #[test]
+    fn unter_der_karte_bleibt_platz_fuer_summe_und_startknopf() {
+        for (fenster, links, hoehe) in [
+            // ordner-auswahl-klein: Die Karte füllt ihren Platz ganz aus
+            (vec2(980.0, 620.0), 568.0, 399.7),
+            // ordner-ablage-hell: ebenso, der höchste Reiter
+            (vec2(1280.0, 800.0), 868.0, 579.7),
+        ] {
+            let ganz = Rect::from_min_max(pos2(0.0, 32.0), fenster.to_pos2());
+            let (_, karte) = plaetze(ganz);
+            assert_eq!(karte.min, pos2(links, 108.0));
+            assert_eq!(karte.width(), 392.0);
+            assert!((karte.height() - hoehe).abs() < 0.05, "{karte:?}");
+        }
     }
 }

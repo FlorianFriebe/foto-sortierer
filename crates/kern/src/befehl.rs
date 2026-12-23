@@ -71,8 +71,8 @@ pub enum Befehl {
     ZielordnerSetzen(String),
     /// Zielordner, Dateiname, Qualität (N6 bis N8)
     AblageSetzen(AblageEinst),
-    /// (N9)
-    VorlageMerken(String),
+    /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
+    VorlageMerken(Option<AuswahlId>, String),
     VorlageAnwenden(usize),
     VorlageEntfernen(usize),
 
@@ -238,6 +238,12 @@ pub enum Meldung {
         /// gerade hinzugefügt, für diese Auswahl
         neu_fuer: Option<AuswahlId>,
     },
+    /// Ein Quellordner ließ sich nicht lesen. `fehlt` unterscheidet „nicht da“ von anderen Fehlern.
+    OrdnerNichtErreichbar {
+        ordner: String,
+        fehlt: bool,
+        grund: String,
+    },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
     /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
@@ -274,6 +280,8 @@ pub enum Auftrag {
     /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
     Nummerieren(AuswahlId),
     StandSichern(AuswahlId),
+    /// Sofort sichern, ohne den 2-Sekunden-Takt abzuwarten (S11)
+    StandSofortSichern(AuswahlId),
     /// Gespeicherten Stand in den Papierkorb legen
     StandAblegen(AuswahlId),
     EinstellungenSichern,
@@ -301,6 +309,8 @@ pub enum Auftrag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hinweis {
     Pausiert(String),
+    Umbenannt(String),
+    AuswahlEntfernt(String),
     OrdnerDabei {
         name: String,
         fotos: usize,
@@ -309,6 +319,7 @@ pub enum Hinweis {
     OrdnerOhneFotos(String),
     OrdnerAusListe(String),
     KeineFotos,
+    FotoNichtDa,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
     NichtsRueckgaengig,
@@ -324,6 +335,8 @@ pub enum Hinweis {
     KeineAehnlichen,
     KeinHorizont,
     Gemerkt(String),
+    /// Eigener Bilderrahmen aus der Liste genommen
+    RahmenEntfernt(String),
     FormUngueltig,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.

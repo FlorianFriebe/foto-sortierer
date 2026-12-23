@@ -312,7 +312,10 @@ impl Kachel<'_> {
                     ))
                 })
                 .collect();
-            let faecher = Faecher::neu(&o.pfad, &fotos, bild, stand.ueberfahren);
+            // Je Kachel eine eigene Kennung, sonst ziehen zwei Fächer an derselben Bewegung
+            let faecher = Faecher::neu(&o.pfad, &fotos, bild, stand.ueberfahren)
+                .ecken(7.0)
+                .drehung(if o.gewaehlt { -4.0 } else { 0.0 });
             ui.place(feld, faecher);
         }
         self.beschriften(ui, pos2(lage.left() + RAND, feld.bottom() + 14.0), breite);

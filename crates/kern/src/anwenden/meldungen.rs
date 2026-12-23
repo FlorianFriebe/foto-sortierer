@@ -4,9 +4,10 @@ use std::collections::HashMap;
 
 use super::Lauf;
 use super::ordner::sortieren;
+use super::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::Entscheidung;
 use crate::befehl::{Auftrag, Hinweis, Meldung};
-use crate::zustand::FotoInfo;
+use crate::zustand::{Ansicht, FotoInfo, OrdnerFehler};
 
 impl Lauf<'_> {
     pub(super) fn gemeldet(&mut self, meldung: Meldung) {
@@ -15,7 +16,37 @@ impl Lauf<'_> {
                 ordner,
                 fotos,
                 neu_fuer,
-            } => self.ordner_gelesen(ordner, fotos, neu_fuer),
+            } => {
+                let ordner_norm = ohne_laufwerk(&ordner);
+                let war_neu = neu_fuer.is_some();
+                self.z.nicht_erreichbar.remove(&ordner);
+                self.ordner_gelesen(ordner, fotos, neu_fuer);
+                if !war_neu
+                    && self.z.ansicht == Ansicht::Aussuchen
+                    && let Some(id) = self.z.aktuell()
+                    && self.z.foto(id).is_none()
+                    && foto_id_teile(id)
+                        .is_some_and(|(pfad, _)| relativ_zu(pfad, &ordner_norm).is_some())
+                {
+                    self.foto_pruefen();
+                }
+            }
+            Meldung::OrdnerNichtErreichbar {
+                ordner,
+                fehlt,
+                grund,
+            } => {
+                self.z.nicht_erreichbar.insert(
+                    ordner,
+                    OrdnerFehler {
+                        fehlt,
+                        grund: grund.clone(),
+                    },
+                );
+                if !fehlt || self.z.ansicht != Ansicht::Start {
+                    self.hinweis(Hinweis::Fehler(grund));
+                }
+            }
             Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
             Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {

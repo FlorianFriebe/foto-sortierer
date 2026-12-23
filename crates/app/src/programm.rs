@@ -61,14 +61,16 @@ impl Programm {
             let _ = sender.send(befehl);
         }
         let wecken = Arc::new(ctx.clone());
+        let arbeiter = Arbeiter::starten(orte, ablage, Echt, move || {
+            wecken.request_repaint();
+        })?;
+        arbeiter.start_ordner_lesen(&zustand);
         Ok(Self {
             zustand,
             fenster,
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
-            arbeiter: Some(Arbeiter::starten(orte, ablage, Echt, move || {
-                wecken.request_repaint();
-            })?),
+            arbeiter: Some(arbeiter),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
             beginn,
@@ -223,7 +225,11 @@ impl eframe::App for Programm {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         if let Some(arbeiter) = self.arbeiter.take() {
             let beginn = self.beginn;
-            arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST);
+            for auftrag in arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST) {
+                if let Auftrag::Hinweis(Hinweis::Fehler(text)) = auftrag {
+                    tracing::warn!("{text}");
+                }
+            }
         }
     }
 }

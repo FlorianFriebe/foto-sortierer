@@ -1,6 +1,6 @@
 //! Angaben zur Auswahl: Rahmen, Zeitraum, Ablage.
 
-use super::{Lauf, entfernen};
+use super::Lauf;
 use crate::auswahl::{Ablauf, Phase};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 
@@ -32,8 +32,11 @@ impl Lauf<'_> {
                 self.auswahl_und_bilder(|a| a.rahmen = rahmen);
             }
             Befehl::RahmenEntfernen(nr) => {
-                if entfernen(&mut self.z.einstellungen.rahmen, nr) {
+                let name = self.z.einstellungen.rahmen.get(nr).map(|r| r.name.clone());
+                if let Some(name) = name {
+                    self.z.einstellungen.rahmen.remove(nr);
                     self.einstellungen();
+                    self.hinweis(Hinweis::RahmenEntfernt(name));
                 }
             }
             Befehl::VolleAufloesung(an) => self.auswahl_und_bilder(|a| a.volle_aufloesung = an),
