@@ -16,7 +16,6 @@ So muss **jedes** Bild `ausrichtung-1` bis `-8` nach dem Lesen aussehen.
 | `24-megapixel.jpg` | 6000 × 4000 |
 | `1x1.png`, `durchsichtig.png` | kleinstes Bild, Durchsichtigkeit |
 | `bild.webp`, `bild.tiff`, `bild.bmp`, `zwei-bilder.gif` | weitere Formate, bei GIF zählt das erste Bild |
+| `bild.heic`, `bild.avif` | mit Aufnahmedatum, lassen sich nur unter Windows lesen |
 | `falsche-endung.png` | JPEG mit falscher Endung |
 | `beschaedigt.jpg`, `leer.jpg`, `kein-bild.jpg` | müssen einen verständlichen Fehler ergeben |
-
-HEIC und AVIF kommen mit Paket A6 dazu, sie lassen sich nur unter Windows lesen.
