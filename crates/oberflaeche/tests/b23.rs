@@ -338,6 +338,30 @@ fn stoerung_bleibt_stehen_und_noch_einmal_versucht_es_wieder() {
     assert!(p.z.ziel_gestoert.is_empty() && !sichtbar(&p, grund));
 }
 
+/// Lässt sich beim Schließen der Stand nicht sichern, gilt nur diese Nachfrage. Ihr „Noch einmal“
+/// sichert den Stand, das der Meldung dahinter holt Bilder nach.
+#[test]
+fn nachfrage_beim_schliessen_geht_vor_die_meldung() {
+    let mut p = karte("gtab:quali");
+    let id = p.auswahl().id.clone();
+    p.z.ziel_gestoert.insert(id, "Kein Platz mehr.".into());
+    warten(&mut p);
+    let meldung = p.lage("toast bar").unwrap();
+    let dahinter = meldung.right_center() - egui::vec2(30.0, 0.0);
+    p.fenster
+        .schliessen_nachfragen("Der Datenträger antwortet nicht.".into());
+    warten(&mut p);
+    p.bild(16.0, vec![Event::PointerMoved(dahinter)]);
+    p.bild(16.0, vec![knopf(dahinter, true)]);
+    p.bild(16.0, vec![knopf(dahinter, false)]);
+    assert!(!p.z.ziel_gestoert.is_empty(), "dahinter geschieht nichts");
+    warten(&mut p);
+    // Daneben getippt schließt nur die Nachfrage, die Meldung steht noch und geht wieder.
+    assert_eq!(p.fenster.schliessen_antwort(), None);
+    klick(&mut p, "Noch einmal");
+    assert!(p.z.ziel_gestoert.is_empty());
+}
+
 /// Alle Bausteine auf einmal passen in die Karte, auch im kleinsten Fenster.
 #[test]
 fn im_kleinen_fenster_ist_alles_zu_erreichen_und_nichts_abgeschnitten() {

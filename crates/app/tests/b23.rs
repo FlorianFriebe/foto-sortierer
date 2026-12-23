@@ -428,6 +428,17 @@ fn gesperrtes_ziel_bleibt_sichtbar_und_laesst_sich_nachholen() {
         "nichts neu entschieden"
     );
     assert!(t.z.ziel_gestoert.is_empty());
+
+    // Es gibt nur einen Weg zum Nachholen. Noch so oft gerufen, schreibt er nichts doppelt.
+    let fertige = dateien(&t.ziel());
+    for _ in 0..3 {
+        t.befehl(Befehl::NochEinmalAblegen);
+    }
+    let beginn = Instant::now();
+    t.bis("Zeit für einen zweiten Versuch", |_| {
+        beginn.elapsed() > Duration::from_millis(700)
+    });
+    assert_eq!(dateien(&t.ziel()), fertige);
 }
 
 /// Schon bei der Wahl des Zielordners steht da, wenn er nicht geht.
