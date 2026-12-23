@@ -143,6 +143,8 @@ pub struct Faecher<'a> {
     teil: &'a str,
     fotos: &'a [FertigesBild],
     breite: f32,
+    ecken: f32,
+    drehung: f32,
     ruhe: Faltung,
     offen: Faltung,
     ueberfahren: bool,
@@ -163,6 +165,8 @@ impl<'a> Faecher<'a> {
             teil,
             fotos,
             breite,
+            ecken: if breite < 100.0 { 7.0 } else { 10.0 },
+            drehung: 0.0,
             ruhe: Faltung {
                 winkel: 4.0,
                 seitlich: 0.05,
@@ -175,6 +179,17 @@ impl<'a> Faecher<'a> {
             },
             ueberfahren,
         }
+    }
+
+    pub fn ecken(mut self, ecken: f32) -> Self {
+        self.ecken = ecken;
+        self
+    }
+
+    /// Dreht den ganzen Fächer um seine Mitte, in Grad im Uhrzeigersinn.
+    pub fn drehung(mut self, grad: f32) -> Self {
+        self.drehung = grad;
+        self
     }
 
     /// Schon in Ruhe weit offen, für die große Karte „Neue Auswahl“.
@@ -204,20 +219,28 @@ impl Widget for Faecher<'_> {
         let winkel = zwischen(self.ruhe.winkel, self.offen.winkel).to_radians();
         let seitlich = zwischen(self.ruhe.seitlich, self.offen.seitlich) * groesse.x;
         let hoch = zwischen(self.ruhe.hoch, self.offen.hoch) * groesse.y;
-        let ecken = if self.breite < 100.0 { 7.0 } else { 10.0 };
+        let ecken = self.ecken;
+        let gesamt = bewegt(
+            ui.ctx(),
+            Id::unique(("faecher-drehung", self.teil)),
+            self.drehung,
+            Uebergang::FotoLage,
+        )
+        .to_radians();
         let maler = ui.painter();
         for (i, foto) in self.fotos.iter().enumerate() {
             let stelle = i as f32 - (self.fotos.len() as f32 - 1.0) / 2.0;
-            let drehung = Rot2::from_angle(stelle * winkel);
+            let richtung = gesamt + stelle * winkel;
+            let drehung = Rot2::from_angle(richtung);
             let blatt = lage.translate(drehung * vec2(stelle * seitlich, -hoch));
             let form = |lage: Rect, ecken: f32, farbe: Color32| {
-                RectShape::filled(lage, rund(ecken), farbe).with_angle(stelle * winkel)
+                RectShape::filled(lage, rund(ecken), farbe).with_angle(richtung)
             };
             let schatten = blatt.translate(drehung * vec2(0.0, 4.0));
             let dunkel = Color32::from_black_alpha(0x40);
             maler.add(form(schatten, ecken, dunkel).with_blur_width(12.0));
             maler.add(form(blatt.expand(2.0), ecken + 2.0, farben.flaeche));
-            let grad = (stelle * winkel).to_degrees();
+            let grad = richtung.to_degrees();
             let bild = foto.fuellend(groesse);
             bild.malen(maler, blatt, ecken, grad, Color32::WHITE);
             melden(ui.ctx(), || {
@@ -274,5 +297,52 @@ impl Widget for KleinesBild<'_> {
         bild.malen(ui.painter(), lage, self.ecken, 0.0, Color32::WHITE);
         melden(ui.ctx(), || Merkmal::neu("foto", bild.foto_lage(lage)));
         antwort
+    }
+}
+
+#[test]
+fn ordnerfaecher_dreht_alle_blaetter_um_die_gemeinsame_mitte() {
+    use crate::{kennung, teile::Sicht};
+    use egui::{Context, RawInput, TextureId, load::SizedTexture};
+
+    let ctx = Context::default();
+    kennung::aufzeichnen(&ctx);
+    let textur = SizedTexture::new(TextureId::User(1), vec2(300.0, 200.0));
+    let ganz = Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.0));
+    let foto = FertigesBild::neu(textur, Sicht::neu(textur.size, ganz));
+    let mut mitte = egui::Pos2::ZERO;
+    let mut zeichnen = |zeit, grad| {
+        let eingabe = RawInput {
+            time: Some(zeit),
+            ..Default::default()
+        };
+        ctx.run_ui(eingabe, |ui| {
+            let fotos = [foto; 3];
+            let faecher = Faecher::neu("ordner", &fotos, 130.8, false)
+                .ecken(7.0)
+                .drehung(grad);
+            mitte = ui.add(faecher).rect.center();
+        })
+        .textures_delta
+        .clear();
+        kennung::aufgezeichnet(&ctx)
+    };
+    // Breiten und Höhen aus ordner-auswahl-hell. Vorn ist das Foto gerade.
+    let an = zeichnen(0.0, -4.0);
+    assert_eq!(an.len(), 3);
+    let beginn = zeichnen(0.1, 0.0);
+    let dazwischen = zeichnen(0.2, 0.0);
+    let aus = zeichnen(0.7, 0.0);
+    assert_eq!(beginn, an);
+    assert!(dazwischen[2].lage.height() > an[2].lage.height());
+    assert!(dazwischen[2].lage.height() < aus[2].lage.height());
+    for (blatt, (x, y, b, h)) in an.iter().zip([
+        (-6.5, 0.9, 141.6, 104.5),
+        (0.0, 0.0, 136.5, 96.1),
+        (6.54, 0.0, 130.8, 87.2),
+    ]) {
+        assert_eq!(blatt.ecken, Some(7.0));
+        assert!(blatt.lage.center().distance(mitte + vec2(x, y)) < 0.1);
+        assert!((blatt.lage.size() - vec2(b, h)).length() < 0.15);
     }
 }
