@@ -14,6 +14,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Fotos lesen: JPG, PNG, WebP, BMP, TIFF, GIF, dazu HEIC und AVIF über Windows. Aufrecht, in den richtigen Farben, mit Aufnahmedatum und verständlichen Fehlern
 - Fotos auswerten: Vorschlag für den Ausschnitt, der Gesichter schützt, Schärfe im Vergleich, Horizont, Farben aus dem Foto
 - Fertige Bilder: Zuschnitt, Drehen und Begradigen, Licht, Rand bei „Ganz“, JPEG mit Qualität, Höchstgröße und Aufnahmedatum
+- Text im Bild: Datum, Ort und Notiz in vier Schriften, mit Umbruch, Silbentrennung, Blocksatz und fünf Hintergründen
 - `probe.exe`: Touchpad-Probe in fünf Schritten, legt eine Textdatei mit den Fingerbewegungen neben sich ab
 - Oberfläche: Farbtafel mit fünf Akzenten in Hell und Dunkel, Inter, Phosphor-Symbole, federnde Bewegung
 - Vergleich mit der Vorlage: Jede fertige Ansicht wird Teil für Teil mit den freigegebenen Bildern abgeglichen

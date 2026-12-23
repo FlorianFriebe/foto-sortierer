@@ -14,15 +14,20 @@ workspace = true
 [dependencies]
 chrono = { workspace = true, features = ["clock", "std"] }
 fast_image_resize.workspace = true
+hypher.workspace = true
 image.workspace = true
 jpeg-encoder.workspace = true
 kamadak-exif.workspace = true
 kern.workspace = true
 moxcms.workspace = true
+parley.workspace = true
 rayon.workspace = true
+swash.workspace = true
 thiserror.workspace = true
 zune-core.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
