@@ -566,8 +566,8 @@ fn ort_gehoert_zum_ordner_des_fotos() {
     let mut p = liste();
     let ort = |p: &Programm, nr: usize| p.auswahl().ordner[nr].ort.clone();
     let feld = |p: &Programm| {
-        let teile = teile(p).into_iter().filter(|m| m.teil == "feld");
-        teile.last().unwrap().lage.center()
+        let mut teile = teile(p).into_iter().filter(|m| m.teil == "feld");
+        teile.next_back().unwrap().lage.center()
     };
     let hin = feld(&p);
     druecken(&mut p, hin);
