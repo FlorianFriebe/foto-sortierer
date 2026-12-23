@@ -1,8 +1,8 @@
 //! Aufklappfeld: öffnet sich an einem Knopf, bleibt im Fenster, schließt mit Esc oder Klick daneben.
 
 use egui::{
-    Color32, Context, Frame, Popup, PopupAnchor, PopupCloseBehavior, Rect, RectAlign, Response,
-    ScrollArea, Shape, Stroke, StrokeKind, Ui, epaint::RectShape, layers::ShapeIdx, pos2,
+    Color32, Context, Frame, Popup, PopupAnchor, PopupCloseBehavior, Pos2, Rect, RectAlign,
+    Response, ScrollArea, Shape, Stroke, StrokeKind, Ui, epaint::RectShape, layers::ShapeIdx, pos2,
     scroll_area::ScrollBarVisibility,
 };
 
@@ -28,6 +28,8 @@ enum Platz {
     Knopf,
     /// am Rand des Fensters, über dieser Höhe
     Rand { links: bool, ueber: f32 },
+    /// an der Maus, etwa bei einem Menü
+    Punkt(Pos2),
 }
 
 /// Feld, das sich beim Klick auf einen Knopf öffnet, oben oder unten, wo Platz ist.
@@ -77,6 +79,13 @@ impl<'a> Aufklappfeld<'a> {
         self
     }
 
+    /// An dieser Stelle statt am Knopf. Ein Klick auf den Knopf öffnet es dann nicht, das macht
+    /// [`menue::oeffnen`](crate::teile::menue::oeffnen).
+    pub(crate) fn am_punkt(mut self, ort: Pos2) -> Self {
+        self.platz = Platz::Punkt(ort);
+        self
+    }
+
     /// Ob das Feld zu diesem Knopf gerade offen ist.
     pub fn ist_offen(knopf: &Response) -> bool {
         Popup::is_id_open(&knopf.ctx, Popup::default_response_id(knopf))
@@ -106,6 +115,22 @@ impl<'a> Aufklappfeld<'a> {
                     true,
                 )
             }
+            Platz::Punkt(ort) => {
+                let oben = ort.y - fenster.top() > fenster.height() / 2.0;
+                let links = ort
+                    .x
+                    .min(fenster.right() - self.breite - RAND)
+                    .max(fenster.left() + RAND);
+                let anker = Rect::from_x_y_ranges(links..=links + self.breite, ort.y..=ort.y);
+                (anker, oben)
+            }
+        }
+    }
+
+    fn luecke(&self) -> f32 {
+        match self.platz {
+            Platz::Punkt(_) => 6.0,
+            _ => LUECKE,
         }
     }
 
@@ -116,7 +141,8 @@ impl<'a> Aufklappfeld<'a> {
         let knopf = self.knopf;
         let feld = Popup::default_response_id(knopf);
         let war_offen = Popup::is_id_open(ctx, feld);
-        let offen = war_offen != knopf.clicked();
+        let umschalten = knopf.clicked() && !matches!(self.platz, Platz::Punkt(_));
+        let offen = war_offen != umschalten;
         let uebergang = if offen {
             Uebergang::AufklappenAuf
         } else {
@@ -124,11 +150,12 @@ impl<'a> Aufklappfeld<'a> {
         };
         let ziel = if offen { 1.0 } else { 0.0 };
         let auf: f32 = bewegt(ctx, feld.with("auf"), ziel, uebergang);
-        if knopf.clicked() {
+        if umschalten {
             Popup::toggle_id(ctx, feld);
         }
         let fenster = ctx.content_rect();
         let (anker, nach_oben) = self.lage(fenster);
+        let luecke = self.luecke();
         let ausrichtung = if nach_oben {
             RectAlign::TOP_START
         } else {
@@ -141,7 +168,7 @@ impl<'a> Aufklappfeld<'a> {
             .align_alternatives(&[])
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .frame(Frame::NONE)
-            .gap(LUECKE)
+            .gap(luecke)
             .width(self.breite)
             .interactable(offen);
         aufklapp = if offen {
@@ -154,11 +181,12 @@ impl<'a> Aufklappfeld<'a> {
             Platz::Knopf => knopf.rect.center().x.clamp(anker.left(), anker.right()),
             Platz::Rand { links: true, .. } => anker.left(),
             Platz::Rand { links: false, .. } => anker.right(),
+            Platz::Punkt(ort) => ort.x.clamp(anker.left(), anker.right()),
         };
         let wurzel = if nach_oben {
-            pos2(x, anker.top() - LUECKE)
+            pos2(x, anker.top() - luecke)
         } else {
-            pos2(x, anker.bottom() + LUECKE)
+            pos2(x, anker.bottom() + luecke)
         };
         let gezeigt = aufklapp.show(|ui| {
             if !offen {
@@ -170,6 +198,8 @@ impl<'a> Aufklappfeld<'a> {
             vergroessert(ui, wurzel, 0.7 + 0.3 * auf, |ui: &mut Ui| {
                 let ergebnis = ScrollArea::vertical()
                     .max_height(fenster.height() - 100.0)
+                    // Sonst bliebe es so niedrig wie zuvor, wenn der Inhalt wächst
+                    .min_scrolled_height(fenster.height() - 100.0)
                     .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
                     .show(ui, |ui| {
                         let innen = Frame::NONE.inner_margin(self.innen);
@@ -179,7 +209,9 @@ impl<'a> Aufklappfeld<'a> {
                             inhalt(ui)
                         })
                     });
-                flaeche.zeichnen(ui, ergebnis.inner_rect, &farben);
+                let mut lage = ergebnis.inner_rect;
+                lage.set_height(lage.height().min(ergebnis.content_size.y));
+                flaeche.zeichnen(ui, lage, &farben);
                 ergebnis.inner.inner
             })
         });
