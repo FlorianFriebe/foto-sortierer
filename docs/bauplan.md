@@ -113,6 +113,8 @@ enum Schritt { Entschieden { vorher: Vorher, phase: Phase }, Gruppe(Vec<Schritt>
 ```
 
 `FotoId` ist der Pfad ohne Laufwerksbuchstaben plus Größe und Änderungszeit. So übersteht der Stand einen neuen Buchstaben (S59).
+Liegt ein Ordner ganz woanders („Ordner suchen“), werden alte und neue Kennungen im Stand vertauscht, damit nichts überschrieben wird. Der Zielordner
+führt die Bilder weiter unter der alten Kennung, `FotoStand::im_ziel` merkt sie.
 `AuswahlId` entsteht aus dem Zeitpunkt des Anlegens und ist zugleich der Dateiname. `bearbeitung: None` heißt: Es gilt der Vorschlag für das Foto.
 Datum und Uhrzeit sind örtliche Zeiten ohne Zone (`chrono::NaiveDateTime`, ohne Uhr). Was Menschen lesen sollen, meldet `Auftrag::Hinweis`.
 

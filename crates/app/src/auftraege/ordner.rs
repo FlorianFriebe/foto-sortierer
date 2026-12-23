@@ -9,10 +9,10 @@ use rfd::FileDialog;
 use super::Werkzeug;
 
 /// Solange er lebt, geht kein zweiter Dialog auf, zum Beispiel bei einem Doppelklick.
-struct Offen(&'static AtomicBool);
+pub(super) struct Offen(&'static AtomicBool);
 
 impl Offen {
-    fn neu(offen: &'static AtomicBool) -> Option<Self> {
+    pub(super) fn neu(offen: &'static AtomicBool) -> Option<Self> {
         (!offen.swap(true, Ordering::AcqRel)).then_some(Self(offen))
     }
 }
@@ -23,7 +23,7 @@ impl Drop for Offen {
     }
 }
 
-static DIALOG: AtomicBool = AtomicBool::new(false);
+pub(super) static DIALOG: AtomicBool = AtomicBool::new(false);
 
 /// Fotoordner aussuchen, auch mehrere zugleich (S1).
 pub fn suchen(w: &Werkzeug<'_>) {
