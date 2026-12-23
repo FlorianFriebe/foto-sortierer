@@ -1,12 +1,13 @@
 """Erzeugt die Testbilder unter tests/fotos. Alles ist gezeichnet, nichts stammt von echten Fotos.
 
-Aufruf: python tools/testfotos.py (braucht Pillow)
+Aufruf: python tools/testfotos.py (braucht Pillow und pillow-heif)
 """
 
 import io
 import struct
 from pathlib import Path
 
+import pillow_heif
 from PIL import Image, ImageDraw
 
 ZIEL = Path(__file__).resolve().parent.parent / "tests" / "fotos"
@@ -85,6 +86,9 @@ def main():
     bild.save(ZIEL / "bild.tiff", compression="tiff_lzw")
     bild.resize((120, 80)).save(ZIEL / "bild.bmp")
     bild.save(ZIEL / "zwei-bilder.gif", save_all=True, append_images=[Image.new("RGB", bild.size, "black")])
+    pillow_heif.register_heif_opener()
+    bild.save(ZIEL / "bild.heic", quality=90, exif=exif(1, DATUM))
+    bild.save(ZIEL / "bild.avif", quality=90, exif=exif(1, DATUM).tobytes())
     puffer = io.BytesIO()
     bild.save(puffer, "JPEG", quality=90)
     daten = puffer.getvalue()

@@ -4,6 +4,7 @@
 pub mod aufzeichnung;
 pub mod fenster;
 pub mod radmeldung;
+pub mod wic;
 
 /// Beim Suchen nach Ordnern fragt Windows sonst nach einem Datenträger für leere Kartenleser.
 /// Einmal beim Start aufrufen.
