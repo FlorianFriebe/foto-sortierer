@@ -24,6 +24,7 @@ fn foto(ordner: &str, name: &str, tag: i64, hochkant: bool) -> FotoInfo {
     let (breite, hoehe) = if hochkant { (2000, 3000) } else { (3000, 2000) };
     let erster = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
     FotoInfo {
+        geaendert: 0,
         id: FotoId::neu(&pfad, 1, 1),
         pfad: PathBuf::from(pfad),
         name: name.into(),

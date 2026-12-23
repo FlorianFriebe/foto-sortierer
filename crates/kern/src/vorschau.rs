@@ -149,6 +149,7 @@ fn beispiele(sammeln: Sammeln) -> Vec<FotoInfo> {
         id: FotoId::neu(name, 0, 0),
         pfad: PathBuf::new(),
         name: name.into(),
+        geaendert: 0,
         breite,
         hoehe,
         zeit: NaiveDate::from_ymd_opt(2025, 7, tag)
