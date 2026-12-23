@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::einstellungen;
-use crate::orte::{Orte, laufwerke_anpassen};
+use crate::orte::Orte;
 use datei::{Fehler, Gelesen};
 
 /// Alles, was beim Start gelesen wird.
@@ -166,7 +166,17 @@ impl Ablage {
             Err(e) => return self.nicht_anfassen(pfad, &e, &mut geladen.meldungen),
         };
         let mut auswahl = match gelesen {
-            Gelesen::Nichts => return,
+            Gelesen::Nichts => {
+                let ziel = Path::new(&geladen.einstellungen.zielordner);
+                let Some(a) = aus_kopie(ziel, &id).or_else(|| self.aus_abgelegt(&id)) else {
+                    return;
+                };
+                geladen.meldungen.push(format!(
+                    "Der Stand von „{}“ war unvollständig und kommt jetzt aus der Sicherung.",
+                    a.name
+                ));
+                a
+            }
             Gelesen::Da(a) => a,
             Gelesen::Vorige(a) => {
                 geladen.meldungen.push(format!(
@@ -177,29 +187,57 @@ impl Ablage {
             }
             Gelesen::Verloren => {
                 let ziel = Path::new(&geladen.einstellungen.zielordner);
-                let Some(a) = aus_kopie(ziel, &id) else {
+                if let Some(a) = aus_kopie(ziel, &id) {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus der Kopie im Zielordner.",
+                        a.name
+                    ));
+                    a
+                } else if let Some(a) = self.aus_abgelegt(&id) {
+                    geladen.meldungen.push(format!(
+                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus dem Papierkorb.",
+                        a.name
+                    ));
+                    a
+                } else {
                     geladen.meldungen.push(format!(
                         "Der Stand einer Auswahl war nicht mehr lesbar. Er liegt noch in {}.",
                         self.orte.auswahlen().display()
                     ));
                     return;
-                };
-                geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war beschädigt und kommt jetzt aus der Kopie im Zielordner.",
-                    a.name
-                ));
-                a
+                }
             }
         };
         // der Dateiname gilt, auch bei einer von Hand kopierten Datei
         auswahl.id = id;
         auswahl.begrenzen();
-        laufwerke_anpassen(
-            &mut auswahl,
-            |ordner| Path::new(ordner).is_dir(),
-            |ziel, id| aus_kopie(Path::new(ziel), id).is_some(),
-        );
         geladen.auswahlen.push(auswahl);
+    }
+
+    /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
+    fn aus_abgelegt(&self, id: &AuswahlId) -> Option<Auswahl> {
+        for zusatz in [None, Some("neu"), Some("vorher")] {
+            let name = match zusatz {
+                None => format!("{}.json", id.0),
+                Some(z) => format!("{}.{z}.json", id.0),
+            };
+            let Ok(inhalt) = fs::read(self.orte.abgelegt().join(name)) else {
+                continue;
+            };
+            let Ok(wert) = serde_json::from_slice::<Value>(&inhalt) else {
+                continue;
+            };
+            if wert["version"]
+                .as_u64()
+                .is_some_and(|v| v > u64::from(FASSUNG))
+            {
+                continue;
+            }
+            if let Ok(a) = serde_json::from_value::<Auswahl>(wert) {
+                return Some(a);
+            }
+        }
+        None
     }
 
     pub fn einstellungen_sichern(&self, einstellungen: &Einstellungen) -> io::Result<()> {
@@ -240,6 +278,11 @@ impl Ablage {
     pub fn auswahl_ablegen(&self, id: &AuswahlId) -> io::Result<()> {
         datei::verschieben(&self.orte.auswahl(id), &self.orte.abgelegt())
     }
+}
+
+/// Liegt in `ziel` eine Kopie des Stands dieser Auswahl?
+pub fn ist_zielkopie(ziel: &Path, id: &AuswahlId) -> bool {
+    aus_kopie(ziel, id).is_some()
 }
 
 /// Stand einer Auswahl aus der Kopie im Zielordner.

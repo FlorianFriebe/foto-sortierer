@@ -25,6 +25,10 @@ struct Probe {
     laufwerk_haengt: AtomicBool,
     /// `ordner_lesen` für `\\offline-nas` wartet, solange das gesetzt ist
     netz_haengt: AtomicBool,
+    /// `ordner_da` und `ordner_lesen` für Laufwerk `Z:` warten, solange das gesetzt ist
+    laufwerk_z_haengt: AtomicBool,
+    /// Virtuelle Laufwerks-Zuordnung für S59-Tests (z. B. `"F:\\Fotos\\Rom"` -> echter Temp-Pfad)
+    laufwerk_orte: Mutex<HashMap<String, PathBuf>>,
     /// `ordner_lesen` meldet für diesen Pfad `PermissionDenied`
     gesperrt: Mutex<Option<PathBuf>>,
     vorschaubilder: AtomicUsize,
@@ -141,7 +145,8 @@ impl Werkstatt for Attrappe {
         ziele: &[PathBuf],
         weiter: &mut dyn FnMut() -> bool,
     ) -> io::Result<Fund> {
-        if pfad.to_string_lossy().starts_with("\\\\offline-nas") {
+        let text = pfad.to_string_lossy();
+        if text.starts_with("\\\\offline-nas") {
             while self.0.netz_haengt.load(Ordering::SeqCst) {
                 if !weiter() {
                     return Err(io::ErrorKind::Interrupted.into());
@@ -150,6 +155,40 @@ impl Werkstatt for Attrappe {
             }
             return Err(io::Error::new(io::ErrorKind::NotFound, "nicht erreichbar"));
         }
+        if text.starts_with("Z:") || text.starts_with("z:") {
+            while self.0.laufwerk_z_haengt.load(Ordering::SeqCst) {
+                if !weiter() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return Err(io::Error::new(io::ErrorKind::NotFound, "nicht erreichbar"));
+        }
+        if let Some(echt) = self
+            .0
+            .laufwerk_orte
+            .lock()
+            .unwrap()
+            .get(text.as_ref())
+            .cloned()
+        {
+            let mut fund = ablage::suche::ordner_lesen(&echt, ziele, weiter)?;
+            fund.ordner = pfad.to_owned();
+            for foto in &mut fund.fotos {
+                if let Ok(rel) = foto.pfad.strip_prefix(&echt) {
+                    let virtuell = pfad.join(rel);
+                    let meta = fs::metadata(&foto.pfad)?;
+                    let geaendert = meta
+                        .modified()
+                        .ok()
+                        .and_then(|z| z.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_secs().cast_signed());
+                    foto.id = FotoId::neu(&virtuell.to_string_lossy(), meta.len(), geaendert);
+                    foto.pfad = virtuell;
+                }
+            }
+            return Ok(fund);
+        }
         if self.0.gesperrt.lock().unwrap().as_deref() == Some(pfad) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -157,6 +196,42 @@ impl Werkstatt for Attrappe {
             ));
         }
         ablage::suche::ordner_lesen(pfad, ziele, weiter)
+    }
+
+    fn ordner_da(&self, pfad: &Path) -> bool {
+        let text = pfad.to_string_lossy();
+        if text.starts_with("Z:") || text.starts_with("z:") {
+            while self.0.laufwerk_z_haengt.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return false;
+        }
+        if let Some(echt) = self
+            .0
+            .laufwerk_orte
+            .lock()
+            .unwrap()
+            .get(text.as_ref())
+            .cloned()
+        {
+            return echt.is_dir();
+        }
+        pfad.is_dir()
+    }
+
+    fn ist_zielkopie(&self, ziel: &Path, id: &AuswahlId) -> bool {
+        let text = ziel.to_string_lossy();
+        if let Some(echt) = self
+            .0
+            .laufwerk_orte
+            .lock()
+            .unwrap()
+            .get(text.as_ref())
+            .cloned()
+        {
+            return ablage::stand::ist_zielkopie(&echt, id);
+        }
+        ablage::stand::ist_zielkopie(ziel, id)
     }
 }
 
@@ -261,7 +336,7 @@ impl Test {
             uhr: uhr(),
         };
         let arbeiter = self.arbeiter.take().unwrap();
-        arbeiter.beenden(&mut self.z, uhr, frist);
+        self.rest.extend(arbeiter.beenden(&mut self.z, uhr, frist));
     }
 
     /// Fertige Bilder mit Inhalt, nach Namen
@@ -929,4 +1004,249 @@ fn pause_sichert_sofort_ohne_zwei_sekunden_zu_warten() {
         "hat zu lange gewartet: {:?}",
         beginn.elapsed()
     );
+}
+
+#[test]
+fn befund_3_fertige_bilder_bleiben_nach_ganz_von_vorn_und_ordnerwechsel() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let id = t.a().id.clone();
+    let alt = t.ordner.path().join("fotos");
+    let alt_text = alt.to_string_lossy().into_owned();
+
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Beide fertigen Bilder abgelegt", |t| {
+        t.fertige().len() == 2 && t.a().fotos.values().filter(|f| f.datei.is_some()).count() == 2
+    });
+
+    // „Ganz von vorn“: Entscheidungen offen, aber fertige Bilder bleiben (S8)
+    t.los(Befehl::GanzVonVorn(alt_text.clone()));
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(5));
+
+    // Ordner verschieben, dabei fehlt eines der beiden Fotos im neuen Ordner
+    let neu = t.ordner.path().join("umgezogen");
+    fs::rename(&alt, &neu).unwrap();
+    fs::remove_file(neu.join("bild0001.jpg")).unwrap();
+
+    let mut t = Test::in_ordner(t.ordner);
+    let neu_text = neu.to_string_lossy().into_owned();
+    t.los(Befehl::OrdnerErsetzen {
+        auswahl: id.clone(),
+        alt: alt_text,
+        neu,
+    });
+    t.bis("Ordner ersetzt", |t| {
+        t.z.auswahlen[0].ordner[0].pfad == neu_text
+    });
+    // Abgleich abwarten
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.los(Befehl::Startseite);
+    t.bis("Abgleich nach Ersetzen", |t| {
+        t.arbeiter().post.stand_leer() && t.fertige().len() == 2
+    });
+    assert_eq!(
+        t.fertige().len(),
+        2,
+        "fertige Bilder (auch nach Ganz von vorn und für fehlendes Foto) müssen im Zielordner bleiben"
+    );
+    let papierkorb_leer = |t: &Test| {
+        let ort = t.ziel().join(".papierkorb");
+        !ort.exists() || fs::read_dir(ort).unwrap().next().is_none()
+    };
+    assert!(
+        papierkorb_leer(&t),
+        "fertige Bilder dürfen beim Ersetzen nicht in den Papierkorb wandern"
+    );
+
+    // Rückgängig nach dem Ersetzen: fertige Bilder bleiben auch beim nächsten Abgleich liegen
+    t.los(Befehl::Rueckgaengig);
+    t.beenden(Duration::from_secs(5));
+    assert_eq!(
+        t.fertige().len(),
+        2,
+        "fertige Bilder müssen auch nach Rückgängig des Ersetzens liegen bleiben"
+    );
+    assert!(
+        papierkorb_leer(&t),
+        "fertige Bilder dürfen auch nach Rückgängig nicht in den Papierkorb wandern"
+    );
+}
+
+#[test]
+fn befund_4_gesperrte_standdatei_beim_beenden_wird_wiederholt_und_verliert_auswahl_nicht() {
+    let mut t = Test::neu(&namen(2));
+    t.auswahl_starten();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    let id = t.z.auswahlen[0].id.clone();
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    t.bis("Stand gesichert", |_| orte.auswahl(&id).is_file());
+
+    // Erst vollständig ablegen (liegt im Papierkorb)
+    t.los(Befehl::AuswahlEntfernen(id.clone()));
+    t.bis("Stand abgelegt", |t| {
+        t.arbeiter().post.stand_leer() && !orte.auswahl(&id).is_file()
+    });
+
+    // Fall A: Standdatei kurz sperren (wird nach 120ms wieder frei) -> beenden() wiederholt und sichert!
+    let neu_pfad = orte.auswahlen().join(format!("{}.neu.json", id.0));
+    #[cfg(windows)]
+    let sperre = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .share_mode(0)
+            .open(&neu_pfad)
+            .unwrap()
+    };
+    #[cfg(not(windows))]
+    let sperre = fs::File::create(&neu_pfad).unwrap();
+
+    t.los(Befehl::Rueckgaengig);
+    let freigeben = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(120));
+        drop(sperre);
+    });
+    t.beenden(Duration::from_secs(3));
+    freigeben.join().unwrap();
+    assert!(
+        !t.rest
+            .iter()
+            .any(|a| matches!(a, Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(_)))),
+        "nach erfolgreichem Wiederholen keine Fehlermeldung"
+    );
+
+    let mut wieder = Test::in_ordner(t.ordner);
+    assert_eq!(
+        wieder.z.auswahlen.len(),
+        1,
+        "zurückgeholte Auswahl darf nach kurzer Sperre beim Beenden nicht fehlen"
+    );
+    assert_eq!(wieder.z.auswahlen[0].id, id);
+
+    // Fall B: Sperre hält über das Fristende von beenden() an -> Fehler wird gemeldet und
+    // der abgelegte Stand bleibt beim nächsten Start über die vorhandenen Wege auffindbar.
+    let orte = Orte::in_ordner(wieder.ordner.path().join("programm"));
+    wieder.los(Befehl::AuswahlEntfernen(id.clone()));
+    wieder.bis("Stand wieder abgelegt", |t| {
+        t.arbeiter().post.stand_leer() && !orte.auswahl(&id).is_file()
+    });
+    let neu_pfad = orte.auswahlen().join(format!("{}.neu.json", id.0));
+    #[cfg(windows)]
+    let dauer_sperre = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .share_mode(0)
+            .open(&neu_pfad)
+            .unwrap()
+    };
+    #[cfg(not(windows))]
+    let dauer_sperre = fs::File::create(&neu_pfad).unwrap();
+
+    wieder.los(Befehl::Rueckgaengig);
+    wieder.beenden(Duration::from_millis(250));
+    drop(dauer_sperre);
+    assert!(
+        wieder
+            .rest
+            .iter()
+            .any(|a| matches!(a, Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(_)))),
+        "bleibt das Sichern bis zum Fristende gescheitert, muss es gemeldet werden"
+    );
+
+    let (_, geladen) = Ablage::laden(orte);
+    assert_eq!(
+        geladen.auswahlen.len(),
+        1,
+        "abgelegter Stand muss beim nächsten Start auffindbar bleiben"
+    );
+    assert_eq!(geladen.auswahlen[0].id, id);
+    assert!(
+        !geladen.meldungen.is_empty(),
+        "Wiederherstellung aus der Sicherung wird gemeldet"
+    );
+}
+
+#[test]
+fn befund_6_laufwerkspruefung_blockiert_start_nicht_und_passt_s59_im_hintergrund_an() {
+    let mut t = Test::neu(&namen(3));
+    let lokal = t.ordner.path().join("fotos");
+    let lokal_text = lokal.to_string_lossy().into_owned();
+    let ziel_echt = t.ordner.path().join("Ziel");
+    fs::create_dir(&ziel_echt).unwrap();
+
+    // Auswahl auf USB-Laufwerk E:, das inzwischen unter F: liegt, plus hängendes Laufwerk Z:
+    let mut a_usb = Auswahl::neu(AuswahlId("usb".into()), uhr());
+    a_usb
+        .ordner
+        .push(kern::auswahl::OrdnerWahl::neu(r"E:\Fotos\Rom"));
+    a_usb.ablage.ort = r"E:\Rahmen".into();
+    a_usb.verlauf.push(kern::verlauf::Schritt::OrdnerZurueck {
+        ordner: r"E:\Fotos\Rom".into(),
+        vorher: Vec::new(),
+    });
+    let orte = Orte::in_ordner(t.ordner.path().join("programm"));
+    let (ablage, _) = Ablage::laden(orte);
+    ablage
+        .kopie_sichern(&Auswahl {
+            ablage: kern::auswahl::AblageEinst {
+                ort: ziel_echt.to_string_lossy().into_owned(),
+                ..a_usb.ablage.clone()
+            },
+            ..a_usb.clone()
+        })
+        .unwrap();
+
+    let mut a_netz = Auswahl::neu(AuswahlId("netz".into()), uhr());
+    a_netz
+        .ordner
+        .push(kern::auswahl::OrdnerWahl::neu(r"Z:\Fotos\Netz"));
+    let mut a_lokal = Auswahl::neu(AuswahlId("lokal".into()), uhr());
+    a_lokal
+        .ordner
+        .push(kern::auswahl::OrdnerWahl::neu(&lokal_text));
+
+    t.z.auswahlen = vec![a_netz, a_lokal, a_usb];
+    t.probe.laufwerk_z_haengt.store(true, Ordering::SeqCst);
+    {
+        let mut orte_map = t.probe.laufwerk_orte.lock().unwrap();
+        orte_map.insert(r"F:\Fotos\Rom".into(), lokal);
+        orte_map.insert(r"F:\Rahmen".into(), ziel_echt);
+    }
+
+    // Start kehrt sofort zurück, obwohl Z: hängt; lokaler Ordner wird ohne Warten eingelesen
+    let beginn = Instant::now();
+    t.arbeiter().start_ordner_lesen(&t.z);
+    assert!(
+        beginn.elapsed() < Duration::from_millis(200),
+        "Laufwerksprüfung darf den Start nicht aufhalten"
+    );
+    t.bis("Lokaler Ordner trotz hängendem Z: gelesen", |t| {
+        t.z.bestand.get(&lokal_text).is_some_and(|f| f.len() == 3)
+    });
+
+    // Sobald Z: nicht mehr hängt, greift S59 im Hintergrund und liest F:\Fotos\Rom ein
+    t.probe.laufwerk_z_haengt.store(false, Ordering::SeqCst);
+    t.bis("S59 im Hintergrund angewendet", |t| {
+        let usb = t.z.auswahlen.iter().find(|a| a.id.0 == "usb").unwrap();
+        usb.ordner[0].pfad == r"F:\Fotos\Rom"
+            && usb.ablage.ort == r"F:\Rahmen"
+            && t.z
+                .bestand
+                .get(r"F:\Fotos\Rom")
+                .is_some_and(|f| f.len() == 3)
+    });
+    let usb = t.z.auswahlen.iter().find(|a| a.id.0 == "usb").unwrap();
+    assert!(matches!(
+        &usb.verlauf[0],
+        kern::verlauf::Schritt::OrdnerZurueck { ordner, .. } if ordner == r"F:\Fotos\Rom"
+    ));
+    assert!(!t.z.nicht_erreichbar.contains_key(r"E:\Fotos\Rom"));
 }

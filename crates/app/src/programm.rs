@@ -225,7 +225,11 @@ impl eframe::App for Programm {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         if let Some(arbeiter) = self.arbeiter.take() {
             let beginn = self.beginn;
-            arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST);
+            for auftrag in arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST) {
+                if let Auftrag::Hinweis(Hinweis::Fehler(text)) = auftrag {
+                    tracing::warn!("{text}");
+                }
+            }
         }
     }
 }

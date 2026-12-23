@@ -13,7 +13,7 @@ use bild::laden::{Bedarf, Foto, Fremdbild, Fremdfehler, Ladefehler};
 use bild::schreiben::{Packen, packen};
 use bild::text::Angaben;
 use image::RgbImage;
-use kern::auswahl::Auswahl;
+use kern::auswahl::{Auswahl, AuswahlId};
 use kern::rahmen::ausgabe;
 use kern::zuschnitt::lage;
 use kern::zustand::FotoInfo;
@@ -47,6 +47,14 @@ pub trait Werkstatt: Send + Sync + 'static {
         weiter: &mut dyn FnMut() -> bool,
     ) -> io::Result<Fund> {
         ablage::suche::ordner_lesen(pfad, ziele, weiter)
+    }
+    /// Gibt es diesen Ordner?
+    fn ordner_da(&self, pfad: &Path) -> bool {
+        pfad.is_dir()
+    }
+    /// Liegen in diesem Zielordner fertige Bilder dieser Auswahl?
+    fn ist_zielkopie(&self, ziel: &Path, id: &AuswahlId) -> bool {
+        ablage::stand::ist_zielkopie(ziel, id)
     }
 }
 

@@ -110,3 +110,81 @@ fn umbenennen_und_entfernen_lassen_sich_per_meldung_und_taste_zuruecknehmen() {
     assert_eq!(p.z.auswahlen.len(), 2);
     assert_eq!(p.z.auswahlen[0].id, id);
 }
+
+#[test]
+fn ordner_ersetzen_meldung_nennt_fehlende_und_laesst_sich_zuruecknehmen() {
+    use kern::befehl::Meldung;
+
+    let mut p = Programm::neu("start");
+    let id = p.z.auswahlen[0].id.clone();
+    let alt = p.z.auswahlen[0].ordner[0].pfad.clone();
+    let mut neue_fotos = p.z.bestand[&alt].clone();
+    let neu = "E:\\Ersatz\\Sommer";
+    // Nur ein Foto im neuen Ordner, mit neuem Pfad
+    neue_fotos.truncate(1);
+    let datei = neue_fotos[0]
+        .pfad
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let alt_id = neue_fotos[0].id.als_text().to_owned();
+    let (_, abdruck) = alt_id
+        .rsplit_once('|')
+        .and_then(|(vor, _)| {
+            let (pfad, _) = vor.rsplit_once('|')?;
+            Some((pfad, &alt_id[pfad.len() + 1..]))
+        })
+        .unwrap();
+    let (groesse, geaendert) = abdruck.split_once('|').unwrap();
+    let neu_pfad = format!("{neu}\\{datei}");
+    neue_fotos[0].pfad = neu_pfad.clone().into();
+    neue_fotos[0].id = kern::auswahl::FotoId::neu(
+        &neu_pfad,
+        groesse.parse().unwrap(),
+        geaendert.parse().unwrap(),
+    );
+
+    // Zwei entschiedene Fotos im alten Ordner, eines fehlt im neuen
+    let fehlend_alt = p.z.bestand[&alt][1].id.clone();
+    let da_alt = p.z.bestand[&alt][0].id.clone();
+    p.z.auswahlen[0].fotos.clear();
+    p.z.auswahlen[0].fotos.insert(
+        da_alt,
+        kern::auswahl::FotoStand {
+            entscheidung: Some(kern::auswahl::Entscheidung::Ja),
+            ..Default::default()
+        },
+    );
+    p.z.auswahlen[0].fotos.insert(
+        fehlend_alt,
+        kern::auswahl::FotoStand {
+            entscheidung: Some(kern::auswahl::Entscheidung::Nein),
+            ..Default::default()
+        },
+    );
+    p.z.bestand.remove(&alt);
+
+    mit_hinweisen(
+        &mut p,
+        Befehl::Gemeldet(Meldung::OrdnerFuerErsatzGelesen {
+            auswahl: id,
+            alt: alt.clone(),
+            ordner: neu.into(),
+            fotos: neue_fotos,
+        }),
+    );
+    p.ruhen();
+    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, neu);
+    assert!(
+        texte(&p).contains(&"„Sommer“ ist wieder da. 1 Foto wurde dort nicht gefunden.".into()),
+        "{:?}",
+        texte(&p)
+    );
+    let knopf_ort = rueckgaengig_ort(&p);
+    p.bild(16.0, vec![Event::PointerMoved(knopf_ort)]);
+    p.bild(16.0, vec![knopf(knopf_ort, true)]);
+    p.bild(16.0, vec![knopf(knopf_ort, false)]);
+    p.bild(16.0, vec![]);
+    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, alt);
+}

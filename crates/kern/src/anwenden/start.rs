@@ -1,11 +1,11 @@
 //! Startseite: anlegen, weitermachen, umbenennen, rückgängig, fehlende Ordner ersetzen.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use super::Lauf;
 use super::ordner::sortieren;
-use crate::auswahl::{Auswahl, AuswahlId, FotoId, OrdnerWahl};
+use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{Schritt, Vorher};
 use crate::zustand::{Ansicht, FotoInfo, StartSchritt};
@@ -24,11 +24,34 @@ impl Lauf<'_> {
                 }
             }
             Befehl::OrdnerErsetzen { auswahl, alt, neu } => {
-                if !self.hat_ordner(&auswahl, &alt) {
+                let Some(auswahl_nr) = self.z.auswahlen.iter().position(|a| a.id == auswahl) else {
                     return;
-                }
+                };
+                let Some(ordner_nr) = self.z.auswahlen[auswahl_nr]
+                    .ordner
+                    .iter()
+                    .position(|o| o.pfad == alt)
+                else {
+                    return;
+                };
                 let pfad = neu.to_string_lossy().into_owned();
-                if let Some(fotos) = self.z.bestand.get(&pfad).cloned() {
+                let pfad_norm = pfad_vergleichbar(&pfad);
+                if self.z.auswahlen[auswahl_nr]
+                    .ordner
+                    .iter()
+                    .enumerate()
+                    .any(|(i, o)| i != ordner_nr && pfad_vergleichbar(&o.pfad) == pfad_norm)
+                {
+                    let name = OrdnerWahl::neu(pfad.as_str()).name().to_owned();
+                    return self.hinweis(Hinweis::OrdnerSchonDa(name));
+                }
+                if let Some(fotos) = self
+                    .z
+                    .bestand
+                    .iter()
+                    .find(|(k, _)| pfad_vergleichbar(k) == pfad_norm)
+                    .map(|(_, f)| f.clone())
+                {
                     self.ordner_ersetzen(auswahl, alt, pfad, fotos);
                 } else {
                     self.auftrag(Auftrag::OrdnerErsetzenLesen {
@@ -177,6 +200,39 @@ impl Lauf<'_> {
                 self.auftrag(Auftrag::StandSichern(id));
                 self.hinweis(Hinweis::WiederDa(1));
             }
+            StartSchritt::OrdnerErsetzt {
+                id,
+                vorher,
+                alt,
+                alt_fehler,
+                neu,
+                neu_vorher_da,
+            } => {
+                let mut abgleichen = false;
+                if let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == id) {
+                    abgleichen = vorher
+                        .fotos
+                        .values()
+                        .any(|f| f.datei.is_some() || f.entscheidung == Some(Entscheidung::Ja));
+                    *a = *vorher;
+                    self.auftrag(Auftrag::StandSichern(id.clone()));
+                }
+                if let Some(fehler) = alt_fehler {
+                    self.z.nicht_erreichbar.insert(alt, fehler);
+                }
+                if !neu_vorher_da
+                    && !self
+                        .z
+                        .auswahlen
+                        .iter()
+                        .any(|a| a.ordner.iter().any(|o| o.pfad == neu))
+                {
+                    self.z.bestand.remove(&neu);
+                }
+                if abgleichen {
+                    self.auftrag(Auftrag::Abgleichen(id));
+                }
+            }
         }
     }
 
@@ -200,11 +256,12 @@ impl Lauf<'_> {
         else {
             return;
         };
+        let ordner_vergleich = pfad_vergleichbar(&ordner);
         if self.z.auswahlen[auswahl_nr]
             .ordner
             .iter()
             .enumerate()
-            .any(|(i, o)| i != ordner_nr && o.pfad == ordner)
+            .any(|(i, o)| i != ordner_nr && pfad_vergleichbar(&o.pfad) == ordner_vergleich)
         {
             return self.hinweis(Hinweis::OrdnerSchonDa(name));
         }
@@ -214,11 +271,44 @@ impl Lauf<'_> {
 
         let alt_norm = ohne_laufwerk(&alt);
         let neu_norm = ohne_laufwerk(&ordner);
-        let bekannt = bekannte_fotos(&self.z.auswahlen[auswahl_nr], &alt_norm);
-        let umzug = zuordnen(&bekannt, &alt_norm, &fotos, &neu_norm);
-        if !bekannt.is_empty() && umzug.is_empty() {
-            return self.hinweis(Hinweis::OrdnerPasstNicht(name));
-        }
+        let auswahl = &self.z.auswahlen[auswahl_nr];
+        let andere_ordner: Vec<String> = auswahl
+            .ordner
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != ordner_nr)
+            .map(|(_, o)| ohne_laufwerk(&o.pfad))
+            .collect();
+        let belegt = belegte_fotos(auswahl, &self.z.bestand, ordner_nr);
+        let entschiedene_alt = entschiedene_fotos(auswahl, &alt_norm, &andere_ordner);
+        let alle_alt = bekannte_fotos(auswahl, &alt_norm, &andere_ordner);
+        let umzug = zuordnen(
+            &alle_alt,
+            &alt_norm,
+            &fotos,
+            &neu_norm,
+            &belegt,
+            &andere_ordner,
+        );
+        let fehlend = if !entschiedene_alt.is_empty() {
+            let gefunden = entschiedene_alt
+                .iter()
+                .filter(|id| umzug.contains_key(*id))
+                .count();
+            if gefunden == 0 {
+                return self.hinweis(Hinweis::OrdnerPasstNicht(name));
+            }
+            entschiedene_alt.len() - gefunden
+        } else {
+            if !alle_alt.is_empty() && umzug.is_empty() {
+                return self.hinweis(Hinweis::OrdnerPasstNicht(name));
+            }
+            0
+        };
+
+        let vorher = Box::new(self.z.auswahlen[auswahl_nr].clone());
+        let alt_fehler = self.z.nicht_erreichbar.get(&alt).cloned();
+        let neu_vorher_da = self.z.bestand.contains_key(&ordner);
 
         let anzahl = fotos.len();
         sortieren(&mut fotos);
@@ -230,43 +320,127 @@ impl Lauf<'_> {
         auswahl.ordner[ordner_nr].pfad = ordner.clone();
         auswahl.geaendert = self.z.jetzt.uhr;
         umstellen(auswahl, &alt, &ordner, &umzug);
+        if !self
+            .z
+            .auswahlen
+            .iter()
+            .any(|a| a.ordner.iter().any(|o| o.pfad == alt))
+        {
+            self.z.nicht_erreichbar.remove(&alt);
+        }
+        self.z.start_verlauf.push(StartSchritt::OrdnerErsetzt {
+            id: auswahl_id.clone(),
+            vorher,
+            alt,
+            alt_fehler,
+            neu: ordner,
+            neu_vorher_da,
+        });
         self.auftrag(Auftrag::StandSichern(auswahl_id));
-        self.hinweis(Hinweis::OrdnerDabei {
+        self.hinweis(Hinweis::OrdnerErsetzt {
             name,
             fotos: anzahl,
+            fehlend,
         });
     }
 }
 
-/// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.
-fn ohne_laufwerk(pfad: &str) -> String {
-    let ohne = match pfad.as_bytes() {
-        [b, b':', ..] if b.is_ascii_alphabetic() => &pfad[2..],
-        _ => pfad,
-    };
-    ohne.replace('/', "\\")
+/// Normalisiert einen Ordnerpfad zum Vergleich (Groß/klein, Schrägstriche, Schlussstrich).
+pub(super) fn pfad_vergleichbar(pfad: &str) -> String {
+    pfad.replace('/', "\\")
         .trim_end_matches('\\')
         .to_lowercase()
 }
 
+/// Normalisiert einen Ordnerpfad wie [`FotoId::neu`], ohne Laufwerksbuchstaben und Schlussstrich.
+pub(super) fn ohne_laufwerk(pfad: &str) -> String {
+    let ohne = match pfad.as_bytes() {
+        [b, b':', ..] if b.is_ascii_alphabetic() => &pfad[2..],
+        _ => pfad,
+    };
+    pfad_vergleichbar(ohne)
+}
+
 /// Zerlegt eine `FotoId` in den normalisierten Pfadteil und den Abdruck `groesse|geaendert`.
-fn foto_id_teile(id: &FotoId) -> Option<(&str, &str)> {
+pub(super) fn foto_id_teile(id: &FotoId) -> Option<(&str, &str)> {
     let text = id.als_text();
     let (vor, _) = text.rsplit_once('|')?;
     let (pfad, _) = vor.rsplit_once('|')?;
     Some((pfad, &text[pfad.len() + 1..]))
 }
 
-fn relativ_zu<'a>(foto_pfad: &'a str, ordner_norm: &str) -> Option<&'a str> {
+pub(super) fn relativ_zu<'a>(foto_pfad: &'a str, ordner_norm: &str) -> Option<&'a str> {
     foto_pfad.strip_prefix(ordner_norm)?.strip_prefix('\\')
 }
 
-/// Alle in der Auswahl gespeicherten `FotoId`s, die unter `alt_norm` liegen.
-fn bekannte_fotos(auswahl: &Auswahl, alt_norm: &str) -> BTreeSet<FotoId> {
+fn hat_stand(stand: &FotoStand) -> bool {
+    stand.entscheidung.is_some()
+        || stand.bearbeitung.is_some()
+        || stand.zugeschnitten
+        || stand.bleibt
+        || stand.datei.is_some()
+}
+
+fn in_einem_ordner(id: &FotoId, ordner: &[String]) -> bool {
+    foto_id_teile(id).is_some_and(|(pfad, _)| ordner.iter().any(|o| relativ_zu(pfad, o).is_some()))
+}
+
+/// Alle `FotoId`s, die in dieser Auswahl schon belegt sind (Stand, Verlauf, aktuell oder
+/// eingelesener Bestand eines anderen Ordners). Auf sie darf kein umgezogenes Foto geschrieben werden.
+fn belegte_fotos(
+    auswahl: &Auswahl,
+    bestand: &std::collections::BTreeMap<String, Vec<FotoInfo>>,
+    ordner_nr: usize,
+) -> BTreeSet<FotoId> {
+    let mut ids = BTreeSet::new();
+    for id in auswahl.fotos.keys() {
+        ids.insert(id.clone());
+    }
+    if let Some(id) = &auswahl.aktuell {
+        ids.insert(id.clone());
+    }
+    for schritt in &auswahl.verlauf {
+        schritt_fotos(schritt, &mut |id| {
+            ids.insert(id.clone());
+        });
+    }
+    for (i, o) in auswahl.ordner.iter().enumerate() {
+        if i != ordner_nr
+            && let Some(fotos) = bestand.get(&o.pfad)
+        {
+            for f in fotos {
+                ids.insert(f.id.clone());
+            }
+        }
+    }
+    ids
+}
+
+/// Entschiedene oder bearbeitete Fotos der Auswahl im alten Ordner (ohne andere Quellen).
+fn entschiedene_fotos(
+    auswahl: &Auswahl,
+    alt_norm: &str,
+    andere_ordner: &[String],
+) -> BTreeSet<FotoId> {
+    auswahl
+        .fotos
+        .iter()
+        .filter(|(_, stand)| hat_stand(stand))
+        .filter(|(id, _)| {
+            foto_id_teile(id).is_some_and(|(pfad, _)| relativ_zu(pfad, alt_norm).is_some())
+                && !in_einem_ordner(id, andere_ordner)
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Alle in der Auswahl gespeicherten `FotoId`s, die unter `alt_norm` liegen (ohne andere Quellen).
+fn bekannte_fotos(auswahl: &Auswahl, alt_norm: &str, andere_ordner: &[String]) -> BTreeSet<FotoId> {
     let mut ids = BTreeSet::new();
     let mut merken = |id: &FotoId| {
         if let Some((pfad, _)) = foto_id_teile(id)
             && relativ_zu(pfad, alt_norm).is_some()
+            && !in_einem_ordner(id, andere_ordner)
         {
             ids.insert(id.clone());
         }
@@ -305,12 +479,14 @@ fn schritt_fotos(schritt: &Schritt, merken: &mut impl FnMut(&FotoId)) {
 }
 
 /// Ordnet bekannte alte `FotoId`s den passenden neuen Fotos zu (gleicher relativer Pfad,
-/// gleiche Größe und Änderungszeit).
+/// gleiche Größe und Änderungszeit). Bereits belegte Ziele oder Fotos anderer Quellen bleiben frei.
 fn zuordnen(
     bekannt: &BTreeSet<FotoId>,
     alt_norm: &str,
     fotos: &[FotoInfo],
     neu_norm: &str,
+    belegt: &BTreeSet<FotoId>,
+    andere_ordner: &[String],
 ) -> HashMap<FotoId, FotoId> {
     let neu_nach_schluessel: HashMap<(&str, &str), &FotoId> = fotos
         .iter()
@@ -321,6 +497,7 @@ fn zuordnen(
         })
         .collect();
     let mut umzug = HashMap::new();
+    let mut ziele = HashSet::new();
     for alt_id in bekannt {
         let Some((pfad, abdruck)) = foto_id_teile(alt_id) else {
             continue;
@@ -328,7 +505,13 @@ fn zuordnen(
         let Some(rel) = relativ_zu(pfad, alt_norm) else {
             continue;
         };
-        if let Some(&neu_id) = neu_nach_schluessel.get(&(rel, abdruck)) {
+        let Some(&neu_id) = neu_nach_schluessel.get(&(rel, abdruck)) else {
+            continue;
+        };
+        if neu_id != alt_id && (belegt.contains(neu_id) || in_einem_ordner(neu_id, andere_ordner)) {
+            continue;
+        }
+        if ziele.insert(neu_id.clone()) {
             umzug.insert(alt_id.clone(), neu_id.clone());
         }
     }
@@ -336,6 +519,7 @@ fn zuordnen(
 }
 
 /// Überträgt Entscheidungen, Bearbeitungen, `aktuell` und `verlauf` auf die neuen Kennungen.
+/// Vorhandene Einträge werden nie überschrieben.
 fn umstellen(auswahl: &mut Auswahl, alt: &str, neu: &str, umzug: &HashMap<FotoId, FotoId>) {
     let ersetzen = |id: &mut FotoId| {
         if let Some(ziel) = umzug.get(id) {
@@ -345,13 +529,14 @@ fn umstellen(auswahl: &mut Auswahl, alt: &str, neu: &str, umzug: &HashMap<FotoId
     let mut verschoben = Vec::new();
     for (alt_id, neu_id) in umzug {
         if alt_id != neu_id
+            && !auswahl.fotos.contains_key(neu_id)
             && let Some(stand) = auswahl.fotos.remove(alt_id)
         {
             verschoben.push((neu_id.clone(), stand));
         }
     }
     for (neu_id, stand) in verschoben {
-        auswahl.fotos.insert(neu_id, stand);
+        auswahl.fotos.entry(neu_id).or_insert(stand);
     }
     if let Some(aktuell) = &mut auswahl.aktuell {
         ersetzen(aktuell);

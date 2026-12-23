@@ -262,6 +262,12 @@ pub enum Meldung {
         ordner: String,
         fotos: Vec<FotoInfo>,
     },
+    /// Nach einem Wechsel des Laufwerksbuchstabens angepasst (S59)
+    LaufwerkeAngepasst {
+        auswahl: AuswahlId,
+        ordner: Vec<(String, String)>,
+        ziel: Option<(String, String)>,
+    },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
     /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
@@ -343,6 +349,11 @@ pub enum Hinweis {
     OrdnerDabei {
         name: String,
         fotos: usize,
+    },
+    OrdnerErsetzt {
+        name: String,
+        fotos: usize,
+        fehlend: usize,
     },
     OrdnerSchonDa(String),
     OrdnerOhneFotos(String),

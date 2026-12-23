@@ -184,6 +184,7 @@ struct Lauf<'a> {
 impl Lauf<'_> {
     fn los(&mut self, ziel: &mut Ziel, bilder: &[Bild], neu_zaehlen: bool) -> Result<(), Fehler> {
         ziel.papierkorb_leeren(self.umgebung.jetzt)?;
+        self.umgezogene_verknuepfen(ziel, bilder);
         self.geloeschte(ziel);
 
         let ja = |foto: &FotoId| self.auswahl.entscheidung(foto) == Some(Entscheidung::Ja);
@@ -215,6 +216,49 @@ impl Lauf<'_> {
         let soll = self.planen(ziel, fertige, &weg, neu_zaehlen)?;
         self.ordnen(ziel, &soll, &weg)?;
         self.schreiben(ziel, &soll)
+    }
+
+    /// Nach einem Ordnerwechsel (oder dessen Rückgängig) haben verschobene Fotos neue Kennungen.
+    /// Ihre fertigen Bilder im Zielordner werden über `stand.datei` wieder zugeordnet, damit sie
+    /// liegen bleiben (auch nach „Ganz von vorn“ und beim Rückgängig-Machen).
+    fn umgezogene_verknuepfen(&self, ziel: &mut Ziel, bilder: &[Bild]) {
+        let belegt: HashSet<FotoId> = ziel
+            .eigene(&self.auswahl.id)
+            .map(|(_, d)| d.foto.clone())
+            .collect();
+        let nach_datei: HashMap<&str, &FotoId> = self
+            .auswahl
+            .fotos
+            .iter()
+            .filter_map(|(id, stand)| Some((stand.datei.as_deref()?, id)))
+            .collect();
+        let mut umstellen = Vec::new();
+        for (pfad, d) in ziel.eigene(&self.auswahl.id) {
+            if self.auswahl.fotos.contains_key(&d.foto) {
+                continue;
+            }
+            if let Some(&neu_id) = nach_datei.get(pfad.as_str())
+                && !belegt.contains(neu_id)
+            {
+                umstellen.push((pfad.clone(), d.foto.clone(), neu_id.clone()));
+            }
+        }
+        for (pfad, alt_id, neu_id) in umstellen {
+            let neues_rezept = bilder
+                .iter()
+                .find(|b| b.info.id == neu_id)
+                .and_then(|bild| {
+                    let bisher = ziel.rezept(&pfad)?;
+                    (!bisher.is_empty() && *bisher == rezept_mit_id(self.auswahl, bild, &alt_id))
+                        .then(|| rezept(self.auswahl, bild))
+                });
+            if let Some(d) = ziel.eintrag(&pfad) {
+                d.foto = neu_id;
+                if let Some(r) = neues_rezept {
+                    d.rezept = r;
+                }
+            }
+        }
     }
 
     /// Fehlt eine Datei, die laut Stand da ist, hat sie jemand gelöscht (S58).
@@ -424,6 +468,10 @@ impl Lauf<'_> {
 
 /// Kennzahl für alles, was im Bild zu sehen ist. Ändert sie sich, wird es neu gerechnet.
 fn rezept(auswahl: &Auswahl, bild: &Bild) -> String {
+    rezept_mit_id(auswahl, bild, &bild.info.id)
+}
+
+fn rezept_mit_id(auswahl: &Auswahl, bild: &Bild, id: &FotoId) -> String {
     let mut bearbeitung = bild.bearbeitung.clone();
     // Hilfslinien sieht man nur beim Zuschneiden
     bearbeitung.hilfslinie = kern::auswahl::Hilfslinie::default();
@@ -436,7 +484,7 @@ fn rezept(auswahl: &Auswahl, bild: &Bild) -> String {
         bearbeitung.textplatz = None;
     }
     let alles = json!([
-        bild.info.id,
+        id,
         bearbeitung,
         [auswahl.rahmen.breite, auswahl.rahmen.hoehe],
         auswahl.volle_aufloesung,

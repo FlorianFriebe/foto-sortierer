@@ -57,6 +57,22 @@ impl From<Hinweis> for Inhalt {
                 let fotos = anzahl(fotos, "Foto", "Fotos");
                 (ordner, format!("„{name}“ ist dabei: {fotos}."), false)
             }
+            Hinweis::OrdnerErsetzt {
+                name,
+                fotos,
+                fehlend: 0,
+            } => {
+                let fotos = anzahl(fotos, "Foto", "Fotos");
+                (ordner, format!("„{name}“ ist wieder da: {fotos}."), true)
+            }
+            Hinweis::OrdnerErsetzt { name, fehlend, .. } => {
+                let fehlen = anzahl(fehlend, "Foto wurde dort", "Fotos wurden dort");
+                (
+                    ordner,
+                    format!("„{name}“ ist wieder da. {fehlen} nicht gefunden."),
+                    true,
+                )
+            }
             Hinweis::OrdnerSchonDa(name) => {
                 (ordner, format!("„{name}“ ist schon in der Liste."), false)
             }

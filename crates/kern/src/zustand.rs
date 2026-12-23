@@ -132,6 +132,14 @@ pub enum StartSchritt {
         auswahl: Box<Auswahl>,
         war_offen: bool,
     },
+    OrdnerErsetzt {
+        id: AuswahlId,
+        vorher: Box<Auswahl>,
+        alt: String,
+        alt_fehler: Option<OrdnerFehler>,
+        neu: String,
+        neu_vorher_da: bool,
+    },
 }
 
 /// Warum ein Quellordner zuletzt nicht erreichbar war.

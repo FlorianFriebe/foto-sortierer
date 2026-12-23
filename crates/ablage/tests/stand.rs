@@ -226,6 +226,36 @@ fn neuer_laufwerksbuchstabe_behaelt_alle_entscheidungen() {
 }
 
 #[test]
+fn laden_prueft_laufwerke_nicht_synchron() {
+    let ordner = tempfile::tempdir().unwrap();
+    let echt = ordner.path().join("Rom");
+    fs::create_dir(&echt).unwrap();
+    let echt_text = echt.to_string_lossy().into_owned();
+    let Some(rest) = echt_text.get(2..) else {
+        return;
+    };
+    if !matches!(echt_text.as_bytes(), [b, b':', ..] if b.is_ascii_alphabetic()) {
+        return;
+    }
+    let anderer_buchstabe = if echt_text.starts_with(['Q', 'q']) {
+        'R'
+    } else {
+        'Q'
+    };
+    let fremd_pfad = format!("{anderer_buchstabe}:{rest}");
+
+    let orte = Orte::in_ordner(ordner.path().join("eigen"));
+    let (ablage, _) = Ablage::laden(orte.clone());
+    let mut a = auswahl("a", 1);
+    a.ordner = vec![OrdnerWahl::neu(&fremd_pfad)];
+    ablage.auswahl_sichern(&a).unwrap();
+
+    // Ablage::laden darf beim Fensterstart keine Laufwerksbuchstaben synchron abfragen
+    let (_, wieder) = Ablage::laden(orte);
+    assert_eq!(wieder.auswahlen[0].ordner[0].pfad, fremd_pfad);
+}
+
+#[test]
 fn hoechstens_alle_zwei_sekunden() {
     let a = Was::Auswahl(AuswahlId("a".into()));
     let mut takt = Takt::default();

@@ -223,12 +223,18 @@ impl Lauf<'_> {
             // noch nicht eingelesen
             return;
         }
-        let gut = auswahl
-            .aktuell
-            .as_ref()
-            .filter(|id| ist_offen(auswahl, id) && fotos.iter().any(|f| f.id == **id))
-            .cloned();
-        let foto = gut.or_else(|| self.erstes_offenes());
+        if let Some(id) = auswahl.aktuell.as_ref()
+            && ist_offen(auswahl, id)
+        {
+            if fotos.iter().any(|f| f.id == *id) {
+                return self.zeigen(Some(id.clone()));
+            }
+            if ordner_noch_offen(self.z, auswahl, id) {
+                // Ordner des gemerkten Fotos lädt noch oder ist nicht erreichbar (S12)
+                return;
+            }
+        }
+        let foto = self.erstes_offenes();
         self.zeigen(foto);
     }
 
@@ -400,6 +406,18 @@ impl Lauf<'_> {
             Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
         }
     }
+}
+
+/// Liegt `id` in einem gewählten Ordner der Auswahl, der noch nicht eingelesen ist?
+fn ordner_noch_offen(z: &Zustand, auswahl: &Auswahl, id: &FotoId) -> bool {
+    let Some((foto_pfad, _)) = start::foto_id_teile(id) else {
+        return false;
+    };
+    auswahl
+        .ordner
+        .iter()
+        .filter(|o| o.gewaehlt && !z.bestand.contains_key(&o.pfad))
+        .any(|o| start::relativ_zu(foto_pfad, &start::ohne_laufwerk(&o.pfad)).is_some())
 }
 
 /// Entfernt den Eintrag, wenn es ihn gibt.
