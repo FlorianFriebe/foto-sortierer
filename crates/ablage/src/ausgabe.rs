@@ -361,8 +361,9 @@ impl Lauf<'_> {
             .iter()
             .filter(|s| ziel.rezept(&s.pfad) != Some(&s.rezept))
             .collect();
-        for gruppe in offen.chunks(self.umgebung.gleichzeitig.max(1)) {
-            if !(self.umgebung.weiter)() {
+        for (nr, gruppe) in offen.chunks(self.umgebung.gleichzeitig.max(1)).enumerate() {
+            // Eine Gruppe wird immer fertig, sonst käme bei schnellen Entscheidungen nie etwas an.
+            if nr > 0 && !(self.umgebung.weiter)() {
                 self.ergebnis.abgebrochen = true;
                 return Ok(());
             }

@@ -1,6 +1,6 @@
 //! Die einzige Stelle, die den Zustand ändert. Ohne Dateien und ohne Uhr.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use crate::auswahl::{
@@ -1375,28 +1375,8 @@ impl Lauf<'_> {
                 fotos,
                 neu_fuer,
             } => self.ordner_gelesen(ordner, fotos, neu_fuer),
-            Meldung::FotoAusgewertet(info) => {
-                if let Some(foto) = self
-                    .z
-                    .bestand
-                    .values_mut()
-                    .flatten()
-                    .find(|f| f.id == info.id)
-                {
-                    let umsortieren = foto.zeit != info.zeit;
-                    let id = info.id.clone();
-                    *foto = info;
-                    if umsortieren
-                        && let Some(fotos) = self
-                            .z
-                            .bestand
-                            .values_mut()
-                            .find(|fotos| fotos.iter().any(|f| f.id == id))
-                    {
-                        sortieren(fotos);
-                    }
-                }
-            }
+            Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
+            Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {
                 if self.aktuell() == Some(foto) {
                     self.hinweis(Hinweis::KeinHorizont);
@@ -1444,6 +1424,22 @@ impl Lauf<'_> {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
+        }
+    }
+
+    fn ausgewertet(&mut self, infos: Vec<FotoInfo>) {
+        let infos: HashMap<_, _> = infos.into_iter().map(|i| (i.id.clone(), i)).collect();
+        for fotos in self.z.bestand.values_mut() {
+            let mut umsortieren = false;
+            for foto in fotos.iter_mut() {
+                if let Some(info) = infos.get(&foto.id) {
+                    umsortieren |= foto.zeit != info.zeit;
+                    foto.clone_from(info);
+                }
+            }
+            if umsortieren {
+                sortieren(fotos);
+            }
         }
     }
 

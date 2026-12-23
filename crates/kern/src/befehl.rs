@@ -238,6 +238,8 @@ pub enum Meldung {
     },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
+    /// Dasselbe für viele Fotos, danach wird nur einmal geordnet
+    FotosAusgewertet(Vec<FotoInfo>),
     /// `None`: kein Horizont gefunden
     HorizontGefunden {
         foto: FotoId,
