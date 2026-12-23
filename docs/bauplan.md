@@ -94,7 +94,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
 - **Bauteile** stehen in `oberflaeche::teile`, alle zu sehen mit `cargo run -p oberflaeche --example teile`. Sie melden der Referenzprüfung Kennung, Lage, Farben und Text selbst. Was von Hand gemalt wird, meldet sich mit `kennung::melden`.
 - **Bilder** gibt `blatt.bilder.holen(foto, Fassung::…)`. Fehlt ein Vorschaubild, wird es dadurch geladen und erscheint von selbst.
 - **Merken** darf ein Teil nur, was zum Zeichnen gehört, im Speicher von egui (`ui.data_mut`). Alles andere steht im Zustand.
-- **Größer als ein Teil:** Fotos, die zwischen Ansichten gleiten, laufen über `blatt.fluege`, Aufgeklapptes über `aufklapp::Aufklappfeld`.
+- **Größer als ein Teil:** Fotos, die zwischen Ansichten gleiten, laufen über `blatt.fluege`, Aufgeklapptes über `aufklapp::Aufklappfeld`, das Menü einer Karte oder Kachel über `teile::menue`.
 
 Dahinter geht es ebenso geteilt weiter: `kern/src/anwenden/<bereich>.rs` führt den Befehl aus, `app/src/auftraege/<bereich>.rs` erledigt, was nur außerhalb geht, etwa Dialoge.
 Solche Befehle reicht `kern` als `Auftrag::Aussen` weiter. Was dauert, läuft mit `Rueckweg::im_hintergrund` und meldet sich mit einem Befehl zurück.

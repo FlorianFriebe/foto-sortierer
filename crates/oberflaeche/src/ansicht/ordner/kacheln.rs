@@ -3,8 +3,8 @@
 use std::{collections::HashMap, time::Duration};
 
 use egui::{
-    Align, Id, Key, Modifiers, Popup, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind,
-    Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 
 use kern::{
@@ -17,14 +17,15 @@ use kern::{
 use crate::{
     Aussehen,
     ansicht::Blatt,
-    aufklapp::Aufklappfeld,
     bewegung::{Uebergang, bewegt},
     bilder::Fassung,
     farben::{Tiefe, flaeche, rund},
     kennung::{Merkmal, melden},
     schrift::Schnitt,
     symbole::Symbol,
-    teile::{self, Art, Bild, Faecher, FertigesBild, Knopf, Schrift, Sicht, Stand},
+    teile::{
+        self, Art, Bild, Faecher, FertigesBild, Knopf, Menuepunkt, Schrift, Sicht, Stand, menue,
+    },
 };
 
 const ABSTAND: f32 = 12.0;
@@ -449,66 +450,28 @@ impl Kachel<'_> {
                     .request_repaint_after(Duration::from_secs_f64(HALTEN - dauer));
             }
         }
-        let oeffnen = knopf.secondary_clicked()
-            || knopf.has_focus()
-                && ui.input_mut(|i| {
-                    i.consume_key(Modifiers::NONE, Key::Menu)
-                        || i.consume_key(Modifiers::SHIFT, Key::F10)
-                });
-        if oeffnen && vorschau.is_none() {
-            Popup::open_id(ui.ctx(), Popup::default_response_id(knopf));
+        if menue::gerufen(ui, knopf) && vorschau.is_none() {
+            menue::oeffnen(ui, knopf);
         }
-        if !knopf.clicked() {
-            Aufklappfeld::neu(knopf)
-                .innen(12.0)
-                .abstand(4.0)
-                .zeige(ui, |ui| {
-                    let pfad = &self.ordner.pfad;
-                    let sehen =
-                        Knopf::neu("ordner-fotos", "Fotos ansehen").breite(ui.available_width());
-                    let ansehen = ui.add_enabled(!self.fotos.is_empty(), sehen);
-                    if oeffnen && !self.fotos.is_empty() {
-                        ansehen.request_focus();
-                    }
-                    if ansehen.clicked() {
-                        vorschau = Some(Vorschau::neu(false));
-                        ui.close();
-                    }
-                    for (teil, name, befehl) in [
-                        (
-                            "nur",
-                            "Nur diesen Ordner starten",
-                            Befehl::NurDiesenStarten(pfad.clone()),
-                        ),
-                        (
-                            "export",
-                            "Behaltene exportieren",
-                            Befehl::OrdnerExportieren(pfad.clone()),
-                        ),
-                        (
-                            "neins",
-                            "Neins noch einmal zeigen",
-                            Befehl::NeinsNochmal(pfad.clone()),
-                        ),
-                        ("vorn", "Ganz von vorn", Befehl::GanzVonVorn(pfad.clone())),
-                        (
-                            "entfernen",
-                            "Aus der Liste nehmen",
-                            Befehl::OrdnerEntfernen(pfad.clone()),
-                        ),
-                    ] {
-                        let knopf = Knopf::neu(teil, name).breite(ui.available_width());
-                        let knopf = ui.add(knopf);
-                        if oeffnen && teil == "nur" && self.fotos.is_empty() {
-                            // „Fotos ansehen“ ist dann gesperrt
-                            knopf.request_focus();
-                        }
-                        if knopf.clicked() {
-                            blatt.befehl(befehl);
-                            ui.close();
-                        }
-                    }
-                });
+        let punkte = [
+            Menuepunkt::neu("ordner-fotos", Symbol::Bilder, "Fotos ansehen")
+                .gesperrt(self.fotos.is_empty()),
+            Menuepunkt::neu("nur", Symbol::Abspielen, "Nur diesen Ordner starten"),
+            Menuepunkt::neu("export", Symbol::OrdnerOffen, "Behaltene exportieren"),
+            Menuepunkt::neu("neins", Symbol::Drehen, "Neins noch einmal zeigen"),
+            Menuepunkt::neu("vorn", Symbol::Zuruecksetzen, "Ganz von vorn"),
+            Menuepunkt::neu("entfernen", Symbol::Minus, "Aus der Liste nehmen")
+                .erklaerung("Deine Fotos bleiben"),
+        ];
+        let pfad = || self.ordner.pfad.clone();
+        match menue::zeigen(ui, knopf, &punkte) {
+            Some(0) => vorschau = Some(Vorschau::neu(false)),
+            Some(1) => blatt.befehl(Befehl::NurDiesenStarten(pfad())),
+            Some(2) => blatt.befehl(Befehl::OrdnerExportieren(pfad())),
+            Some(3) => blatt.befehl(Befehl::NeinsNochmal(pfad())),
+            Some(4) => blatt.befehl(Befehl::GanzVonVorn(pfad())),
+            Some(5) => blatt.befehl(Befehl::OrdnerEntfernen(pfad())),
+            _ => {}
         }
         if let Some(mut gross) = vorschau {
             if gross.zeigen(ui, blatt, &self.ordner.pfad, self.fotos) {

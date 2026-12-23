@@ -3,12 +3,10 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Color32, EventFilter, Frame, Id, Key, Layout, Modifiers, Popup, PopupAnchor,
-    PopupCloseBehavior, Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, Shape, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, Color32, Id, Key, Layout, Pos2, Rect, Response, Role, ScrollArea, Sense, TextEdit, Ui,
+    UiBuilder, Vec2, WidgetInfo,
     emath::Rot2,
     epaint::RectShape,
-    layers::ShapeIdx,
     pos2,
     scroll_area::ScrollBarVisibility,
     text::{CCursor, CCursorRange},
@@ -26,13 +24,13 @@ use crate::{
     ansicht::Blatt,
     bewegung::{Uebergang, bewegt},
     bilder::{Bilder, Fassung},
-    farben::{Farben, Platzhalter, Tiefe, flaeche, rund, schattenform},
+    farben::{Farben, Platzhalter, Tiefe, flaeche, rund},
     kennung::{Merkmal, melden},
-    schrift::{GRUND, KLEIN, NEBEN, Schnitt},
+    schrift::{GRUND, NEBEN, Schnitt},
     symbole::{Symbol, symbol},
     teile::{
-        Art, Bild, Faecher, FertigesBild, Fortschritt, Knopf, Schrift, Sicht, Stand, Textfeld,
-        fokusring, gefaerbt, gerundet, id, mit_hinweis, taster_mit, vergroessert,
+        Art, Faecher, FertigesBild, Fortschritt, Knopf, Menuepunkt, Schrift, Sicht, Stand,
+        Textfeld, fokusring, gerundet, id, menue, mit_hinweis, taster_mit, vergroessert,
     },
 };
 
@@ -80,63 +78,30 @@ enum EingabeArt {
     Vorlage,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum Menue {
-    Auswahl {
-        id: AuswahlId,
-        anker: Pos2,
-        karte: Id,
-        von_tastatur: bool,
-    },
-    Eingabe {
-        id: AuswahlId,
-        art: EingabeArt,
-        text: String,
-        anker: Pos2,
-        karte: Id,
-        von_tastatur: bool,
-        fokus_gesetzt: bool,
-    },
-}
-
-impl Menue {
-    fn auswahl_id(&self) -> &AuswahlId {
-        match self {
-            Self::Auswahl { id, .. } | Self::Eingabe { id, .. } => id,
-        }
-    }
-
-    fn anker(&self) -> Pos2 {
-        match self {
-            Self::Auswahl { anker, .. } | Self::Eingabe { anker, .. } => *anker,
-        }
-    }
-
-    fn karte(&self) -> Id {
-        match self {
-            Self::Auswahl { karte, .. } | Self::Eingabe { karte, .. } => *karte,
-        }
-    }
-
-    fn von_tastatur(&self) -> bool {
-        match self {
-            Self::Auswahl { von_tastatur, .. } | Self::Eingabe { von_tastatur, .. } => {
-                *von_tastatur
-            }
-        }
-    }
+/// Feld im Kartenmenü für einen Namen.
+#[derive(Clone, Debug)]
+struct Eingabe {
+    art: EingabeArt,
+    text: String,
+    fokus_gesetzt: bool,
 }
 
 fn alle_zeigen_id() -> Id {
     Id::unique("start::alle_zeigen")
 }
 
-fn menue_daten_id() -> Id {
-    Id::unique("start::menue_daten")
+/// Zu welcher Auswahl das offene Kartenmenü gehört. Karten zählen nur durch.
+fn menue_zu_id() -> Id {
+    Id::unique("start::menue_zu")
 }
 
-fn menue_popup_id(auswahl_id: &AuswahlId) -> Id {
-    Id::unique(("start::kartenmenue", &auswahl_id.0))
+fn eingabe_id() -> Id {
+    Id::unique("start::menue_eingabe")
+}
+
+/// Was über das Kartenmenü aus der Liste kam und zurückkehren könnte.
+fn entfernt_id() -> Id {
+    Id::unique("start::entfernt")
 }
 
 /// Platz: der ganze Platz unter der Kopfzeile, die Seite rollt.
@@ -168,6 +133,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             }
             y += NEU_HOEHE + ABSCHNITT;
 
+            zurueckgeholte_waehlen(ui, blatt.z);
             if blatt.z.auswahlen.is_empty() {
                 y = leere_startseite(ui, links, y, breite);
             } else {
@@ -177,8 +143,24 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             let hoehe = (y - oben) + OBEN + UNTEN;
             ui.allocate_space(vec2(0.0, hoehe));
         });
+}
 
-    kartenmenue(ui, blatt);
+/// Nach „Rückgängig“ liegt die Tastatur auf der Karte, die wieder da ist.
+fn zurueckgeholte_waehlen(ui: &Ui, z: &Zustand) {
+    let mut entfernt: Vec<AuswahlId> = ui.data(|d| d.get_temp(entfernt_id())).unwrap_or_default();
+    let stelle = |id: &AuswahlId| z.auswahlen.iter().position(|a| a.id == *id);
+    let Some(nr) = entfernt.iter().rev().find_map(stelle) else {
+        return;
+    };
+    entfernt.retain(|id| stelle(id).is_none());
+    ui.data_mut(|d| {
+        d.insert_temp(entfernt_id(), entfernt);
+        if nr >= ZUNAECHST {
+            d.insert_temp(alle_zeigen_id(), true);
+        }
+    });
+    let karte = id(&format!("weiter:{nr}"));
+    ui.memory_mut(|m| m.request_focus(karte));
 }
 
 /// Große grüne Karte „Neue Auswahl“.
@@ -692,39 +674,19 @@ fn auswahl_karte(
         });
     }
 
-    let menue_taste =
-        antwort.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10));
-    let rechts =
-        antwort.secondary_clicked() || suchen.is_some_and(|(knopf, _)| knopf.secondary_clicked());
-    if rechts || menue_taste {
-        if let Some(alt) = ui.data(|d| d.get_temp::<Menue>(menue_daten_id())) {
-            Popup::close_id(&ctx, menue_popup_id(alt.auswahl_id()));
-        }
-        let anker = if menue_taste {
-            lage.center()
-        } else {
-            ui.input(|i| i.pointer.interact_pos())
-                .unwrap_or_else(|| lage.center())
-        };
-        let popup_id = menue_popup_id(&auswahl_id);
-        let menue = Menue::Auswahl {
-            id: auswahl_id,
-            anker,
-            karte: karten_id,
-            von_tastatur: menue_taste,
-        };
-        ui.data_mut(|d| d.insert_temp(menue_daten_id(), menue));
-        Popup::open_id(&ctx, popup_id);
-        None
-    } else if antwort.clicked() {
-        if let Some(alt) = ui.data(|d| d.get_temp::<Menue>(menue_daten_id())) {
-            Popup::close_id(&ctx, menue_popup_id(alt.auswahl_id()));
-        }
-        ui.data_mut(|d| d.remove::<Menue>(menue_daten_id()));
-        Some(Befehl::Weitermachen(auswahl_id))
-    } else {
-        None
+    let am_knopf = suchen.is_some_and(|(knopf, _)| menue::gerufen(ui, &knopf));
+    if menue::gerufen(ui, &antwort) || am_knopf {
+        ui.data_mut(|d| {
+            d.remove::<Eingabe>(eingabe_id());
+            d.insert_temp(menue_zu_id(), auswahl_id.clone());
+        });
+        menue::oeffnen(ui, &antwort);
     }
+    kartenmenue(ui, &antwort, z, idx).or_else(|| {
+        antwort
+            .clicked()
+            .then_some(Befehl::Weitermachen(auswahl_id))
+    })
 }
 
 fn leerer_karten_faecher(ui: &Ui, lage: Rect, nicht_erreichbar: bool, farben: &Farben) {
@@ -747,339 +709,130 @@ fn leerer_karten_faecher(ui: &Ui, lage: Rect, nicht_erreichbar: bool, farben: &F
 }
 
 /// Kartenmenü und Eingabe zum Umbenennen oder „Als Vorlage merken“.
-fn kartenmenue(ui: &mut Ui, blatt: &mut Blatt<'_>) {
-    let ctx = ui.ctx().clone();
-    let Some(mut menue) = ui.data(|d| d.get_temp::<Menue>(menue_daten_id())) else {
-        return;
-    };
-    let popup_id = menue_popup_id(menue.auswahl_id());
-    let offen = Popup::is_id_open(&ctx, popup_id);
-
-    if !offen || blatt.z.einstellungen_offen.is_some() {
-        if offen {
-            Popup::close_id(&ctx, popup_id);
-        }
-        ui.data_mut(|d| d.remove::<Menue>(menue_daten_id()));
-        if menue.von_tastatur() && blatt.z.einstellungen_offen.is_none() {
-            ctx.memory_mut(|m| m.request_focus(menue.karte()));
-        }
-        return;
+fn kartenmenue(ui: &Ui, karte: &Response, z: &Zustand, nr: usize) -> Option<Befehl> {
+    let auswahl = &z.auswahlen[nr];
+    let gehoert_zu: Option<AuswahlId> = ui.data(|d| d.get_temp(menue_zu_id()));
+    if gehoert_zu.as_ref() != Some(&auswahl.id) {
+        return None;
     }
-
-    let Some(auswahl) = blatt
-        .z
-        .auswahlen
-        .iter()
-        .find(|a| a.id == *menue.auswahl_id())
-    else {
-        Popup::close_id(&ctx, popup_id);
-        ui.data_mut(|d| d.remove::<Menue>(menue_daten_id()));
-        return;
-    };
-    let auswahl_name = auswahl.name.clone();
-
-    let farben = Aussehen::von(&ctx).farben;
-    let fenster = ctx.content_rect();
-    let breite = match menue {
-        Menue::Auswahl { .. } => 260.0,
-        Menue::Eingabe { .. } => 300.0,
-    };
-    let rand = 12.0;
-    let anker_punkt = menue.anker();
-    let links = (anker_punkt.x)
-        .min(fenster.right() - breite - rand)
-        .max(fenster.left() + rand);
-    let nach_oben = anker_punkt.y - fenster.top() > fenster.height() * 0.55;
-    let anker = Rect::from_min_max(
-        pos2(links, anker_punkt.y),
-        pos2(links + breite, anker_punkt.y),
-    );
-    let ausrichtung = if nach_oben {
-        RectAlign::TOP_START
-    } else {
-        RectAlign::BOTTOM_START
-    };
-
-    let mut schliessen = false;
-    let mut fokus_zurueck = false;
-    let karte = menue.karte();
-    let von_tastatur = menue.von_tastatur();
-
-    Popup::new(
-        popup_id,
-        ctx.clone(),
-        PopupAnchor::ParentRect(anker),
-        ui.layer_id(),
-    )
-    .open_memory(None)
-    .align(ausrichtung)
-    .align_alternatives(&[])
-    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-    .frame(Frame::NONE)
-    .gap(6.0)
-    .width(breite)
-    .show(|ui| {
-        ui.set_width(breite);
-        let flaeche_bg = PopupHintergrund::neu(ui);
-        let innen = match menue {
-            Menue::Auswahl { .. } => 8.0,
-            Menue::Eingabe { .. } => 16.0,
-        };
-        let ergebnis = Frame::NONE.inner_margin(innen).show(ui, |ui| {
-            ui.set_width(breite - 2.0 * innen);
-            match &mut menue {
-                Menue::Auswahl {
-                    id,
-                    anker,
-                    karte,
-                    von_tastatur,
-                } => {
-                    let id = id.clone();
-                    let anker = *anker;
-                    let karte = *karte;
-                    let von_tastatur = *von_tastatur;
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let eintraege = [
-                        menue_zeile(
-                            ui,
-                            "start:menue:umbenennen",
-                            Symbol::Stift,
-                            "Umbenennen",
-                            None,
-                        ),
-                        menue_zeile(
-                            ui,
-                            "start:menue:vorlage",
-                            Symbol::Kopie,
-                            "Als Vorlage merken",
-                            None,
-                        ),
-                        menue_zeile(
-                            ui,
-                            "start:menue:entfernen",
-                            Symbol::Entfernen,
-                            "Aus der Liste nehmen",
-                            Some("Fertige Bilder bleiben"),
-                        ),
-                    ];
-                    menue_tasten(ui, &eintraege);
-                    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-                        schliessen = true;
-                        fokus_zurueck = von_tastatur;
-                        ui.close();
-                    } else if eintraege[0].clicked() {
-                        menue = Menue::Eingabe {
-                            id,
-                            art: EingabeArt::Umbenennen,
-                            text: auswahl_name.clone(),
-                            anker,
-                            karte,
-                            von_tastatur,
-                            fokus_gesetzt: false,
-                        };
-                        ctx.request_repaint();
-                    } else if eintraege[1].clicked() {
-                        menue = Menue::Eingabe {
-                            id,
-                            art: EingabeArt::Vorlage,
-                            text: auswahl_name.clone(),
-                            anker,
-                            karte,
-                            von_tastatur,
-                            fokus_gesetzt: false,
-                        };
-                        ctx.request_repaint();
-                    } else if eintraege[2].clicked() {
-                        blatt.befehl(Befehl::AuswahlEntfernen(id));
-                        schliessen = true;
-                        ui.close();
-                    }
-                }
-                Menue::Eingabe {
-                    id: auswahl_id,
-                    art,
-                    text,
-                    fokus_gesetzt,
-                    ..
-                } => {
-                    ui.spacing_mut().item_spacing.y = 12.0;
-                    let (titel, ok_text) = match art {
-                        EingabeArt::Umbenennen => ("Auswahl umbenennen", "Speichern"),
-                        EingabeArt::Vorlage => ("Als Vorlage merken", "Merken"),
-                    };
-                    let titel_schrift = Schrift::neu(16.0, Schnitt::Halbfett, farben.text);
-                    let satz = titel_schrift.zeile(ui, titel, ui.available_width());
-                    let (_, titel_lage) =
-                        ui.allocate_space(vec2(ui.available_width(), satz.size().y));
-                    titel_schrift.setzen(ui, ui.painter(), titel_lage.min, satz, titel);
-
-                    if *art == EingabeArt::Vorlage {
-                        let hinweis = "Merkt Rahmen, Ablage und Qualität dieser Auswahl.";
-                        let klein = Schrift::neu(NEBEN, Schnitt::Normal, farben.leise);
-                        let satz = klein.zeilen(ui, hinweis, ui.available_width(), 3);
-                        let (_, h_lage) =
-                            ui.allocate_space(vec2(ui.available_width(), satz.size().y));
-                        klein.setzen(ui, ui.painter(), h_lage.min, satz, hinweis);
-                    }
-
-                    let feld_antwort = ui.add(
-                        Textfeld::neu("start:eingabe", titel, text)
-                            .ohne_beschriftung()
-                            .leer("Name")
-                            .hoechstens(80),
-                    );
-                    if !*fokus_gesetzt {
-                        feld_antwort.request_focus();
-                        alles_markieren(ui, id("start:eingabe"), text);
-                        *fokus_gesetzt = true;
-                    }
-
-                    let esc = ui.input(|i| i.key_pressed(Key::Escape));
-                    if esc {
-                        ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-                    }
-                    let enter =
-                        feld_antwort.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    let gueltig = !text.trim().is_empty();
-
-                    let (abbrechen, bestaetigen) = ui
-                        .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            let ok = ui.add_enabled(
-                                gueltig,
-                                Knopf::neu("start:eingabe:ok", ok_text).art(Art::Haupt),
-                            );
-                            let abr = ui.add(
-                                Knopf::neu("start:eingabe:abbrechen", "Abbrechen").art(Art::Still),
-                            );
-                            (abr.clicked(), ok.clicked())
-                        })
-                        .inner;
-
-                    if esc || abbrechen {
-                        schliessen = true;
-                        fokus_zurueck = von_tastatur;
-                        ui.close();
-                    } else if bestaetigen || (enter && gueltig) {
-                        let bereinigt = text.trim().to_owned();
-                        let befehl = match art {
-                            EingabeArt::Umbenennen => {
-                                Befehl::Umbenennen(auswahl_id.clone(), bereinigt)
-                            }
-                            EingabeArt::Vorlage => {
-                                Befehl::VorlageMerken(Some(auswahl_id.clone()), bereinigt)
-                            }
-                        };
-                        blatt.befehl(befehl);
-                        schliessen = true;
-                        fokus_zurueck = von_tastatur;
-                        ui.close();
-                    } else if enter && !gueltig {
-                        feld_antwort.request_focus();
-                    }
-                }
+    if let Some(mut eingabe) = ui.data(|d| d.get_temp::<Eingabe>(eingabe_id())) {
+        let gezeigt = menue::feld(ui, karte)
+            .breite(300.0)
+            .innen(16.0)
+            .abstand(12.0)
+            .zeige(ui, |ui| eingabe_zeigen(ui, &mut eingabe, &auswahl.id));
+        ui.data_mut(|d| match gezeigt {
+            Some(_) => {
+                d.insert_temp(eingabe_id(), eingabe);
             }
+            None => d.remove::<Eingabe>(eingabe_id()),
         });
-        flaeche_bg.zeichnen(ui, ergebnis.response.rect, &farben);
-    });
-
-    if schliessen {
-        ui.data_mut(|d| d.remove::<Menue>(menue_daten_id()));
-        if fokus_zurueck {
-            ctx.memory_mut(|m| m.request_focus(karte));
-        }
-    } else if Popup::is_id_open(&ctx, popup_id) {
-        ui.data_mut(|d| d.insert_temp(menue_daten_id(), menue));
-    } else {
-        ui.data_mut(|d| d.remove::<Menue>(menue_daten_id()));
-        if von_tastatur {
-            ctx.memory_mut(|m| m.request_focus(karte));
-        }
+        return gezeigt.flatten();
     }
-}
 
-fn menue_zeile(
-    ui: &mut Ui,
-    teil: &str,
-    zeichen: Symbol,
-    text: &str,
-    erklaerung: Option<&str>,
-) -> Response {
-    let farben = Aussehen::von(ui.ctx()).farben;
-    let breite = ui.available_width();
-    let symbol_groesse = 18.0;
-    let text_links = 12.0 + symbol_groesse + 10.0;
-    let platz = (breite - text_links - 12.0).max(0.0);
-    let titel = Schrift::neu(GRUND, Schnitt::Mittel, farben.text);
-    let klein = Schrift::neu(KLEIN, Schnitt::Normal, farben.leise);
-    let oben = titel.zeile(ui, text, platz);
-    let unten = erklaerung.map(|e| (e, klein.zeilen(ui, e, platz, 2)));
-    let inhalt = oben.size().y + unten.as_ref().map_or(0.0, |(_, u)| u.size().y);
-    let hoehe = 40.0_f32.max(inhalt + 12.0);
-    let (_, lage) = ui.allocate_space(vec2(breite, hoehe));
-
-    let info = WidgetInfo::labeled(Role::Button, true, text);
-    let antwort = taster_mit(ui, id(teil), teil, lage, Sense::click(), info);
-    let stand = Stand::von(ui.ctx(), &antwort);
-    let grund = if stand.ueberfahren {
-        farben.hoch
-    } else {
-        Color32::TRANSPARENT
+    let punkte = [
+        Menuepunkt::neu("start:menue:umbenennen", Symbol::Stift, "Umbenennen"),
+        Menuepunkt::neu("start:menue:vorlage", Symbol::Kopie, "Als Vorlage merken"),
+        Menuepunkt::neu(
+            "start:menue:entfernen",
+            Symbol::Entfernen,
+            "Aus der Liste nehmen",
+        )
+        .erklaerung("Fertige Bilder bleiben"),
+    ];
+    let art = match menue::zeigen(ui, karte, &punkte)? {
+        0 => EingabeArt::Umbenennen,
+        1 => EingabeArt::Vorlage,
+        _ => {
+            // Die nächste Karte rückt an diese Stelle
+            let danach = match (nr + 1 < z.auswahlen.len(), nr.checked_sub(1)) {
+                (true, _) => format!("weiter:{nr}"),
+                (false, Some(davor)) => format!("weiter:{davor}"),
+                (false, None) => "neu".into(),
+            };
+            ui.memory_mut(|m| m.request_focus(id(&danach)));
+            ui.data_mut(|d| {
+                let entfernt = d.get_temp_mut_or_default::<Vec<AuswahlId>>(entfernt_id());
+                entfernt.push(auswahl.id.clone());
+            });
+            return Some(Befehl::AuswahlEntfernen(auswahl.id.clone()));
+        }
     };
-    let maler = ui.painter();
-    let jetzt = gefaerbt(ui.ctx(), antwort.id, grund);
-    if jetzt != Color32::TRANSPARENT {
-        maler.rect_filled(lage, rund(12.0), jetzt);
-    }
-    let bild_mitte = pos2(lage.left() + 12.0 + symbol_groesse / 2.0, lage.center().y);
-    Bild::Symbol(zeichen).zeichnen(ui, maler, bild_mitte, symbol_groesse, farben.text);
-
-    let mut ecke = pos2(lage.left() + text_links, lage.center().y - inhalt / 2.0);
-    let oben_hoehe = oben.size().y;
-    let gekuerzt = oben.elided;
-    titel.setzen(ui, maler, ecke, oben, text);
-    ecke.y += oben_hoehe;
-    if let Some((e_text, satz)) = unten {
-        klein.setzen(ui, maler, ecke, satz, e_text);
-    }
-    if stand.tastatur {
-        fokusring(ui, lage, 12.0, -2.0);
-    }
-    mit_hinweis(antwort, gekuerzt, text, None)
+    let eingabe = Eingabe {
+        art,
+        text: auswahl.name.clone(),
+        fokus_gesetzt: false,
+    };
+    ui.data_mut(|d| d.insert_temp(eingabe_id(), eingabe));
+    menue::offen_lassen(ui, karte);
+    ui.ctx().request_repaint();
+    None
 }
 
-fn menue_tasten(ui: &mut Ui, antworten: &[Response]) {
-    let im_blick = antworten.iter().position(Response::has_focus);
-    match im_blick {
-        None => {
-            if let Some(erste) = antworten.first() {
-                erste.request_focus();
-            }
-        }
-        Some(i) => {
-            let pfeile = EventFilter {
-                vertical_arrows: true,
-                ..Default::default()
-            };
-            ui.memory_mut(|m| m.set_focus_lock_filter(antworten[i].id, pfeile));
-            let druecke = |taste| ui.input_mut(|e| e.consume_key(Modifiers::NONE, taste));
-            let letzte = antworten.len().saturating_sub(1);
-            let neu = if druecke(Key::ArrowDown) {
-                (i + 1).min(letzte)
-            } else if druecke(Key::ArrowUp) {
-                i.saturating_sub(1)
-            } else if druecke(Key::Home) {
-                0
-            } else if druecke(Key::End) {
-                letzte
-            } else {
-                i
-            };
-            if neu != i {
-                antworten[neu].request_focus();
-            }
-        }
+fn eingabe_zeigen(ui: &mut Ui, eingabe: &mut Eingabe, auswahl: &AuswahlId) -> Option<Befehl> {
+    let farben = Aussehen::von(ui.ctx()).farben;
+    let Eingabe {
+        art,
+        text,
+        fokus_gesetzt,
+    } = eingabe;
+    let (titel, ok_text) = match art {
+        EingabeArt::Umbenennen => ("Auswahl umbenennen", "Speichern"),
+        EingabeArt::Vorlage => ("Als Vorlage merken", "Merken"),
+    };
+    let titel_schrift = Schrift::neu(16.0, Schnitt::Halbfett, farben.text);
+    let satz = titel_schrift.zeile(ui, titel, ui.available_width());
+    let (_, titel_lage) = ui.allocate_space(vec2(ui.available_width(), satz.size().y));
+    titel_schrift.setzen(ui, ui.painter(), titel_lage.min, satz, titel);
+
+    if *art == EingabeArt::Vorlage {
+        let hinweis = "Merkt Rahmen, Ablage und Qualität dieser Auswahl.";
+        let klein = Schrift::neu(NEBEN, Schnitt::Normal, farben.leise);
+        let satz = klein.zeilen(ui, hinweis, ui.available_width(), 3);
+        let (_, h_lage) = ui.allocate_space(vec2(ui.available_width(), satz.size().y));
+        klein.setzen(ui, ui.painter(), h_lage.min, satz, hinweis);
     }
+
+    let feld_antwort = ui.add(
+        Textfeld::neu("start:eingabe", titel, text)
+            .ohne_beschriftung()
+            .leer("Name")
+            .hoechstens(80),
+    );
+    if !*fokus_gesetzt {
+        feld_antwort.request_focus();
+        alles_markieren(ui, id("start:eingabe"), text);
+        *fokus_gesetzt = true;
+    }
+
+    let enter = feld_antwort.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    let gueltig = !text.trim().is_empty();
+    let zeile = vec2(ui.available_width(), 40.0);
+    let (abbrechen, bestaetigen) = ui
+        .allocate_ui_with_layout(zeile, Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let ok = ui.add_enabled(
+                gueltig,
+                Knopf::neu("start:eingabe:ok", ok_text).art(Art::Haupt),
+            );
+            let abr = ui.add(Knopf::neu("start:eingabe:abbrechen", "Abbrechen").art(Art::Still));
+            (abr.clicked(), ok.clicked())
+        })
+        .inner;
+
+    if abbrechen {
+        ui.close();
+    } else if bestaetigen || (enter && gueltig) {
+        ui.close();
+        let name = text.trim().to_owned();
+        return Some(match art {
+            EingabeArt::Umbenennen => Befehl::Umbenennen(auswahl.clone(), name),
+            EingabeArt::Vorlage => Befehl::VorlageMerken(Some(auswahl.clone()), name),
+        });
+    } else if enter {
+        feld_antwort.request_focus();
+    }
+    None
 }
 
 fn alles_markieren(ui: &Ui, feld: Id, text: &str) {
@@ -1089,44 +842,6 @@ fn alles_markieren(ui: &Ui, feld: Id, text: &str) {
         .cursor
         .set_char_range(Some(CCursorRange::two(CCursor::new(0), ende)));
     TextEdit::store_state(ui.ctx(), feld, stand);
-}
-
-/// Fläche, Schatten und Rand eines Aufklappmenüs (wie `Aufklappfeld`).
-struct PopupHintergrund {
-    schatten: ShapeIdx,
-    rand: ShapeIdx,
-    platz: Platzhalter,
-}
-
-impl PopupHintergrund {
-    fn neu(ui: &Ui) -> Self {
-        Self {
-            schatten: ui.painter().add(Shape::Noop),
-            rand: ui.painter().add(Shape::Noop),
-            platz: Platzhalter::neu(ui.painter()),
-        }
-    }
-
-    fn zeichnen(self, ui: &Ui, lage: Rect, farben: &Farben) {
-        const ECKEN: f32 = 20.0;
-        let maler = ui.painter().with_clip_rect(Rect::EVERYTHING);
-        let (linie, dunkel) = if farben.dunkel {
-            (Color32::from_white_alpha(0x14), Color32::BLACK)
-        } else {
-            (
-                Color32::from_black_alpha(0x0f),
-                Color32::from_black_alpha(0x55),
-            )
-        };
-        let schatten = schattenform(lage, ECKEN, [0.0, 20.0], 50.0, -10.0, dunkel);
-        let schatten = schatten.into_iter().flatten().map(Shape::from);
-        maler.set(self.schatten, Shape::Vec(schatten.collect()));
-        let strich = Stroke::new(1.0, linie);
-        let rand = RectShape::stroke(lage, rund(ECKEN), strich, StrokeKind::Outside);
-        maler.set(self.rand, rand);
-        self.platz
-            .flaeche(&maler, lage, ECKEN, farben.flaeche, Tiefe::Kante, farben);
-    }
 }
 
 /// Bis zu drei Vorschaubilder für die Karte „Neue Auswahl“ aus den eingelesenen Ordnern.
@@ -1279,7 +994,7 @@ fn zaehler_texte(
         if gespeichert > 0 {
             format!("{gespeichert} entschieden")
         } else {
-            "Keine Fotos erreichbar".into()
+            "Nicht erreichbar".into()
         }
     } else {
         "0 von 0 entschieden".into()
