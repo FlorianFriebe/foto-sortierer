@@ -388,6 +388,8 @@ pub enum Hinweis {
         ordner: String,
     },
     KeineAehnlichen,
+    /// „Automatisch“ mit der Taste ein- oder ausgeschaltet (S37)
+    Automatisch(bool),
     KeinHorizont,
     Gemerkt(String),
     /// Eigener Bilderrahmen aus der Liste genommen
