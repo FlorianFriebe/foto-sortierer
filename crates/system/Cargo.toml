@@ -19,4 +19,4 @@ thiserror.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = ["Graphics_Imaging", "Media_FaceAnalysis", "Security_Cryptography", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging"] }
