@@ -2,11 +2,14 @@
 
 python tools/pakete.py              Übersicht
 python tools/pakete.py nehmen B19   Paket reservieren und Zweig paket/b19 anlegen
+python tools/pakete.py dateien      Geänderte Dateien nennen, die nicht zum Paket des Zweigs gehören
 python tools/pakete.py pruefen      Issues und Bauplan vergleichen, gemeinsame Dateien finden
 
 Maßgeblich sind die Issues: Ein Paket ist fertig, wenn sein Issue geschlossen ist.
+Haltepunkte (H1, H2, …) sind Pakete, auf die alles Weitere wartet.
 """
 
+import fnmatch
 import itertools
 import json
 import os
@@ -61,7 +64,7 @@ def dateien(text):
 def pakete(liste):
     ergebnis = {}
     for issue in liste:
-        name = re.match(r"([A-F]\d+) (.+)", issue["title"])
+        name = re.match(r"([A-FH]\d+) (.+)", issue["title"])
         if not name or "pull_request" in issue:
             continue
         text = (issue["body"] or "").replace("\r", "")
@@ -136,6 +139,26 @@ def nehmen(alle, kurz):
     return 0
 
 
+def fremde(alle):
+    """Was der Zweig gegenüber bau ändert, obwohl das Paket es nicht nennt."""
+    zweig = git_muss("rev-parse", "--abbrev-ref", "HEAD").strip()
+    kurz = zweig.removeprefix("paket/")
+    p = next((p for p in alle.values() if p["kurz"] == kurz.upper()), None)
+    if p is None or zweig == kurz:
+        sys.exit(f"{zweig} ist kein Zweig eines Pakets.")
+    git_muss("fetch", "origin", "bau")
+    # mit -z, sonst schreibt git Umlaute in Pfaden um; ohne Umbenennungen, sonst fehlt der alte Name
+    geaendert = git_muss("diff", "--name-only", "--no-renames", "-z", "origin/bau...HEAD").split("\0")
+    eigene = re.compile(rf"docs/pakete/{kurz}\.md|crates/[^/]+/tests/(.*/)?{kurz}([.\-_/].*)?")
+    fremd = [
+        pfad
+        for pfad in geaendert
+        if pfad and not eigene.fullmatch(pfad) and not any(fnmatch.fnmatch(pfad, d) for d in p["dateien"])
+    ]
+    print("\n".join(fremd) or f"{kurz.upper()} ändert nur eigene Dateien.")
+    return 1 if fremd else 0
+
+
 def vorher(alle, nummer):
     """Alles, was vor einem Paket fertig sein muss, auch mittelbar."""
     gesehen, rest = set(), [nummer]
@@ -151,7 +174,7 @@ def pruefen(alle):
     fehler = []
     plan = {}
     for zeile in (ROOT / "docs/bauplan.md").read_text(encoding="utf-8").splitlines():
-        if treffer := re.match(r"\| \[[A-F]\d+\]\(\S+/issues/(\d+)\) \| .* \| (.*) \|$", zeile):
+        if treffer := re.match(r"\| \[[A-FH]\d+\]\(\S+/issues/(\d+)\) \| .* \| (.*) \|$", zeile):
             plan[int(treffer[1])] = {int(n) for n in re.findall(r"/issues/(\d+)", treffer[2])}
     for n in sorted(plan.keys() | alle.keys()):
         if n not in plan or n not in alle:
@@ -175,6 +198,8 @@ def main(args):
         return uebersicht(alle)
     if args[0] == "nehmen" and len(args) == 2:
         return nehmen(alle, args[1])
+    if args == ["dateien"]:
+        return fremde(alle)
     if args == ["pruefen"]:
         return pruefen(alle)
     print(__doc__.strip())

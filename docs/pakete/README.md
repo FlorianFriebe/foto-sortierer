@@ -16,4 +16,5 @@ Ein Satz je Punkt, wie in der CHANGELOG.md.
 Nichts, oder je ein Satz mit Grund.
 ```
 
-Am Ende der Etappe wandern die Punkte in `CHANGELOG.md` und die Funktionsliste.
+Am nächsten [Haltepunkt](../bauplan.md#haltepunkte) mit dem Besitzer wandern die Punkte in `CHANGELOG.md` und die Funktionsliste. Haltepunkte schreiben hier ihren
+Prüfbericht, zum Beispiel `h1.md`.
