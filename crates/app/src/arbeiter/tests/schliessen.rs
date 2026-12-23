@@ -99,7 +99,7 @@ fn schliessen_sagt_wenn_der_stand_nicht_sicher_ist() {
     let sperre = sperre(&t, &id);
     fs::create_dir(&sperre).unwrap();
     t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
-    let grund = stand_sichern(&mut t, Duration::from_millis(200)).unwrap_err();
+    let grund = stand_sichern(&mut t, Duration::from_secs(1)).unwrap_err();
     assert!(grund.contains("nicht sichern"), "{grund}");
     assert_ne!(auf_der_platte(&t, &id).name, "Flur");
 

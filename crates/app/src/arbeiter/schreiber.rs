@@ -194,6 +194,13 @@ impl Post {
     pub fn auswahl(&self, a: Auswahl) {
         self.mit(|f| {
             f.ablegen.remove(&a.id);
+            // Die Kopie kann vor einem wartenden Abgleich in den Zielordner kommen. Sie ist trotzdem
+            // kein fremder Stand.
+            if let Some(w) = f.abgleiche.get_mut(&a.id)
+                && w.abgleich.auswahl.ablage.ort == a.ablage.ort
+            {
+                w.abgleich.auswahl.herkunft.clone_from(&a.herkunft);
+            }
             // Nicht erst nach dem Sichern: Hängt der eigene Datenträger, bleibt die Kopie.
             f.kopien.insert(a.id.clone(), Box::new(a.clone()));
             f.auswahlen.insert(a.id.clone(), Box::new(a));

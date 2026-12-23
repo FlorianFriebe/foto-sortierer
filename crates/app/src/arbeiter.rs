@@ -724,18 +724,14 @@ impl Arbeiter {
         if a.ablage.ort.is_empty() {
             return;
         }
-        let ordner: HashMap<_, _> = a
-            .ordner
-            .iter()
-            .filter(|o| o.gewaehlt)
-            .flat_map(|o| {
-                z.bestand
-                    .get(&o.pfad)
-                    .into_iter()
-                    .flatten()
-                    .map(move |f| (&f.id, o))
-            })
-            .collect();
+        // Liegt ein Foto in zwei gewählten Ordnern, kommen seine Angaben wie bei `Zustand::fotos` aus
+        // dem ersten. Nur dessen Auswertung sagt, ob sie vollständig sind.
+        let mut ordner: HashMap<_, (&str, _)> = HashMap::new();
+        for o in a.ordner.iter().filter(|o| o.gewaehlt) {
+            for f in z.bestand.get(&o.pfad).into_iter().flatten() {
+                ordner.entry(&f.id).or_insert((&o.pfad, o)).1 = o;
+            }
+        }
         self.unvollstaendig.remove(id);
         let mut zeiten_fehlen = false;
         let mut bilder = Vec::new();
@@ -743,14 +739,14 @@ impl Arbeiter {
             if a.entscheidung(&info.id) != Some(Entscheidung::Ja) {
                 continue;
             }
-            let Some(o) = ordner.get(&info.id) else {
+            let Some((erster, o)) = ordner.get(&info.id) else {
                 continue;
             };
             let bearbeitet = a
                 .fotos
                 .get(&info.id)
                 .is_some_and(|f| f.bearbeitung.is_some());
-            let ausgewertet = self.ausgewertet.get(&o.pfad);
+            let ausgewertet = self.ausgewertet.get(*erster);
             if info.breite == 0 && bearbeitet && ausgewertet.is_none() {
                 // Die Aufnahmezeit kommt noch, erst mit ihr steht der Name fest. Danach geht es
                 // von selbst weiter. Ein Bild, das schon im Zielordner liegt, bleibt solange so.

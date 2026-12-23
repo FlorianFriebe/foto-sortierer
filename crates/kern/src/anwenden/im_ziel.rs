@@ -31,14 +31,17 @@ impl Lauf<'_> {
                 dort.name
             );
             *a = dort;
+            let infos: Vec<_> = self.z.bestand.values().flatten().cloned().collect();
+            self.fruehes_ja_festhalten(infos.iter());
             self.hinweis(Hinweis::Fehler(text));
             if self.z.offen.as_ref() == Some(&id) && self.z.entwurf.is_none() {
                 self.neu_zeigen();
             }
         }
         // Wurde hier gerade noch etwas entschieden, hebt der nächste Versuch den anderen auf.
-        self.auftrag(Auftrag::StandSofortSichern(id.clone()));
-        self.auftrag(Auftrag::Abgleichen(id));
+        // Der neue Abgleich ersetzt zuerst einen wartenden, der den anderen Stand noch nicht kennt.
+        self.auftrag(Auftrag::Abgleichen(id.clone()));
+        self.auftrag(Auftrag::StandSofortSichern(id));
     }
 
     /// Die offene Auswahl ist eine andere geworden.

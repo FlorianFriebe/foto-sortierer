@@ -18,12 +18,17 @@ fn ohne_ziel(t: Test) -> Test {
     let (ziel, weg) = (t.ziel(), t.ordner.path().join("abgezogen"));
     fs::rename(ziel, weg).unwrap();
     let mut t = Test::in_ordner(t.ordner);
+    einlesen(&mut t);
+    t
+}
+
+/// Mit den Maßen, erst dann entsteht aus einem Ja ein Bild.
+fn einlesen(t: &mut Test) {
     t.arbeiter().start_ordner_lesen(&t.z);
     t.bis("Maße", |t| {
         let mut fotos = t.z.bestand.values().flatten();
         !t.z.bestand.is_empty() && fotos.all(|f| f.breite > 0)
     });
-    t
 }
 
 fn ziel_wieder_da(t: &Test) {
@@ -184,8 +189,7 @@ fn zwei_rechner_verlieren_keine_entscheidung() {
     fs::copy(&lokal, &dort).unwrap();
 
     let mut t = Test::in_ordner(t.ordner);
-    t.arbeiter().start_ordner_lesen(&t.z);
-    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    einlesen(&mut t);
     t.los(Befehl::Weitermachen(id.clone()));
     entscheiden(&mut t, 1, Entscheidung::Ja);
     entscheiden(&mut t, 2, Entscheidung::Ja);
@@ -220,4 +224,68 @@ fn zwei_rechner_verlieren_keine_entscheidung() {
     let namen: Vec<_> = fertige.iter().map(|(_, inhalt)| &inhalt[..8]).collect();
     assert_eq!(namen, ["bild0000", "bild0001", "bild0003"]);
     assert_eq!(sicherungen(&Test::in_ordner(t.ordner)).len(), 1);
+}
+
+/// Umbenennen stößt keinen Abgleich an. Die Kopie kommt dann vor dem wartenden Abgleich in den
+/// Zielordner und ist trotzdem kein fremder Stand.
+#[test]
+fn eigene_kopie_vor_dem_abgleich_gilt_nicht_als_fremd() {
+    let t = Test::in_ordner(begonnen(1).ordner);
+    let alt = t.z.auswahlen[0].clone();
+    let mut neu = alt.clone();
+    neu.folge += 1;
+    neu.herkunft.insert("dieser Lauf".into(), neu.folge);
+    t.post.abgleichen(schreiber::Abgleich {
+        auswahl: alt,
+        bilder: Vec::new(),
+        neu_zaehlen: false,
+        zeiten_fehlen: true,
+    });
+    t.post.auswahl(neu);
+    let t = ende(t);
+    assert_eq!(hinweis(&t, "Stand"), 0);
+    assert_eq!(sicherungen(&t).len(), 0);
+}
+
+/// Der Unterordner ist schon ausgewertet, der Ordner darüber gerade neu gelesen. Der Name wartet
+/// dann auf die Aufnahmezeit.
+#[test]
+fn foto_in_zwei_ordnern_bekommt_keinen_namen_ohne_datum() {
+    let mut t = Test::neu(&namen(1));
+    fs::create_dir(t.ordner.path().join("fotos/Bucht")).unwrap();
+    fs::write(t.ordner.path().join("fotos/Bucht/x.jpg"), "x").unwrap();
+    t.auswahl_starten();
+    let bucht = t.ordner.path().join("fotos").join("Bucht");
+    t.los(Befehl::OrdnerHinzufuegen(vec![bucht]));
+    t.bis("Maße", |t| {
+        let ordner =
+            t.z.bestand
+                .keys()
+                .all(|o| t.arbeiter().ausgewertet.contains_key(o));
+        t.z.bestand.len() == 2 && ordner
+    });
+    let x =
+        t.z.bestand
+            .values()
+            .flatten()
+            .find(|f| f.name == "x")
+            .unwrap()
+            .id
+            .clone();
+    t.los(Befehl::FotoZeigen(x.clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    let oben = t.a().ordner[0].pfad.clone();
+    let info =
+        t.z.bestand
+            .get_mut(&oben)
+            .unwrap()
+            .iter_mut()
+            .find(|f| f.id == x)
+            .unwrap();
+    (info.breite, info.hoehe) = (0, 0);
+    let arbeiter = t.arbeiter.as_mut().unwrap();
+    arbeiter.ausgewertet.remove(&oben);
+    let id = t.z.auswahlen[0].id.clone();
+    arbeiter.abgleichen(&t.z, &id, false);
+    assert!(arbeiter.unvollstaendig.contains(&id));
 }

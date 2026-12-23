@@ -133,5 +133,32 @@ impl Lauf<'_> {
                 sortieren(fotos);
             }
         }
+        self.fruehes_ja_festhalten(infos.values());
+    }
+
+    /// Fiel ein Ja, bevor das Foto geladen war, steht erst jetzt fest, womit es beginnt. Das gilt
+    /// dann. Sonst käme das fertige Bild mit dem nächsten Vorschlag noch einmal anders heraus.
+    pub(super) fn fruehes_ja_festhalten<'f>(&mut self, infos: impl Iterator<Item = &'f FotoInfo>) {
+        let vermessen: Vec<_> = infos
+            .filter(|i| i.breite > 0)
+            .map(|i| (&i.id, self.z.vorschlag(Some(i))))
+            .collect();
+        for nr in 0..self.z.auswahlen.len() {
+            let a = &mut self.z.auswahlen[nr];
+            let mut neu = false;
+            for (foto, vorschlag) in &vermessen {
+                if let Some(stand) = a.fotos.get_mut(*foto)
+                    && stand.entscheidung == Some(Entscheidung::Ja)
+                    && stand.bearbeitung.is_none()
+                {
+                    stand.bearbeitung = Some(vorschlag.clone());
+                    neu = true;
+                }
+            }
+            if neu {
+                let id = a.id.clone();
+                self.auftrag(Auftrag::StandSichern(id));
+            }
+        }
     }
 }
