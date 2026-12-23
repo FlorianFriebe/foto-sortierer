@@ -88,6 +88,7 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         | Auftrag::Abgleichen(_)
         | Auftrag::Nummerieren(_)
         | Auftrag::StandSichern(_)
+        | Auftrag::StandSofortSichern(_)
         | Auftrag::StandAblegen(_)
         | Auftrag::EinstellungenSichern
         | Auftrag::OrdnerLesen { .. }
