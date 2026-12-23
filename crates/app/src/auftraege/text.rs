@@ -39,7 +39,15 @@ struct Grundlage {
     /// Breite und Höhe der Auflage
     ziel: (u32, u32),
     /// Für die Unschärfe zählt auch das Bild darunter
-    unter: Option<Box<(Bearbeitung, Rahmen, (u32, u32))>>,
+    unter: Option<Box<Unter>>,
+}
+
+/// Wovon das Bild unter dem Text abhängt.
+#[derive(Clone, Debug, PartialEq)]
+struct Unter {
+    bearbeitung: Bearbeitung,
+    rahmen: Rahmen,
+    groesse: (u32, u32),
 }
 
 impl Grundlage {
@@ -73,8 +81,13 @@ impl Grundlage {
             ort: ordner.map(|o| o.ort.clone()).unwrap_or_default(),
             notiz: bearbeitung.notiz.clone(),
             ziel: (breite, hoehe),
-            unter: unscharf
-                .then(|| Box::new((bearbeitung.clone(), auswahl.rahmen.clone(), groesse))),
+            unter: unscharf.then(|| {
+                Box::new(Unter {
+                    bearbeitung,
+                    rahmen: auswahl.rahmen.clone(),
+                    groesse,
+                })
+            }),
             stil,
         };
         let gilt = grundlage.stil.as_ref().unwrap_or(&grundlage.einst.stil);
@@ -96,9 +109,13 @@ impl Grundlage {
         let (stil, angaben) = (self.stil.as_ref(), self.angaben());
         let satz = fuer_foto(&self.einst, stil, self.platz, &angaben, verhaeltnis)?;
         let unter = match (self.unter.as_deref(), quelle) {
-            (Some((bearbeitung, rahmen, groesse)), Some(quelle)) => {
-                rechnen_aus(quelle.bild(), *groesse, bearbeitung, rahmen, self.ziel)
-            }
+            (Some(u), Some(quelle)) => rechnen_aus(
+                quelle.bild(),
+                u.groesse,
+                &u.bearbeitung,
+                &u.rahmen,
+                self.ziel,
+            ),
             _ => RgbImage::new(self.ziel.0, self.ziel.1),
         };
         let auflage = satz.auflage(&unter);
