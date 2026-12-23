@@ -47,6 +47,12 @@ impl Lauf<'_> {
                     self.hinweis(Hinweis::Fehler(grund));
                 }
             }
+            Meldung::ErsatzGelesen {
+                auswahl,
+                alt,
+                ordner,
+                fotos,
+            } => self.ersatz_gelesen(auswahl, alt, ordner, fotos),
             Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
             Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {

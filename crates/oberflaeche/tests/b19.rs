@@ -24,6 +24,8 @@ struct App {
     fenster: Fenster,
     z: Zustand,
     bilder: Bilder,
+    /// Aufträge außer Hinweisen
+    auftraege: Vec<Auftrag>,
 }
 
 impl App {
@@ -34,6 +36,7 @@ impl App {
             fenster: Fenster::neu(false),
             z,
             bilder: Bilder::default(),
+            auftraege: Vec::new(),
         }
     }
 
@@ -41,13 +44,13 @@ impl App {
         for befehl in self.fenster.zeichnen(ui, &self.z, &self.bilder) {
             let zeit = self.z.jetzt;
             let auftraege = anwenden(&mut self.z, befehl, zeit);
-            let hinweise: Vec<Hinweis> = auftraege
-                .into_iter()
-                .filter_map(|a| match a {
-                    Auftrag::Hinweis(h) => Some(h),
-                    _ => None,
-                })
-                .collect();
+            let mut hinweise: Vec<Hinweis> = Vec::new();
+            for auftrag in auftraege {
+                match auftrag {
+                    Auftrag::Hinweis(h) => hinweise.push(h),
+                    sonst => self.auftraege.push(sonst),
+                }
+            }
             self.fenster.melden(hinweise);
         }
     }
@@ -446,7 +449,7 @@ fn leere_startseite_zeigt_neue_auswahl_ohne_weitermachen() {
 }
 
 #[test]
-fn nicht_erreichbarer_ordner_bleibt_als_karte_ohne_ordner_suchen() {
+fn nicht_erreichbarer_ordner_bleibt_als_karte_mit_ordner_suchen() {
     let mut z = basis_zustand();
     z.bestand.remove("D:\\Fotos\\Urlaub");
     z.nicht_erreichbar.insert(
@@ -461,10 +464,13 @@ fn nicht_erreichbarer_ordner_bleibt_als_karte_ohne_ordner_suchen() {
     assert!(knoten_lage(&h, "weiter:0").is_some());
     let alle = texte(&h);
     assert!(alle.iter().any(|t| t == "Ordner nicht gefunden"));
-    assert!(
-        !alle.iter().any(|t| t.contains("Ordner suchen")),
-        "Knopf „Ordner suchen“ kommt erst in einem eigenen Pull Request"
-    );
+    assert!(alle.iter().any(|t| t == "Ordner suchen"));
+    // Nur die Karte mit dem fehlenden Ordner hat den Knopf, und er liegt ganz in ihr.
+    assert!(knoten_lage(&h, "weiter:1:suchen").is_none());
+    let karte = knoten_lage(&h, "weiter:0").unwrap();
+    let knopf = knoten_lage(&h, "weiter:0:suchen").unwrap();
+    assert!(karte.contains_rect(knopf), "{knopf:?} in {karte:?}");
+    assert!((knopf.height() - 40.0).abs() < 0.1);
 
     // Anderer Fehler (nicht fehlt) meldet „Ordner nicht erreichbar“
     h.state_mut().z.nicht_erreichbar.insert(
@@ -483,6 +489,52 @@ fn nicht_erreichbarer_ordner_bleibt_als_karte_ohne_ordner_suchen() {
     let danach = texte(&h);
     assert!(!danach.iter().any(|t| t == "Ordner nicht erreichbar"));
     assert!(!danach.iter().any(|t| t == "Ordner nicht gefunden"));
+    assert!(knoten_lage(&h, "weiter:0:suchen").is_none());
+}
+
+/// Der Knopf fragt nach dem fehlenden Ordner, statt die Auswahl zu öffnen.
+#[test]
+fn ordner_suchen_per_maus_und_tastatur() {
+    let alt = "D:\\Fotos\\Urlaub";
+    let mut z = basis_zustand();
+    z.bestand.remove(alt);
+    z.nicht_erreichbar.insert(
+        alt.into(),
+        OrdnerFehler {
+            fehlt: true,
+            grund: "Ordner nicht gefunden".into(),
+        },
+    );
+    let gesucht = vec![Auftrag::OrdnerErsetzenSuchen {
+        auswahl: z.auswahlen[0].id.clone(),
+        alt: alt.into(),
+    }];
+    let mut h = harness(vec2(1280.0, 768.0), z);
+
+    klick_teil(&mut h, "weiter:0:suchen");
+    assert_eq!(h.state().z.ansicht, Ansicht::Start);
+    assert_eq!(std::mem::take(&mut h.state_mut().auftraege), gesucht);
+
+    // Mit Tab kommt der Knopf gleich nach seiner Karte.
+    let id = |teil: &str| egui::Id::unique(("teil", teil));
+    h.ctx.memory_mut(|m| m.request_focus(id("weiter:0")));
+    h.run();
+    taste(&mut h, Key::Tab, Modifiers::NONE);
+    assert_eq!(h.ctx.memory(|m| m.focused()), Some(id("weiter:0:suchen")));
+    taste(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(h.state().z.ansicht, Ansicht::Start);
+    assert_eq!(std::mem::take(&mut h.state_mut().auftraege), gesucht);
+
+    // Rechtsklick auf den Knopf öffnet wie überall auf der Karte ihr Menü.
+    rechtsklick_teil(&mut h, "weiter:0:suchen");
+    assert!(knoten_lage(&h, "start:menue:umbenennen").is_some());
+    taste(&mut h, Key::Escape, Modifiers::NONE);
+
+    // Neben dem Knopf öffnet die Karte weiter ihre Auswahl.
+    let karte = knoten_lage(&h, "weiter:0").unwrap();
+    let daneben = karte.center_top() + vec2(0.0, 40.0);
+    klick_mit(&mut h, daneben, PointerButton::Primary);
+    assert_ne!(h.state().z.ansicht, Ansicht::Start);
 }
 
 #[test]

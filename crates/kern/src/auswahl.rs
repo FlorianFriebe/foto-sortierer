@@ -51,6 +51,13 @@ impl FotoId {
     pub fn als_text(&self) -> &str {
         &self.0
     }
+
+    /// Kennung derselben Datei, wenn sie in `nach` statt in `von` liegt. Beide Ordner ohne
+    /// Laufwerk und so geschrieben wie in der Kennung.
+    pub(crate) fn umgezogen(&self, von: &str, nach: &str) -> Option<Self> {
+        let rest = self.0.strip_prefix(von)?.strip_prefix('\\')?;
+        Some(Self(format!("{nach}\\{rest}").into()))
+    }
 }
 
 /// Kennung einer Auswahl, zugleich ihr Dateiname.
@@ -603,6 +610,10 @@ pub struct FotoStand {
     pub bleibt: bool,
     /// Fertiges Bild, vom Zielordner aus gesehen
     pub datei: Option<String>,
+    /// So heißt das Foto im Zielordner, wenn sein Ordner seit dem Ablegen umgezogen ist.
+    /// Siehe [`umzug`](crate::umzug).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub im_ziel: Option<FotoId>,
     #[serde(flatten)]
     pub mehr: Mehr,
 }

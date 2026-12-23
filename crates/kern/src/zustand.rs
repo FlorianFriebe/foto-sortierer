@@ -132,6 +132,20 @@ pub enum StartSchritt {
         auswahl: Box<Auswahl>,
         war_offen: bool,
     },
+    OrdnerErsetzt(Box<Ersetzung>),
+}
+
+/// Ein Quellordner wurde durch einen anderen ersetzt, dazu was zum Zurücknehmen nötig ist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ersetzung {
+    pub auswahl: AuswahlId,
+    pub alt: String,
+    pub neu: String,
+    /// Vertauschte Kennungen, zuerst die im alten Ordner
+    pub paare: Vec<(FotoId, FotoId)>,
+    /// Fotos im neuen Ordner, zu denen sich die Auswahl vorher schon etwas gemerkt hatte
+    pub schon_dort: BTreeSet<FotoId>,
+    pub alt_fehler: Option<OrdnerFehler>,
 }
 
 /// Warum ein Quellordner zuletzt nicht erreichbar war.

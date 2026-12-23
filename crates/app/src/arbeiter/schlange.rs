@@ -41,6 +41,13 @@ pub(super) enum Arbeit {
         ziele: Vec<PathBuf>,
         neu_fuer: Option<AuswahlId>,
     },
+    /// Ordner, der in dieser Auswahl `alt` ersetzen soll
+    Ersatz {
+        pfad: PathBuf,
+        ziele: Vec<PathBuf>,
+        auswahl: AuswahlId,
+        alt: String,
+    },
     Angaben {
         ordner: String,
         fotos: Vec<(FotoId, PathBuf)>,
@@ -71,6 +78,9 @@ impl Arbeit {
             Self::Abdruck(info) => (6, foto(info)),
             Self::Schaerfe(info) => (7, foto(info)),
             Self::MerkmaleSichern => (8, String::new()),
+            Self::Ersatz {
+                pfad, auswahl, alt, ..
+            } => (9, format!("{}|{auswahl:?}|{alt}", pfad.display())),
         }
     }
 
@@ -326,6 +336,14 @@ impl<W: Werkstatt> Faeden<W> {
                 neu_fuer: neu_fuer.clone(),
                 fund: Err(io::Error::other("Unerwarteter Fehler beim Lesen.")),
             }),
+            Arbeit::Ersatz {
+                pfad, auswahl, alt, ..
+            } => Some(Ergebnis::Ersatz {
+                pfad: pfad.clone(),
+                auswahl: auswahl.clone(),
+                alt: alt.clone(),
+                fund: Err(io::Error::other("Unerwarteter Fehler beim Lesen.")),
+            }),
             Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
             Arbeit::Schaerfe(info) => Some(Ergebnis::Schaerfe(info.id.clone(), None)),
             Arbeit::Angaben { .. } | Arbeit::Masse(_) | Arbeit::MerkmaleSichern => None,
@@ -358,6 +376,22 @@ impl<W: Werkstatt> Faeden<W> {
                 Ergebnis::Ordner {
                     pfad,
                     neu_fuer,
+                    fund,
+                }
+            }
+            Arbeit::Ersatz {
+                pfad,
+                ziele,
+                auswahl,
+                alt,
+            } => {
+                let fund = self
+                    .werkstatt
+                    .ordner_lesen(&pfad, &ziele, &mut || self.schlange.weiter());
+                Ergebnis::Ersatz {
+                    pfad,
+                    auswahl,
+                    alt,
                     fund,
                 }
             }

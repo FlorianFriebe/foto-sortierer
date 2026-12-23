@@ -177,3 +177,67 @@ fn befund_6_rueckgaengig_knopf_verschwindet_nach_ansichtswechsel() {
         "in Aussuchen darf der Rückgängig-Knopf von Entfernen nicht erscheinen"
     );
 }
+
+#[test]
+fn ersetzter_ordner_wird_gemeldet_und_nur_auf_der_startseite_zurueckgenommen() {
+    let mut p = Programm::neu("start");
+    let auswahl = p.z.auswahlen[0].id.clone();
+    let alt = p.z.auswahlen[0].ordner[0].pfad.clone();
+    let mut fotos = p.z.bestand.remove(&alt).unwrap();
+    let neu = format!("{alt} neu");
+    let stand = kern::auswahl::FotoStand {
+        entscheidung: Some(kern::auswahl::Entscheidung::Ja),
+        ..Default::default()
+    };
+    p.z.auswahlen[0].fotos.clear();
+    for f in &mut fotos {
+        let pfad = |ordner: &str| format!("{ordner}\\{}.jpg", f.name);
+        let id = kern::auswahl::FotoId::neu(&pfad(&alt), 1, 1);
+        p.z.auswahlen[0].fotos.insert(id, stand.clone());
+        f.id = kern::auswahl::FotoId::neu(&pfad(&neu), 1, 1);
+    }
+    let weg = 2;
+    fotos.truncate(fotos.len() - weg);
+    let gelesen = |fotos| {
+        Befehl::Gemeldet(kern::befehl::Meldung::ErsatzGelesen {
+            auswahl: auswahl.clone(),
+            alt: alt.clone(),
+            ordner: neu.clone(),
+            fotos,
+        })
+    };
+    let name = kern::auswahl::OrdnerWahl::neu(neu.as_str())
+        .name()
+        .to_owned();
+
+    let mut fremd = fotos[0].clone();
+    fremd.id = kern::auswahl::FotoId::neu("fremd", 1, 1);
+    mit_hinweisen(&mut p, gelesen(vec![fremd]));
+    p.ruhen();
+    assert!(texte(&p).contains(&format!(
+        "In „{name}“ ist kein Foto, das du schon entschieden hast. Es bleibt alles, wie es war."
+    )));
+
+    mit_hinweisen(&mut p, gelesen(fotos));
+    p.ruhen();
+    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, neu);
+    assert!(texte(&p).contains(&format!(
+        "Deine Entscheidungen gelten jetzt in „{name}“. \
+         2 entschiedene Fotos fehlen dort, ihre Entscheidungen bleiben gemerkt."
+    )));
+    let ort = rueckgaengig_ort(&p);
+    p.z.offen = Some(auswahl);
+    p.z.ansicht = kern::zustand::Ansicht::Aussuchen;
+    p.bild(16.0, vec![]);
+    let meldung = p.lage("toast bar").expect("Meldung noch sichtbar");
+    let knopf_da = aufgezeichnet(&p.ctx)
+        .into_iter()
+        .any(|m| meldung.contains_rect(m.lage) && m.text.is_some_and(|t| t.text == "Rückgängig"));
+    assert!(!knopf_da, "in Aussuchen nähme er eine Entscheidung zurück");
+    p.z.ansicht = kern::zustand::Ansicht::Start;
+    p.bild(16.0, vec![Event::PointerMoved(ort)]);
+    p.bild(16.0, vec![knopf(ort, true)]);
+    p.bild(16.0, vec![knopf(ort, false)]);
+    p.bild(16.0, vec![]);
+    assert_eq!(p.z.auswahlen[0].ordner[0].pfad, alt);
+}
