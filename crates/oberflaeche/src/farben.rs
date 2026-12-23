@@ -1,6 +1,8 @@
 //! Farbtafel, Kanten und Schatten. Alle Bauteile nutzen nur diese Werte (docs/design.md, Abschnitt 2).
 
-use egui::{Color32, CornerRadius, Painter, Rect, epaint::RectShape, pos2, vec2};
+use egui::{
+    Color32, CornerRadius, Painter, Rect, Shape, epaint::RectShape, layers::ShapeIdx, pos2, vec2,
+};
 
 /// Akzentfarbe aus den Einstellungen. „Ja“ bleibt davon unberührt.
 pub use kern::einstellungen::Akzent;
@@ -208,6 +210,9 @@ pub enum Tiefe {
 type Streifen<'a> = &'a [(Color32, f32)];
 
 /// Zeichnet eine deckende Fläche mit Kante und Schatten.
+///
+/// Auf gesperrten Bauteilen bleibt nur die Fläche: Sie scheinen durch, und was sich überlagert,
+/// wäre sonst doppelt zu sehen.
 pub fn flaeche(
     maler: &Painter,
     lage: Rect,
@@ -216,25 +221,61 @@ pub fn flaeche(
     tiefe: Tiefe,
     farben: &Farben,
 ) {
+    let tiefe = if maler.opacity() < 1.0 {
+        Tiefe::Flach
+    } else {
+        tiefe
+    };
+    for (ausschnitt, form) in formen(lage, ecken, fuellung, tiefe, farben) {
+        let ausschnitt = maler.clip_rect().intersect(ausschnitt);
+        maler.with_clip_rect(ausschnitt).add(form);
+    }
+}
+
+/// Platz für eine Fläche, deren Größe erst feststeht, wenn ihr Inhalt gezeichnet ist.
+pub struct Platzhalter([ShapeIdx; 6]);
+
+impl Platzhalter {
+    pub fn neu(maler: &Painter) -> Self {
+        Self(std::array::from_fn(|_| maler.add(Shape::Noop)))
+    }
+
+    /// Wie [`flaeche`], aber hinter allem, was seit [`Platzhalter::neu`] gezeichnet ist.
+    pub fn flaeche(
+        self,
+        maler: &Painter,
+        lage: Rect,
+        ecken: f32,
+        fuellung: Color32,
+        tiefe: Tiefe,
+        farben: &Farben,
+    ) {
+        let formen = formen(lage, ecken, fuellung, tiefe, farben);
+        debug_assert!(formen.len() <= self.0.len());
+        for (platz, (ausschnitt, form)) in self.0.into_iter().zip(formen) {
+            let ausschnitt = maler.clip_rect().intersect(ausschnitt);
+            maler.with_clip_rect(ausschnitt).set(platz, form);
+        }
+    }
+}
+
+/// Die Teile einer Fläche von hinten nach vorn, jedes mit dem Bereich, in dem es zu sehen ist.
+fn formen(
+    lage: Rect,
+    ecken: f32,
+    fuellung: Color32,
+    tiefe: Tiefe,
+    farben: &Farben,
+) -> Vec<(Rect, RectShape)> {
+    let mut formen = Vec::with_capacity(6);
     if tiefe == Tiefe::Schwebend {
-        schatten(
-            maler,
-            lage,
-            ecken,
-            [0.0, 1.0],
-            2.0,
-            0.0,
-            farben.schatten_nah,
-        );
-        schatten(
-            maler,
-            lage,
-            ecken,
-            [0.0, 10.0],
-            28.0,
-            -6.0,
-            farben.schatten_weit,
-        );
+        for (versatz, weich, groesser, farbe) in [
+            ([0.0, 1.0], 2.0, 0.0, farben.schatten_nah),
+            ([0.0, 10.0], 28.0, -6.0, farben.schatten_weit),
+        ] {
+            let form = schattenform(lage, ecken, versatz, weich, groesser, farbe);
+            formen.extend(form.map(|form| (Rect::EVERYTHING, form)));
+        }
     }
     let (oben, unten): (Streifen<'_>, Streifen<'_>) = match tiefe {
         Tiefe::Flach => (&[], &[]),
@@ -258,10 +299,10 @@ pub fn flaeche(
     let halb_unten = Rect::from_min_max(pos2(lage.min.x, mitte), lage.max).expand2(vec2(2.0, 0.0));
     let mut innen = lage;
     for (streifen, halb, richtung) in [(oben, halb_oben, 1.0), (unten, halb_unten, -1.0)] {
-        let teil = maler.with_clip_rect(maler.clip_rect().intersect(halb));
         let mut rest = lage;
         for &(farbe, dicke) in streifen {
-            teil.rect_filled(rest, rund(ecken), auflegen(fuellung, farbe));
+            let form = RectShape::filled(rest, rund(ecken), auflegen(fuellung, farbe));
+            formen.push((halb, form));
             if richtung > 0.0 {
                 rest.min.y += dicke;
                 innen.min.y += dicke;
@@ -271,7 +312,9 @@ pub fn flaeche(
             }
         }
     }
-    maler.rect_filled(innen, rund(ecken), fuellung);
+    let form = RectShape::filled(innen, rund(ecken), fuellung);
+    formen.push((Rect::EVERYTHING, form));
+    formen
 }
 
 /// Schatten wie `box-shadow` ohne `inset`.
@@ -284,11 +327,23 @@ pub fn schatten(
     groesser: f32,
     farbe: Color32,
 ) {
-    let lage = lage.translate(versatz.into()).expand(groesser);
-    if lage.is_positive() {
-        let ecken = rund((ecken + groesser).max(0.0));
-        maler.add(RectShape::filled(lage, ecken, farbe).with_blur_width(weich));
+    if let Some(form) = schattenform(lage, ecken, versatz, weich, groesser, farbe) {
+        maler.add(form);
     }
+}
+
+fn schattenform(
+    lage: Rect,
+    ecken: f32,
+    versatz: [f32; 2],
+    weich: f32,
+    groesser: f32,
+    farbe: Color32,
+) -> Option<RectShape> {
+    let lage = lage.translate(versatz.into()).expand(groesser);
+    let ecken = rund((ecken + groesser).max(0.0));
+    lage.is_positive()
+        .then(|| RectShape::filled(lage, ecken, farbe).with_blur_width(weich))
 }
 
 /// Eckenrundung aus einer Kommazahl, zum Beispiel mitten in einer Bewegung.
