@@ -200,7 +200,7 @@ Die Prüfung ist nach Paketen geteilt, alles unter `crates/oberflaeche/tests`:
 
 - `referenz/bereiche.toml` ordnet jeden Behälter der Vorlage, zum Beispiel `bar unten dock` oder `pop`, genau einem Paket zu. Dazu gehört alles, was darin liegt.
 - `referenz/offen/<paket>.txt` nennt Zustand und Behälter, die noch fehlen. Sie werden nicht verglichen und sind im Bild grau. **Ein Paket ist fertig, wenn seine Datei gelöscht ist.** Zum Ausprobieren reicht es, einzelne Zeilen zu streichen.
-- `ausnahmen/<paket>.toml` nennt Abweichungen mit Grund, je mit einem Satz.
+- `ausnahmen/<paket>.toml` nennt Abweichungen mit Grund, je mit einem Satz. Mit `text` gilt eine nur für das Teil mit diesem Wortlaut.
 
 Zusätzlich entsteht ein Bild mit Vorlage, Nachbau und Unterschied nebeneinander, am Prüflauf als „Vergleich-mit-der-Vorlage“.
 Lokal liegt es in `target/referenz/zustaende`.
