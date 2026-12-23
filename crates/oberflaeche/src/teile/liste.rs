@@ -1,15 +1,15 @@
-//! Auswahlliste und das Aufklappfeld, in dem sie sich öffnet.
+//! Auswahlliste. Sie öffnet sich in einem [`Aufklappfeld`].
 
 use egui::{
-    Align, Color32, EventFilter, Frame, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
-    Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, EventFilter, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    vec2,
 };
 
-use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster, vergroessert};
+use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster};
 use crate::{
     Aussehen,
-    bewegung::{Uebergang, bewegt},
-    farben::{Farben, Platzhalter, Tiefe, rund},
+    aufklapp::Aufklappfeld,
+    farben::rund,
     kennung::{Merkmal, melden},
     schrift::{GRUND, Schnitt},
     symbole::Symbol,
@@ -70,11 +70,15 @@ impl<'a> Auswahlliste<'a> {
                 210.0
             }
         });
-        aufklappfeld(ui, &antwort, breite, 8.0, |ui| self.liste(ui)).flatten()
+        Aufklappfeld::neu(&antwort)
+            .breite(breite)
+            .innen(8.0)
+            .abstand(2.0)
+            .zeige(ui, |ui| self.liste(ui))
+            .flatten()
     }
 
     fn liste(&self, ui: &mut Ui) -> Option<usize> {
-        ui.spacing_mut().item_spacing.y = 2.0;
         let antworten: Vec<Response> = self
             .eintraege
             .iter()
@@ -214,109 +218,4 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
         fokusring(ui, lage, 12.0, -2.0);
     }
     mit_hinweis(antwort, gekuerzt, eintrag.text, None)
-}
-
-/// Feld, das sich beim Klick auf einen Knopf öffnet, oben oder unten, wo Platz ist.
-///
-/// Es wächst mit der Feder und schließt mit Esc, einem Klick daneben, `ui.close()` oder erneutem
-/// Klick auf den Knopf. `None`, solange es zu ist.
-pub fn aufklappfeld<R>(
-    ui: &Ui,
-    knopf: &Response,
-    breite: f32,
-    innen: f32,
-    inhalt: impl FnOnce(&mut Ui) -> R,
-) -> Option<R> {
-    let farben = Aussehen::von(ui.ctx()).farben;
-    let feld = Popup::default_response_id(knopf);
-    let war_offen = Popup::is_id_open(ui.ctx(), feld);
-    let offen = if knopf.clicked() {
-        !war_offen
-    } else {
-        war_offen
-    };
-    let uebergang = if offen {
-        Uebergang::AufklappenAuf
-    } else {
-        Uebergang::AufklappenZu
-    };
-    let ziel = if offen { 1.0 } else { 0.0 };
-    let auf: f32 = bewegt(ui.ctx(), feld.with("auf"), ziel, uebergang);
-    if knopf.clicked() {
-        Popup::toggle_id(ui.ctx(), feld);
-    }
-    // Zum Schließen bleibt es noch kurz stehen, nimmt aber nichts mehr an
-    let mut aufklapp = Popup::from_response(knopf)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .frame(Frame::NONE)
-        .gap(8.0)
-        .width(breite)
-        .interactable(offen);
-    aufklapp = if offen {
-        aufklapp.open_memory(None)
-    } else {
-        aufklapp.open(auf > 0.01)
-    };
-    let anker = knopf.rect;
-    let gezeigt = aufklapp.show(|ui| {
-        if !offen {
-            ui.disable();
-        }
-        ui.set_opacity(auf.clamp(0.0, 1.0));
-        ui.set_width(breite);
-        let platz = Platzhalter::neu(ui.painter());
-        let rand = ui.painter().add(egui::Shape::Noop);
-        let vorher = ui
-            .data(|daten| daten.get_temp::<Rect>(feld.with("lage")))
-            .unwrap_or(ui.max_rect());
-        let naeher = if vorher.center().y < anker.center().y {
-            pos2(vorher.center().x, vorher.bottom())
-        } else {
-            pos2(vorher.center().x, vorher.top())
-        };
-        vergroessert(ui, naeher, 0.7 + 0.3 * auf, |ui: &mut Ui| {
-            let ergebnis = Frame::NONE.inner_margin(innen).show(ui, |ui| {
-                ui.set_width(breite - 2.0 * innen);
-                inhalt(ui)
-            });
-            let lage = ergebnis.response.rect;
-            ui.data_mut(|daten| daten.insert_temp(feld.with("lage"), lage));
-            hinterlegen(ui, platz, rand, lage, &farben);
-            ergebnis.inner
-        })
-    });
-    let ergebnis = gezeigt.map(|g| g.inner);
-    if war_offen && !Popup::is_id_open(ui.ctx(), feld) && !knopf.clicked() {
-        // Zurück dorthin, wo die Tastatur vorher war
-        knopf.request_focus();
-    }
-    ergebnis
-}
-
-fn hinterlegen(
-    ui: &Ui,
-    platz: Platzhalter,
-    rand: egui::layers::ShapeIdx,
-    lage: Rect,
-    farben: &Farben,
-) {
-    let maler = ui.painter();
-    platz.flaeche(maler, lage, 20.0, farben.flaeche, Tiefe::Schwebend, farben);
-    let linie = if farben.dunkel {
-        Color32::from_white_alpha(0x14)
-    } else {
-        Color32::from_black_alpha(0x0f)
-    };
-    maler.set(
-        rand,
-        egui::epaint::RectShape::stroke(
-            lage,
-            rund(20.0),
-            Stroke::new(1.0, linie),
-            StrokeKind::Outside,
-        ),
-    );
-    melden(ui.ctx(), || {
-        Merkmal::neu("pop", lage).grund(farben.flaeche).ecken(20.0)
-    });
 }

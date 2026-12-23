@@ -144,7 +144,13 @@ fn fuellend(foto: Vec2, feld: Vec2) -> Rect {
 }
 
 /// Foto mit runden Ecken, um seine Mitte gedreht. `RectShape` dreht nur den Umriss, nicht das Bild.
-fn gedrehtes_foto(foto: &SizedTexture, uv: Rect, lage: Rect, ecken: f32, drehung: Rot2) -> Mesh {
+pub(crate) fn gedrehtes_foto(
+    foto: &SizedTexture,
+    uv: Rect,
+    lage: Rect,
+    ecken: f32,
+    drehung: Rot2,
+) -> Mesh {
     const JE_ECKE: usize = 8;
     /// weicher Rand
     const WEICH: f32 = 0.5;

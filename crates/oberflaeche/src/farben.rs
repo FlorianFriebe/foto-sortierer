@@ -332,7 +332,7 @@ pub fn schatten(
     }
 }
 
-fn schattenform(
+pub(crate) fn schattenform(
     lage: Rect,
     ecken: f32,
     versatz: [f32; 2],
