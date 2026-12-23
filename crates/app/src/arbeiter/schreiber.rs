@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -46,6 +47,15 @@ enum Faden {
     Stand,
     /// nur im Zielordner
     Ziel,
+}
+
+/// Was sich ein Faden von einem Posten zum nächsten merkt.
+#[derive(Default)]
+struct Merker {
+    /// Auswahlen, die noch durchgezählt werden
+    nachzaehlen: BTreeSet<AuswahlId>,
+    /// Kopien, für die es den Zielordner noch nicht gab. Beim ersten Mal legt ihn der Abgleich an.
+    ohne_ziel: BTreeMap<AuswahlId, Box<Auswahl>>,
 }
 
 enum Posten {
@@ -328,17 +338,16 @@ impl<W: Werkstatt> Schreiber<W> {
         std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
-                let mut nachzaehlen = BTreeSet::new();
+                let mut merker = Merker::default();
                 while let Some(posten) = self.post.nehmen(faden) {
                     // Auch ein unerwarteter Fehler darf das Speichern nicht für immer beenden.
-                    let ergebnis = catch_unwind(AssertUnwindSafe(|| {
-                        self.erledigen(posten, &mut nachzaehlen)
-                    }))
-                    .unwrap_or_else(|_| {
-                        Some(Ergebnis::Fehler(
-                            "Beim Speichern ist etwas schiefgegangen.".into(),
-                        ))
-                    });
+                    let ergebnis =
+                        catch_unwind(AssertUnwindSafe(|| self.erledigen(posten, &mut merker)))
+                            .unwrap_or_else(|_| {
+                                Some(Ergebnis::Fehler(
+                                    "Beim Speichern ist etwas schiefgegangen.".into(),
+                                ))
+                            });
                     if let Some(ergebnis) = ergebnis {
                         self.bote.senden(ergebnis);
                     }
@@ -349,7 +358,7 @@ impl<W: Werkstatt> Schreiber<W> {
         Ok(())
     }
 
-    fn erledigen(&self, posten: Posten, nachzaehlen: &mut BTreeSet<AuswahlId>) -> Option<Ergebnis> {
+    fn erledigen(&self, posten: Posten, merker: &mut Merker) -> Option<Ergebnis> {
         match posten {
             Posten::Einstellungen(e) => {
                 let ergebnis = self.ablage.einstellungen_sichern(&e);
@@ -365,6 +374,11 @@ impl<W: Werkstatt> Schreiber<W> {
             }
             Posten::Kopie(a) => {
                 let id = a.id.clone();
+                if !Path::new(&a.ablage.ort).is_dir() {
+                    merker.ohne_ziel.insert(id.clone(), a);
+                    return Some(Ergebnis::Kopie(id, Ok(None)));
+                }
+                merker.ohne_ziel.remove(&id);
                 let ergebnis = self.ablage.kopie_sichern(&a);
                 let wiederholen = matches!(ergebnis, Err(Fehler::Datei(..)));
                 self.post.mit(|f| {
@@ -385,7 +399,7 @@ impl<W: Werkstatt> Schreiber<W> {
                 } = *abgleich;
                 let id = auswahl.id.clone();
                 if neu_zaehlen {
-                    nachzaehlen.insert(id.clone());
+                    merker.nachzaehlen.insert(id.clone());
                 }
                 let jetzt = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -400,11 +414,20 @@ impl<W: Werkstatt> Schreiber<W> {
                     jetzt,
                     gleichzeitig: self.gleichzeitig,
                 };
-                let zaehlen = nachzaehlen.contains(&id) && !zeiten_fehlen;
+                let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
                 let ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
                 if zaehlen && ergebnis.fehler.is_none() {
                     // Umbenannt wird vor dem Rechnen, das gilt also auch nach einem Abbruch.
-                    nachzaehlen.remove(&id);
+                    merker.nachzaehlen.remove(&id);
+                }
+                if Path::new(&auswahl.ablage.ort).is_dir()
+                    && let Some(a) = merker.ohne_ziel.remove(&id)
+                {
+                    self.post.mit(|f| {
+                        if !f.ablegen.contains(&id) {
+                            f.kopien.entry(id.clone()).or_insert(a);
+                        }
+                    });
                 }
                 Some(Ergebnis::Abgeglichen(id, ergebnis))
             }

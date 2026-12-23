@@ -164,6 +164,78 @@ fn nach_trotzdem_schliessen_gilt_die_neuere_kopie() {
     assert_eq!(wieder.z.auswahlen[0].name, "Flur");
 }
 
+/// Beim ersten Mal entsteht der Zielordner erst mit dem Abgleich. Die Kopie des Stands kommt
+/// trotzdem hinein, im laufenden Programm und beim Beenden.
+#[test]
+fn kopie_kommt_auch_in_einen_neuen_zielordner() {
+    for beenden in [true, false] {
+        let mut t = Test::neu(&namen(1));
+        t.auswahl_starten();
+        let foto = t.aktuell();
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.los(Befehl::Startseite);
+        let id = t.z.auswahlen[0].id.clone();
+        let entschieden = |t: &Test| {
+            // Die Liste der fertigen Bilder steht in derselben Datei.
+            let inhalt = fs::read(Orte::kopie(&t.ziel())).unwrap_or_default();
+            let stand: serde_json::Value = serde_json::from_slice(&inhalt).unwrap_or_default();
+            let a = serde_json::from_value::<Auswahl>(stand["auswahlen"][&id.0].clone());
+            a.is_ok_and(|a| a.entscheidung(&foto) == Some(Entscheidung::Ja))
+        };
+        if beenden {
+            t.beenden(Duration::from_secs(20));
+            t.post.warte_ende();
+            assert!(entschieden(&t));
+        } else {
+            t.bis("Kopie", entschieden);
+        }
+    }
+}
+
+/// #98, #99 und #100 zusammen: Mit dem Stand aus der Kopie geht es weiter, ohne dass ein fertiges
+/// Bild doppelt kommt, und was danach entschieden wird, ist wieder das Neueste.
+#[test]
+fn nach_der_kopie_geht_es_mit_denselben_bildern_weiter() {
+    let (mut t, id) = gesicherte_auswahl();
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.bis("Bild", |t| {
+        t.z.auswahlen[0].fotos.values().any(|f| f.datei.is_some())
+    });
+    t.los(Befehl::Startseite);
+    assert_eq!(stand_sichern(&mut t, Duration::from_secs(20)), Ok(()));
+    let vorher = t.fertige();
+    assert_eq!(vorher.len(), 1);
+    let sperre = sperre(&t, &id);
+    fs::create_dir(&sperre).unwrap();
+    t.los(Befehl::Umbenennen(id.clone(), "Flur".into()));
+    t.beenden(Duration::from_secs(2));
+    t.post.warte_ende();
+    fs::remove_dir(&sperre).unwrap();
+
+    let (mut t, meldungen) = Test::mit_meldungen(t.ordner);
+    assert!(meldungen[0].contains("neuerer Stand"), "{meldungen:?}");
+    let kopie = t.z.auswahlen[0].clone();
+    assert_eq!((&kopie.id, kopie.name.as_str()), (&id, "Flur"));
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(20));
+    t.post.warte_ende();
+    let danach = t.fertige();
+    assert_eq!(danach.len(), 2, "{danach:?}");
+    assert!(danach.contains(&vorher[0]), "{danach:?}");
+
+    let wieder = Test::in_ordner(t.ordner);
+    let a = &wieder.z.auswahlen[0];
+    assert!(a.neuer_als(&kopie));
+    let ja = a.fotos.values().filter(|f| f.entscheidung.is_some());
+    assert_eq!(ja.count(), 2);
+}
+
 /// Befund 3: Eine Kopie, die misslingt, wird genau einmal gemeldet.
 #[test]
 fn misslungene_kopie_wird_gemeldet() {
