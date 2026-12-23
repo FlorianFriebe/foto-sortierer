@@ -63,7 +63,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Messwerte zeigen
-        run: cargo test --workspace --locked -- --nocapture --test-threads=1 schnell heic
+        run: cargo test --workspace --locked -- --nocapture --test-threads=1 schnell heic gesicht
       - run: cargo build --release --locked -p app
       - name: Braucht keine Installation
         shell: bash
