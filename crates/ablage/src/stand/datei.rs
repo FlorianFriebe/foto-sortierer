@@ -6,6 +6,7 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use kern::auswahl::FASSUNG;
@@ -178,6 +179,29 @@ pub(super) fn verschieben(pfad: &Path, ordner: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Für den Zwischenspeicher: ohne vorige Fassung, aber nie halb geschrieben.
+pub(crate) fn ersetzen(pfad: &Path, inhalt: &[u8]) -> io::Result<()> {
+    if let Some(ordner) = pfad.parent() {
+        fs::create_dir_all(ordner)?;
+    }
+    // Zwei Arbeiter können gleichzeitig dasselbe Bild ablegen.
+    static NUMMER: AtomicU64 = AtomicU64::new(0);
+    let nummer = NUMMER.fetch_add(1, Ordering::Relaxed);
+    let teil = pfad.with_extension(format!("{}-{nummer}.teil", std::process::id()));
+    fs::write(&teil, inhalt)?;
+    umbenennen(&teil, pfad)
+}
+
+/// Entfernt eine Datei aus dem Zwischenspeicher. Das ist die einzige Stelle im Programm, die
+/// etwas endgültig löscht, deshalb nur mit bekannter Endung und direkt in `zwischen`.
+pub(crate) fn zwischen_entfernen(zwischen: &Path, pfad: &Path) -> io::Result<()> {
+    let endung = pfad.extension().and_then(|e| e.to_str());
+    if pfad.parent() != Some(zwischen) || !matches!(endung, Some("vorschau" | "daten" | "teil")) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    fs::remove_file(pfad)
 }
 
 /// Öffnet die Sperrdatei, ohne ihren Inhalt anzufassen.

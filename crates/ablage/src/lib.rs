@@ -4,3 +4,5 @@ pub mod einstellungen;
 pub mod orte;
 pub mod sperre;
 pub mod stand;
+pub mod suche;
+pub mod zwischen;

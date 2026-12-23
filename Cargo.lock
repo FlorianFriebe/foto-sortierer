@@ -8,6 +8,8 @@ version = "0.1.0"
 dependencies = [
  "bild",
  "chrono",
+ "image",
+ "jpeg-encoder",
  "kern",
  "serde",
  "serde_json",
