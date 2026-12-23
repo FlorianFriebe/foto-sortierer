@@ -66,6 +66,7 @@ Eingabe → Befehl → kern::anwenden(&mut Zustand, Befehl) → Vec<Auftrag> →
 
 - `Befehl` beschreibt jede Handlung: `Entscheiden(Ja)`, `Rueckgaengig`, `Drehen(1)`, `WerkzeugOeffnen(Zuschnitt)` … Knopf, Taste und Geste erzeugen **denselben** Befehl.
 - `anwenden` ist die einzige Stelle, die den Zustand ändert. Sie ist rein: keine Datei, keine Uhr (Zeit kommt als Wert mit).
+- Die Oberfläche ruft dafür `app::arbeiter::Arbeiter::befehl` und einmal je Bild `verarbeiten` auf. Zurück kommt, was nur das Fenster tun kann, etwa Dialoge und Hinweise.
 - `Auftrag` geht an die Arbeiter: `Laden`, `Vorschau`, `Abgleichen`, `StandSichern`, `Auswerten`.
 - Die Oberfläche hält nur, was zum Zeichnen gehört: laufende Bewegungen, Rollstand, offene Aufklappfelder.
 

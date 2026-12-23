@@ -141,17 +141,30 @@ pub fn eindeutig(name: &str, belegt: impl Fn(&str) -> bool) -> String {
     if !belegt(name) {
         return name.to_owned();
     }
-    let mut nr = 2u32;
+    let mut nr = 2;
     loop {
-        let anhang = format!(" ({nr})");
-        let platz = LAENGSTENS - anhang.len();
-        let vorn: String = name.chars().take(platz).collect();
-        let neu = format!("{}{anhang}", vorn.trim_end());
+        let neu = mit_anhang(name, nr);
         if !belegt(&neu) {
             return neu;
         }
         nr += 1;
     }
+}
+
+fn mit_anhang(name: &str, nr: u32) -> String {
+    let anhang = format!(" ({nr})");
+    let platz = LAENGSTENS - anhang.len();
+    let vorn: String = name.chars().take(platz).collect();
+    format!("{}{anhang}", vorn.trim_end())
+}
+
+/// Ist `name` genau `gewuenscht` oder eine Fassung davon mit „ (2)“, „ (3)“ …?
+pub fn ist_fassung(name: &str, gewuenscht: &str) -> bool {
+    let nr = || {
+        let (_, nr) = name.strip_suffix(')')?.rsplit_once(" (")?;
+        nr.parse::<u32>().ok().filter(|nr| *nr >= 2)
+    };
+    name == gewuenscht || nr().is_some_and(|nr| mit_anhang(gewuenscht, nr) == name)
 }
 
 /// Vergleicht wie der Explorer: „Bild 2“ vor „Bild 10“, ohne Groß- und Kleinschreibung.

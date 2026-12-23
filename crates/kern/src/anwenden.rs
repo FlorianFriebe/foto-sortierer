@@ -1,11 +1,11 @@
 //! Die einzige Stelle, die den Zustand ändert. Ohne Dateien und ohne Uhr.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use crate::auswahl::{
-    Ablauf, Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Licht, LinienArt,
-    OrdnerWahl, Phase, TextTeil, begrenzt,
+    Ablauf, Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand, Lage,
+    Licht, LinienArt, OrdnerWahl, Phase, TextTeil, begrenzt,
 };
 use crate::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use crate::einstellungen::{BenannterStil, FORMATE, TextplatzFuer, Vorlage, form_gueltig};
@@ -27,11 +27,25 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     {
         auswahl.dauer_ms += vergangen.min(PAUSE_MS);
     }
+    let ausgesucht = (z.ansicht == Ansicht::Aussuchen && z.entwurf.is_none())
+        .then(|| z.offen.clone())
+        .flatten();
     let mut lauf = Lauf {
         z,
         auftraege: Vec::new(),
     };
     lauf.ausfuehren(befehl);
+    // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
+    if let Some(id) = ausgesucht
+        && lauf.z.ansicht != Ansicht::Aussuchen
+        && lauf
+            .z
+            .auswahlen
+            .iter()
+            .any(|a| a.id == id && a.ablage.name.teile.contains(&Baustein::Nummer))
+    {
+        lauf.auftrag(Auftrag::Nummerieren(id));
+    }
     lauf.auftraege
 }
 
@@ -68,6 +82,15 @@ impl Lauf<'_> {
     /// Wie [`Self::auswahl`], betrifft aber auch die fertigen Bilder.
     fn auswahl_und_bilder(&mut self, aendern: impl FnOnce(&mut Auswahl)) {
         let entwurf = self.z.entwurf.is_some();
+        let aendern = |a: &mut Auswahl| {
+            let ort = a.ablage.ort.clone();
+            aendern(a);
+            if a.ablage.ort != ort {
+                // Im neuen Zielordner liegt noch nichts, im alten bleibt alles, wie es ist.
+                a.fotos.values_mut().for_each(|f| f.datei = None);
+                a.fotos.retain(|_, f| *f != FotoStand::default());
+            }
+        };
         if let Some(id) = self.auswahl(aendern)
             && !entwurf
         {
@@ -818,7 +841,12 @@ impl Lauf<'_> {
             return;
         }
         self.auswahl_und_bilder(|a| {
-            let vorher = fotos.iter().map(|f| setzen(a, f, None, false)).collect();
+            let vorher: Vec<_> = fotos.iter().map(|f| setzen(a, f, None, false)).collect();
+            for v in &vorher {
+                if v.entscheidung == Some(Entscheidung::Ja) {
+                    a.fotos.entry(v.foto.clone()).or_default().bleibt = true;
+                }
+            }
             a.verlauf.push(Schritt::OrdnerZurueck { ordner, vorher });
         });
     }
@@ -843,6 +871,19 @@ impl Lauf<'_> {
 
     // ---- Aussuchen ----
 
+    /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
+    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist.
+    fn vorschlag_festhalten(&mut self, foto: &FotoId) {
+        let Some(info) = self.z.foto(foto).filter(|f| f.breite > 0) else {
+            return;
+        };
+        let vorschlag = self.z.vorschlag(Some(info));
+        if let Some(a) = self.z.aktiv_mut() {
+            let stand = a.fotos.entry(foto.clone()).or_default();
+            stand.bearbeitung.get_or_insert(vorschlag);
+        }
+    }
+
     fn entscheiden(&mut self, entscheidung: Entscheidung) {
         if self.z.ansicht != Ansicht::Aussuchen {
             return;
@@ -851,6 +892,9 @@ impl Lauf<'_> {
             return;
         };
         let vorher = self.ja_zahl();
+        if entscheidung == Entscheidung::Ja {
+            self.vorschlag_festhalten(&foto);
+        }
         let mut phase = Phase::Aussuchen;
         self.auswahl_und_bilder(|a| {
             phase = a.phase;
@@ -1023,6 +1067,9 @@ impl Lauf<'_> {
             return;
         };
         let vorher = self.ja_zahl();
+        for foto in &v.gewaehlt {
+            self.vorschlag_festhalten(foto);
+        }
         self.auswahl_und_bilder(|a| {
             let phase = a.phase;
             let gruppe = v
@@ -1328,28 +1375,8 @@ impl Lauf<'_> {
                 fotos,
                 neu_fuer,
             } => self.ordner_gelesen(ordner, fotos, neu_fuer),
-            Meldung::FotoAusgewertet(info) => {
-                if let Some(foto) = self
-                    .z
-                    .bestand
-                    .values_mut()
-                    .flatten()
-                    .find(|f| f.id == info.id)
-                {
-                    let umsortieren = foto.zeit != info.zeit;
-                    let id = info.id.clone();
-                    *foto = info;
-                    if umsortieren
-                        && let Some(fotos) = self
-                            .z
-                            .bestand
-                            .values_mut()
-                            .find(|fotos| fotos.iter().any(|f| f.id == id))
-                    {
-                        sortieren(fotos);
-                    }
-                }
-            }
+            Meldung::FotoAusgewertet(info) => self.ausgewertet(vec![info]),
+            Meldung::FotosAusgewertet(infos) => self.ausgewertet(infos),
             Meldung::HorizontGefunden { foto, grad: None } => {
                 if self.aktuell() == Some(foto) {
                     self.hinweis(Hinweis::KeinHorizont);
@@ -1377,12 +1404,18 @@ impl Lauf<'_> {
             Meldung::ImZielGeloescht { auswahl, fotos } => {
                 if let Some(a) = self.z.auswahlen.iter_mut().find(|a| a.id == auswahl) {
                     for foto in fotos {
-                        let stand = a.fotos.entry(foto).or_default();
+                        // Kam die Meldung doppelt, ist inzwischen vielleicht neu entschieden.
+                        let Some(stand) = a.fotos.get_mut(&foto).filter(|f| f.datei.is_some())
+                        else {
+                            continue;
+                        };
                         stand.datei = None;
+                        stand.bleibt = false;
                         if stand.entscheidung == Some(Entscheidung::Ja) {
                             stand.entscheidung = Some(Entscheidung::Nein);
                             stand.zugeschnitten = false;
                         }
+                        a.aufraeumen(&foto);
                     }
                     self.auftrag(Auftrag::StandSichern(auswahl));
                 }
@@ -1391,6 +1424,22 @@ impl Lauf<'_> {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
+        }
+    }
+
+    fn ausgewertet(&mut self, infos: Vec<FotoInfo>) {
+        let infos: HashMap<_, _> = infos.into_iter().map(|i| (i.id.clone(), i)).collect();
+        for fotos in self.z.bestand.values_mut() {
+            let mut umsortieren = false;
+            for foto in fotos.iter_mut() {
+                if let Some(info) = infos.get(&foto.id) {
+                    umsortieren |= foto.zeit != info.zeit;
+                    foto.clone_from(info);
+                }
+            }
+            if umsortieren {
+                sortieren(fotos);
+            }
         }
     }
 
