@@ -310,6 +310,7 @@ impl Lauf<'_> {
             | Befehl::OrdnerHinzufuegen(..)
             | Befehl::OrdnerUmschalten(..)
             | Befehl::NurDiesenStarten(..)
+            | Befehl::OrdnerFotoZeigen { .. }
             | Befehl::OrdnerExportieren(..)
             | Befehl::NeinsNochmal(..)
             | Befehl::GanzVonVorn(..)
