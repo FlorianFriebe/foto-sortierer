@@ -208,6 +208,13 @@ impl Arbeiter {
         self.fotos.get(id)
     }
 
+    /// Alle Fotos, die in Anzeigegröße bereitliegen, das sichtbare zuerst.
+    pub fn fotos(&self) -> impl Iterator<Item = (&FotoId, &Result<Arc<Foto>, Ladefehler>)> {
+        self.wunsch
+            .iter()
+            .filter_map(|id| self.fotos.get_key_value(id))
+    }
+
     /// Sagt, welche Vorschaubilder gerade zu sehen sind. Was vorher gewünscht und noch nicht
     /// begonnen war, entfällt.
     pub fn vorschaubilder_wuenschen(&mut self, fotos: &[&FotoInfo]) {

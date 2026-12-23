@@ -1,11 +1,13 @@
 //! Referenzprüfung: vergleicht den Nachbau Zustand für Zustand mit docs/design/zustaende.
 //!
-//! Ein Zustand wird geprüft, sobald [`nachbau`] ihn kennt. Bis dahin steht er in `offen.txt`.
+//! Jeder Teil der Vorlage gehört zu einem Paket, siehe `bereiche.toml`. Was noch fehlt, steht in
+//! `offen/<paket>.txt`. Ist ein Paket fertig, wird seine Datei gelöscht.
 //! Vergleichsbilder liegen nach dem Lauf in `target/referenz`.
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
 mod bauteile;
 mod beispiel;
+mod bereiche;
 mod bilder;
 #[path = "../grafik/mod.rs"]
 mod grafik;
@@ -15,39 +17,31 @@ mod vergleich;
 mod vorlage;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::{Duration, Instant};
 
 use beispiel::Handgriff;
+use bereiche::{Bereiche, Offen};
 use egui::{Align2, Color32, PointerButton, Rect, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::NodeT};
-use kern::zustand::Zustand;
+use kern::{
+    anwenden::anwenden,
+    einstellungen::{Thema, Uebergaenge},
+    zustand::Zustand,
+};
 use oberflaeche::{
     Aussehen,
     bewegung::Takt,
+    bilder::Bilder,
     farben::{Farben, rund},
     kennung::{Merkmal, aufgezeichnet, aufzeichnen, kennung, melden},
+    rahmen::Fenster,
     schrift::schrift,
 };
 use vergleich::{Art, Ausnahmen, vergleichen};
-
-/// Zeichnet eine Ansicht zu einem Zustand.
-type Ansicht = fn(&mut egui::Ui, &mut Zustand);
-
-/// Fertige Ansichten. Wer eine baut, trägt sie hier ein und streicht sie aus `offen.txt`.
-fn nachbau(zustand: &str) -> Option<Ansicht> {
-    #[expect(clippy::match_single_binding, reason = "die Ansichten kommen ab B19")]
-    match zustand {
-        _ => None,
-    }
-}
-
-/// So viele Zustände sind höchstens offen. Die Zahl darf nur kleiner werden.
-const HOECHSTENS_OFFEN: usize = 39;
-
-fn offen() -> Vec<&'static str> {
-    include_str!("offen.txt").lines().collect()
-}
 
 fn aussehen(art: &str) -> Aussehen {
     Aussehen {
@@ -73,24 +67,29 @@ fn fenster<'a, Z: 'a>(
         .build_ui_state(zeichnen, zustand)
 }
 
-fn mitte(fenster: &Harness<'_, Zustand>, teil: &str) -> egui::Pos2 {
-    fenster
+fn mitte<Z>(fenster: &Harness<'_, Z>, teil: &str) -> Option<egui::Pos2> {
+    let knoten = fenster
         .root()
         .children_recursive()
-        .find(|k| k.accesskit_node().author_id() == Some(teil))
-        .unwrap_or_else(|| panic!("kein Bauteil mit der Kennung {teil}"))
-        .rect()
-        .center()
+        .find(|k| k.accesskit_node().author_id() == Some(teil))?;
+    Some(knoten.rect().center())
 }
 
-fn ausfuehren(fenster: &mut Harness<'_, Zustand>, handgriff: Handgriff) {
+/// `false`, wenn es das Teil noch nicht gibt.
+fn ausfuehren<Z>(fenster: &mut Harness<'_, Z>, handgriff: Handgriff) -> bool {
     let (teil, weg) = match handgriff {
         Handgriff::Klick(teil) => (teil, None),
         Handgriff::Ziehen(teil, weg) => (teil, Some(Vec2::from(weg))),
+        Handgriff::Zeigen(teil) => (teil, None),
     };
-    let ort = mitte(fenster, teil);
+    let Some(ort) = mitte(fenster, teil) else {
+        return false;
+    };
     fenster.hover_at(ort);
     fenster.run();
+    if matches!(handgriff, Handgriff::Zeigen(_)) {
+        return true;
+    }
     let knopf = |pos, pressed| egui::Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -107,6 +106,7 @@ fn ausfuehren(fenster: &mut Harness<'_, Zustand>, handgriff: Handgriff) {
         }
     }
     fenster.run();
+    true
 }
 
 /// Maßliste zu einer Fassung. Für Dunkel gibt es keine eigene: Lage und Text gelten wie in Hell,
@@ -115,62 +115,145 @@ fn masse(art: &str) -> &str {
     if art == "dunkel" { "hell" } else { art }
 }
 
-/// Vergleicht einen gebauten Zustand mit der Vorlage und legt das Vergleichsbild ab.
+/// Das ganze Programm ohne Arbeiter: Was die Oberfläche meldet, führt `kern` gleich aus.
+struct Programm {
+    fenster: Fenster,
+    zustand: Zustand,
+    bilder: Bilder,
+}
+
+impl Programm {
+    fn zeichnen(ui: &mut egui::Ui, p: &mut Option<Self>, ausgang: &Zustand, art: &str) {
+        let p = p.get_or_insert_with(|| {
+            let mut zustand = ausgang.clone();
+            zustand.einstellungen.aussehen.thema = match art {
+                "dunkel" => Thema::Dunkel,
+                _ => Thema::Hell,
+            };
+            zustand.einstellungen.aussehen.uebergaenge = Uebergaenge::Aus;
+            Self {
+                fenster: Fenster::neu(false),
+                zustand,
+                bilder: Bilder::default(),
+            }
+        });
+        for befehl in p.fenster.zeichnen(ui, &p.zustand, &p.bilder) {
+            let zeit = p.zustand.jetzt;
+            drop(anwenden(&mut p.zustand, befehl, zeit));
+        }
+        if beispiel::nachladen(ui.ctx(), &mut p.bilder) {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// Vergleicht einen Zustand mit der Vorlage und legt das Vergleichsbild ab. Was noch kein Paket
+/// gebaut hat, zählt nicht und ist im Bild grau.
 fn pruefe_zustand(
     zustand: &str,
     art: &'static str,
-    ansicht: Ansicht,
+    bereiche: &Bereiche,
     ausnahmen: &Ausnahmen,
 ) -> Vec<String> {
     let soll = vorlage::lesen(zustand, masse(art)).unwrap();
+    let gehoert = bereiche.zuordnen(zustand, &soll);
+    let offen: Vec<bool> = gehoert
+        .iter()
+        .map(|regel| regel.is_none_or(|r| bereiche.ist_offen(zustand, r)))
+        .collect();
     let ausgang = beispiel::ausgang(zustand).unwrap();
-    let mut fenster = fenster(soll.fenster, art, ansicht, ausgang.zustand);
+    let mut fenster = fenster(
+        soll.fenster,
+        art,
+        |ui, p| Programm::zeichnen(ui, p, &ausgang.zustand, art),
+        None,
+    );
     fenster.run();
     for handgriff in ausgang.danach {
-        ausfuehren(&mut fenster, handgriff);
+        if !ausfuehren(&mut fenster, handgriff) {
+            // Ohne dieses Teil ist der Rest des Zustands nicht zu erreichen
+            assert!(offen.contains(&true), "{zustand}: {handgriff:?} fehlt");
+            break;
+        }
     }
     let ist = aufgezeichnet(&fenster.ctx);
-    bilder::ablegen("zustaende", zustand, art, &fenster.render().unwrap());
+    let felder: Vec<(Rect, bool)> = soll
+        .teile
+        .iter()
+        .zip(&offen)
+        .map(|(teil, offen)| (teil.lage, *offen))
+        .collect();
+    bilder::ablegen(
+        "zustaende",
+        zustand,
+        art,
+        &fenster.render().unwrap(),
+        &felder,
+    );
     vergleichen(&soll.teile, &ist)
         .into_iter()
+        .filter(|a| {
+            let hier = a.soll.or_else(|| {
+                let mitte = ist[a.ist?].lage.center();
+                bereiche::oberstes(&soll, mitte.x, mitte.y)
+            });
+            hier.is_none_or(|i| !offen[i])
+        })
         .filter(|a| art != "dunkel" || a.art != Art::Farbe)
         .filter(|a| !ausnahmen.erlaubt(zustand, a))
-        .map(|a| format!("{zustand}-{art}: {a}"))
+        .map(|a| {
+            let paket = a.soll.and_then(|i| gehoert[i]);
+            let paket = paket.map_or("ohne Paket", |r| r.paket.as_str());
+            format!("{zustand}-{art} ({paket}): {a}")
+        })
         .collect()
 }
 
 #[test]
-fn jeder_zustand_ist_gebaut_oder_offen() {
-    let alle: BTreeSet<String> = vorlage::zustaende().into_iter().collect();
+fn jedes_teil_gehoert_zu_einem_paket() {
+    let alle = beispiel::namen();
     assert_eq!(alle.len(), 39);
-    let offen = offen();
-    assert!(
-        offen.len() <= HOECHSTENS_OFFEN,
-        "offen.txt darf nur kürzer werden"
-    );
-    let einmal: BTreeSet<&str> = offen.iter().copied().collect();
-    assert_eq!(einmal.len(), offen.len(), "offen.txt nennt etwas doppelt");
-    for name in &offen {
+    let bereiche = Bereiche::laden();
+    let mut fehler = Vec::new();
+    // Zustand und Behälter, die wirklich vorkommen, je Paket
+    let mut gibt_es = BTreeSet::new();
+    for (zustand, art) in fassungen() {
+        let soll = vorlage::lesen(&zustand, masse(art)).unwrap();
+        for (i, regel) in bereiche.zuordnen(&zustand, &soll).into_iter().enumerate() {
+            match regel {
+                Some(r) => {
+                    gibt_es.insert(Offen {
+                        paket: r.paket.clone(),
+                        zustand: zustand.clone(),
+                        behaelter: r.behaelter.clone(),
+                    });
+                }
+                None => fehler.push(format!(
+                    "{zustand}-{art}: {} {:?}",
+                    soll.namen[i], soll.teile[i].lage
+                )),
+            }
+        }
+    }
+    assert!(fehler.is_empty(), "ohne Paket:\n{}", fehler.join("\n"));
+    for regel in bereiche.regeln() {
         assert!(
-            alle.contains(*name),
-            "offen.txt nennt {name}, das gibt es nicht"
+            gibt_es
+                .iter()
+                .any(|o| o.paket == regel.paket && o.behaelter == regel.behaelter),
+            "kein Teil passt zu {regel:?}"
         );
     }
-    for name in &alle {
-        assert!(
-            nachbau(name).is_some() != einmal.contains(name.as_str()),
-            "{name} muss entweder gebaut sein oder in offen.txt stehen"
-        );
+    for offen in bereiche.offen() {
+        assert!(gibt_es.contains(offen), "{offen:?} kommt nicht vor");
     }
 }
 
 #[test]
-fn gebaute_zustaende_entsprechen_der_vorlage() {
-    let ausnahmen = Ausnahmen::laden();
-    let mut gebaut = fassungen();
-    gebaut.retain(|(name, _)| nachbau(name).is_some());
-    let fehler = verteilt(&gebaut, |name, art| {
-        pruefe_zustand(name, art, nachbau(name).unwrap(), &ausnahmen)
+fn gebaute_teile_entsprechen_der_vorlage() {
+    let (bereiche, ausnahmen) = (Bereiche::laden(), Ausnahmen::laden());
+    let (fehler, _) = verteilt(&fassungen(), |name, art| {
+        pruefe_zustand(name, art, &bereiche, &ausnahmen)
     });
     assert!(
         fehler.is_empty(),
@@ -182,7 +265,7 @@ fn gebaute_zustaende_entsprechen_der_vorlage() {
 
 #[test]
 fn jede_ausnahme_hat_einen_grund() {
-    let alle = vorlage::zustaende();
+    let alle = beispiel::namen();
     for a in Ausnahmen::laden().ausnahme {
         assert!(a.grund.ends_with('.'), "{}: Grund fehlt", a.teil);
         assert!(
@@ -198,7 +281,7 @@ fn jede_ausnahme_hat_einen_grund() {
 fn beispieldaten_fuehren_zu_jedem_zustand() {
     use kern::zustand::{Ansicht, Werkzeug};
 
-    for name in vorlage::zustaende() {
+    for name in beispiel::namen() {
         let z = beispiel::ausgang(&name)
             .unwrap_or_else(|| panic!("{name} fehlt"))
             .zustand;
@@ -265,7 +348,7 @@ fn abpausen(ui: &mut egui::Ui, teile: &mut Vec<Merkmal>) {
 /// Zustand und Fassung, zum Beispiel `("start", "klein")`.
 fn fassungen() -> Vec<(String, &'static str)> {
     let mut alle = Vec::new();
-    for name in vorlage::zustaende() {
+    for name in beispiel::namen() {
         for art in ["hell", "dunkel", "klein"] {
             if art != "klein" || vorlage::lesen(&name, art).is_some() {
                 alle.push((name.clone(), art));
@@ -275,11 +358,15 @@ fn fassungen() -> Vec<(String, &'static str)> {
     alle
 }
 
-/// Verteilt die Fassungen auf alle Kerne und sammelt, was `pruefen` meldet.
+/// Verteilt die Fassungen auf alle Kerne und sammelt, was `pruefen` meldet. Weil ein Durchgang schon
+/// alle Kerne nutzt, läuft immer nur einer. Die Dauer zählt ohne das Warten auf den anderen.
 fn verteilt(
     fassungen: &[(String, &'static str)],
     pruefen: impl Fn(&str, &'static str) -> Vec<String> + Sync,
-) -> Vec<String> {
+) -> (Vec<String>, Duration) {
+    static EINER: Mutex<()> = Mutex::new(());
+    let _allein = EINER.lock().unwrap_or_else(PoisonError::into_inner);
+    let beginn = Instant::now();
     let naechste = AtomicUsize::new(0);
     let arbeiten = || {
         let mut fehler = Vec::new();
@@ -289,32 +376,32 @@ fn verteilt(
         fehler
     };
     let kerne = std::thread::available_parallelism().map_or(2, usize::from);
-    std::thread::scope(|s| {
+    let fehler = std::thread::scope(|s| {
         let faeden: Vec<_> = (0..kerne).map(|_| s.spawn(arbeiten)).collect();
         faeden.into_iter().flat_map(|f| f.join().unwrap()).collect()
-    })
+    });
+    (fehler, beginn.elapsed())
 }
 
 /// Alle Zustände in allen Fassungen, wie sie später geprüft werden, nur mit abgepausten Teilen.
 #[test]
 fn abgepauste_zustaende_stimmen_und_laufen_schnell_genug() {
-    let beginn = Instant::now();
     let fassungen = fassungen();
     assert_eq!(fassungen.len(), 87);
-    let fehler = verteilt(&fassungen, |name, art| {
+    let (fehler, dauer) = verteilt(&fassungen, |name, art| {
         let soll = vorlage::lesen(name, masse(art)).unwrap();
         let mut fenster = fenster(soll.fenster, art, abpausen, soll.teile.clone());
         fenster.run();
         let ist = aufgezeichnet(&fenster.ctx);
         let bild = fenster.render().unwrap();
-        bilder::ablegen("abgepaust", name, art, &bild);
+        bilder::ablegen("abgepaust", name, art, &bild, &[]);
         vergleichen(&soll.teile, &ist)
             .iter()
             .map(|a| format!("{name}-{art}: {a}"))
             .collect()
     });
     assert!(fehler.is_empty(), "{}", fehler.join("\n"));
-    let dauer = beginn.elapsed().as_secs_f32();
+    let dauer = dauer.as_secs_f32();
     println!("{} Fassungen in {dauer:.1} s", fassungen.len());
     assert!(dauer < 60.0, "{dauer:.1} s sind zu lang");
 }
@@ -399,7 +486,7 @@ fn kennung_steht_am_bauteil() {
     };
     let mut fenster = fenster(vec2(300.0, 200.0), "hell", zeichnen, beispiel::start());
     fenster.run();
-    assert_eq!(mitte(&fenster, "ja"), pos2(83.0, 57.0));
+    assert_eq!(mitte(&fenster, "ja"), Some(pos2(83.0, 57.0)));
     let knoten = fenster.root().children_recursive();
     let namen: Vec<_> = knoten.filter_map(|k| k.accesskit_node().label()).collect();
     assert!(namen.contains(&"Behalten".to_owned()), "{namen:?}");

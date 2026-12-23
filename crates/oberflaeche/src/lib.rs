@@ -1,7 +1,9 @@
 //! Farben, Bauteile und Ansichten. Liest und schreibt keine Dateien.
 
+pub mod ansicht;
 pub mod aufklapp;
 pub mod bewegung;
+pub mod bilder;
 pub mod eingabe;
 pub mod farben;
 pub mod flug;

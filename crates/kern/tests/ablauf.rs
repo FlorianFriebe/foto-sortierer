@@ -654,7 +654,7 @@ fn zeitraum_und_lage_filtern_die_fotos() {
 }
 
 #[test]
-fn nicht_gebautes_sagt_das_auch() {
+fn was_nur_aussen_geht_wird_weitergereicht() {
     let mut t = Test::gestartet();
     for befehl in [
         Befehl::VorgaengerUebernehmen,
@@ -667,11 +667,8 @@ fn nicht_gebautes_sagt_das_auch() {
         Befehl::ProtokollOeffnen,
         Befehl::AnCollageGeben,
     ] {
-        let auftraege = t.los(befehl);
-        assert!(matches!(
-            hinweise(&auftraege)[..],
-            [Hinweis::NochNichtGebaut(_)]
-        ));
+        let auftraege = t.los(befehl.clone());
+        assert_eq!(auftraege, [Auftrag::Aussen(Box::new(befehl))]);
     }
 }
 

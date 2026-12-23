@@ -1,0 +1,96 @@
+//! Ähnliche Fotos vergleichen.
+
+use std::collections::BTreeSet;
+
+use super::{Lauf, blaettern};
+use crate::auswahl::Entscheidung;
+use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::verlauf::{Schritt, setzen};
+use crate::zustand::{Ansicht, Vergleich};
+
+impl Lauf<'_> {
+    pub(super) fn befehl_vergleich(&mut self, befehl: Befehl) {
+        match befehl {
+            Befehl::VergleichOeffnen => self.vergleich_oeffnen(),
+            Befehl::VergleichWaehlen(foto) => {
+                if let Some(v) = &mut self.z.vergleich
+                    && v.fotos.contains(&foto)
+                    && !v.gewaehlt.remove(&foto)
+                {
+                    v.gewaehlt.insert(foto);
+                }
+            }
+            Befehl::VergleichGross(foto) => {
+                if let Some(v) = &mut self.z.vergleich {
+                    v.gross = foto.filter(|f| v.fotos.contains(f));
+                }
+            }
+            Befehl::VergleichBlaettern(schritt) => {
+                if let Some(v) = &mut self.z.vergleich {
+                    v.gross = blaettern(&v.fotos, v.gross.as_ref(), schritt);
+                }
+            }
+            Befehl::VergleichFertig => self.vergleich_fertig(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn vergleich_oeffnen(&mut self) {
+        if self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        let (Some(foto), Some(a)) = (self.aktuell(), self.z.aktiv()) else {
+            return;
+        };
+        let fotos: Vec<_> = self
+            .z
+            .aehnliche(a, &foto)
+            .into_iter()
+            .filter(|f| a.entscheidung(f).is_none())
+            .collect();
+        if fotos.len() < 2 {
+            return self.hinweis(Hinweis::KeineAehnlichen);
+        }
+        for foto in &fotos {
+            self.auftrag(Auftrag::Laden(foto.clone()));
+        }
+        self.z.werkzeug = None;
+        self.z.vollansicht = false;
+        self.z.vergleich = Some(Vergleich {
+            fotos,
+            gewaehlt: BTreeSet::new(),
+            gross: None,
+        });
+    }
+
+    pub(super) fn vergleich_fertig(&mut self) {
+        let Some(v) = self.z.vergleich.take_if(|v| !v.gewaehlt.is_empty()) else {
+            return;
+        };
+        let vorher = self.ja_zahl();
+        for foto in &v.gewaehlt {
+            self.vorschlag_festhalten(foto);
+        }
+        self.auswahl_und_bilder(|a| {
+            let phase = a.phase;
+            let gruppe = v
+                .fotos
+                .iter()
+                .map(|foto| {
+                    let entscheidung = if v.gewaehlt.contains(foto) {
+                        Entscheidung::Ja
+                    } else {
+                        Entscheidung::Nein
+                    };
+                    let vorher = setzen(a, foto, Some(entscheidung), false);
+                    Schritt::Entschieden { vorher, phase }
+                })
+                .collect();
+            a.verlauf.push(Schritt::Gruppe(gruppe));
+        });
+        self.ziel_pruefen(vorher);
+        if let Some(letztes) = v.fotos.last() {
+            self.weiter(letztes);
+        }
+    }
+}

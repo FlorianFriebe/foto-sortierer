@@ -13,7 +13,7 @@ use oberflaeche::{
     aufklapp::Aufklappfeld,
     kennung::{Merkmal, aufgezeichnet, aufzeichnen},
     rahmen::Fenster,
-    teile::{Knopf, Textfeld},
+    teile::{FertigesBild, Knopf, Sicht, Textfeld},
 };
 
 use crate::{beispiel, bilder, grafik, vergleich::vergleichen, vorlage};
@@ -55,7 +55,7 @@ impl Programm {
 }
 
 fn zeichnen(ui: &mut Ui, p: &mut Programm) {
-    let befehle = p.fenster.zeichnen(ui, &p.zustand);
+    let befehle = p.fenster.zeichnen(ui, &p.zustand, &Default::default());
     if p.probe {
         let lage = Rect::from_min_size(pos2(600.0, 600.0), vec2(200.0, 100.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(lage), |ui| {
@@ -181,7 +181,7 @@ fn kopfzeile_wie_in_der_vorlage() {
             let ist = nur_rahmen(aufgezeichnet(&h.ctx), start);
             let soll = nur_rahmen(soll.teile, start);
             assert!(soll.len() >= 4, "{name}-{art}: {}", soll.len());
-            bilder::ablegen("rahmen", name, art, &h.render().unwrap());
+            bilder::ablegen("rahmen", name, art, &h.render().unwrap(), &[]);
             fehler.extend(
                 vergleichen(&soll, &ist)
                     .into_iter()
@@ -210,10 +210,9 @@ fn schneller_wechsel_hinterlaesst_keine_reste() {
     let mut h = fenster("aussuchen");
     h.state_mut().probe = true;
     h.run_steps(2);
-    let foto = oberflaeche::flug::Foto {
-        bild: egui::load::SizedTexture::new(egui::TextureId::default(), [300.0, 200.0]),
-        ausschnitt: Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-    };
+    let textur = egui::load::SizedTexture::new(egui::TextureId::default(), [300.0, 200.0]);
+    let alles = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    let foto = FertigesBild::neu(textur, Sicht::neu(textur.size, alles));
     let ansichten = [Ansicht::Ansehen, Ansicht::Ordner, Ansicht::Aussuchen];
     for (i, ansicht) in ansichten.into_iter().cycle().take(30).enumerate() {
         let ctx = h.ctx.clone();
@@ -306,11 +305,20 @@ fn enter_drueckt_den_gewaehlten_knopf_und_pfeile_entscheiden_weiter() {
         [Befehl::Entscheiden(Entscheidung::Ja)],
         "Pfeile springen nicht zwischen Knöpfen"
     );
-    let gewaehlt = h.root().children_recursive().find_map(|k| {
-        let knoten = k.accesskit_node();
-        (knoten.is_focused()).then(|| knoten.author_id().map(str::to_owned))?
-    });
-    assert_eq!(gewaehlt.as_deref(), Some("heim"));
+    let gewaehlt = |h: &Harness<'_, Programm>| {
+        h.root().children_recursive().find_map(|k| {
+            let knoten = k.accesskit_node();
+            (knoten.is_focused()).then(|| knoten.author_id().map(str::to_owned))?
+        })
+    };
+    // Die Kopfzeile kommt nach dem Inhalt
+    for _ in 0..40 {
+        if gewaehlt(&h).as_deref() == Some("heim") {
+            break;
+        }
+        druecken(&mut h, Key::Tab);
+    }
+    assert_eq!(gewaehlt(&h).as_deref(), Some("heim"));
     druecken(&mut h, Key::Enter);
     assert_eq!(h.state().befehle.last(), Some(&Befehl::Startseite));
     assert!(!h.state().befehle.contains(&Befehl::WerkzeugSchliessen));
@@ -328,7 +336,7 @@ fn eine_meldung_zur_zeit_und_rueckgaengig_nur_solange_es_passt() {
         .ausfuehren(&ctx, Befehl::BildEntfernen(foto.clone()));
     h.run_steps(60);
     assert!(text(&h, "Entfernt."));
-    bilder::ablegen("meldung", "ansehen", "hell", &h.render().unwrap());
+    bilder::ablegen("meldung", "ansehen", "hell", &h.render().unwrap(), &[]);
     let toast = lage(&h, "toast bar").unwrap();
     assert!((toast.bottom() - (768.0 - 98.0)).abs() < 1.0);
     assert!((toast.center().x - 640.0).abs() < 1.0);

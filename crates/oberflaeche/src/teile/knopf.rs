@@ -384,7 +384,7 @@ fn tastenmasse(klein: bool) -> (f32, f32, f32, f32) {
     }
 }
 
-fn tastenbreite(ui: &Ui, wort: &str, klein: bool) -> f32 {
+pub(super) fn tastenbreite(ui: &Ui, wort: &str, klein: bool) -> f32 {
     let (hoehe, innen, _, groesse) = tastenmasse(klein);
     let inhalt = if pfeil(wort).is_some() {
         groesse + if klein { 0.0 } else { 1.0 }
@@ -403,7 +403,7 @@ fn pfeil(wort: &str) -> Option<f32> {
     }
 }
 
-fn taste_in(
+pub(super) fn taste_in(
     ui: &Ui,
     maler: &Painter,
     ort: Pos2,
@@ -440,6 +440,12 @@ fn taste_in(
             merkmal.text(wort, groesse, Schnitt::Halbfett, farbe)
         }
     });
+    if pfeil(wort).is_some() {
+        melden(ui.ctx(), || {
+            let groesse = Vec2::splat(groesse + if klein { 0.0 } else { 1.0 });
+            Merkmal::neu("symbol", Rect::from_center_size(lage.center(), groesse))
+        });
+    }
     lage
 }
 
@@ -448,26 +454,39 @@ pub struct Werkzeugknopf<'a> {
     teil: &'a str,
     text: &'a str,
     symbol: Symbol,
-    taste: &'a str,
-    an: bool,
+    taste: Option<&'a str>,
+    an: Option<bool>,
     geaendert: bool,
+    gedrueckt: bool,
+    ohne_namen: bool,
+    winkel: f32,
+    groesse: f32,
 }
 
 impl<'a> Werkzeugknopf<'a> {
-    pub fn neu(teil: &'a str, text: &'a str, symbol: Symbol, taste: &'a str) -> Self {
+    pub fn neu(teil: &'a str, text: &'a str, symbol: Symbol) -> Self {
         Self {
             teil,
             text,
             symbol,
-            taste,
-            an: false,
+            taste: None,
+            an: None,
             geaendert: false,
+            gedrueckt: false,
+            ohne_namen: false,
+            winkel: 0.0,
+            groesse: 1.0,
         }
     }
 
-    /// Das Werkzeug ist offen.
+    pub fn taste(mut self, taste: Option<&'a str>) -> Self {
+        self.taste = taste;
+        self
+    }
+
+    /// Ob das Werkzeug offen ist. Ohne diese Angabe wirkt der Knopf nur einmal, wie „Drehen“.
     pub fn an(mut self, an: bool) -> Self {
-        self.an = an;
+        self.an = Some(an);
         self
     }
 
@@ -476,29 +495,64 @@ impl<'a> Werkzeugknopf<'a> {
         self.geaendert = geaendert;
         self
     }
-}
 
-impl Widget for Werkzeugknopf<'_> {
-    fn ui(self, ui: &mut Ui) -> Response {
-        let Aussehen { farben, tasten, .. } = Aussehen::von(ui.ctx());
-        let (vorn, neben) = match (self.an, self.geaendert) {
-            (true, _) => (farben.aufaw, farben.aufaw),
-            (false, true) => (farben.akz, farben.akz),
-            (false, false) => (farben.text, farben.leise),
-        };
+    /// Sieht gedrückt aus, weil gerade seine Taste gedrückt wurde.
+    pub fn gedrueckt(mut self, gedrueckt: bool) -> Self {
+        self.gedrueckt = gedrueckt;
+        self
+    }
+
+    /// Nur das Symbol. Der Name steht dann im Hinweis.
+    pub fn ohne_namen(mut self, ohne: bool) -> Self {
+        self.ohne_namen = ohne;
+        self
+    }
+
+    /// Dreht das Symbol im Uhrzeigersinn und macht es um den Faktor größer.
+    pub fn form(mut self, winkel: f32, groesse: f32) -> Self {
+        (self.winkel, self.groesse) = (winkel, groesse);
+        self
+    }
+
+    fn wort(&self) -> &'a str {
+        if self.ohne_namen { "" } else { self.text }
+    }
+
+    fn schrift(&self, farbe: Color32) -> Schrift {
         let schnitt = if self.geaendert {
             Schnitt::Halbfett
         } else {
             Schnitt::Mittel
         };
-        let schrift = Schrift::neu(KLEIN, schnitt, neben);
-        let breite = 68.0_f32.max(schrift.breite(ui, self.text) + 12.0);
-        let (_, lage) = ui.allocate_space(vec2(breite, 54.0));
-        let info = WidgetInfo::selected(Role::Button, ui.is_enabled(), self.an, self.text);
-        let antwort = taster(ui, self.teil, lage, Sense::click(), info);
-        let stand = Stand::von(ui.ctx(), &antwort);
+        Schrift::neu(KLEIN, schnitt, farbe)
+    }
 
-        let fuellung = if self.an {
+    /// So breit wird er. Damit lässt sich eine Reihe rechts ausrichten.
+    pub fn breite(&self, ui: &Ui) -> f32 {
+        68.0_f32.max(self.schrift(Color32::BLACK).breite(ui, self.wort()) + 12.0)
+    }
+}
+
+impl Widget for Werkzeugknopf<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let Aussehen { farben, tasten, .. } = Aussehen::von(ui.ctx());
+        let an = self.an == Some(true);
+        let (vorn, neben) = match (an, self.geaendert) {
+            (true, _) => (farben.aufaw, farben.aufaw),
+            (false, true) => (farben.akz, farben.akz),
+            (false, false) => (farben.text, farben.leise),
+        };
+        let (schrift, wort, breite) = (self.schrift(neben), self.wort(), self.breite(ui));
+        let (_, lage) = ui.allocate_space(vec2(breite, 54.0));
+        let info = match self.an {
+            Some(an) => WidgetInfo::selected(Role::Button, ui.is_enabled(), an, self.text),
+            None => WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.text),
+        };
+        let antwort = taster(ui, self.teil, lage, Sense::click(), info);
+        let mut stand = Stand::von(ui.ctx(), &antwort);
+        stand.gedrueckt |= self.gedrueckt;
+
+        let fuellung = if an {
             farben.aw
         } else if stand.gedrueckt {
             farben.druck
@@ -526,23 +580,44 @@ impl Widget for Werkzeugknopf<'_> {
                 }
             });
             let mitte = pos2(lage.center().x, lage.top() + 19.0);
-            Bild::Symbol(self.symbol).zeichnen(ui, maler, mitte, 20.0, vorn);
-            // Einen Punkt höher als gerechnet: Der Browser rundet hier ab
-            let kasten =
-                Rect::from_min_size(pos2(lage.left(), lage.top() + 32.0), vec2(breite, 16.0));
-            schrift.schreiben(ui, maler, kasten, Align::Center, self.text);
-            if tasten {
+            let groesse = SYMBOL * self.groesse;
+            let zeichen = self.symbol;
+            symbol(maler, mitte, groesse, zeichen, false, self.winkel, vorn);
+            melden(ui.ctx(), || {
+                let platz = Rect::from_center_size(mitte, Vec2::splat(groesse));
+                Merkmal::neu("symbol", platz)
+            });
+            if !wort.is_empty() {
+                // Einen Punkt höher als gerechnet: Der Browser rundet hier ab
+                let ecke = pos2(lage.left(), lage.top() + 32.0);
+                let kasten = Rect::from_min_size(ecke, vec2(breite, 16.0));
+                schrift.schreiben(ui, maler, kasten, Align::Center, wort);
+            }
+            // Selbst vergebene Tasten können lang sein. Dann steht die Taste nur im Hinweis
+            let frei = (breite - SYMBOL) / 2.0 - 3.0;
+            let taste = self.taste.filter(|_| tasten);
+            if let Some(taste) = taste.filter(|t| tastenbreite(ui, t, true) <= frei) {
                 let ort = lage.right_top() + vec2(-3.0, 3.0);
-                let farbe = if self.an { farben.aufaw } else { farben.leise };
-                taste_in(ui, maler, ort, Align2::RIGHT_TOP, self.taste, true, farbe);
+                let farbe = if an { farben.aufaw } else { farben.leise };
+                taste_in(ui, maler, ort, Align2::RIGHT_TOP, taste, true, farbe);
             }
         });
         if stand.tastatur {
             fokusring(ui, lage, ecken, 2.0);
         }
+        if self.ohne_namen {
+            let hinweis = match self.taste {
+                Some(taste) => format!("{} ({taste})", self.text),
+                None => self.text.to_owned(),
+            };
+            return mit_hinweis(antwort, false, self.text, Some(&hinweis));
+        }
         antwort
     }
 }
+
+/// Größe der Symbole in der unteren Leiste
+const SYMBOL: f32 = 20.0;
 
 /// Plus und Minus am Zahlenfeld, etwas stärker beim Drücken.
 pub(super) fn kleiner_knopf(

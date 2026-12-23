@@ -1,8 +1,12 @@
 //! Beispieldaten des Prototyps: 14 Fotos, 4 Ordner, zwei Auswahlen. Und der Weg zu jedem Zustand.
 
+#![allow(clippy::unwrap_used)] // auch im Beispiel
+
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use chrono::{NaiveDate, NaiveDateTime};
+use egui::{ColorImage, Context};
 use kern::{
     anwenden,
     auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl, Rahmen, TextTeil},
@@ -10,6 +14,7 @@ use kern::{
     einstellungen::Einstellungen,
     zustand::{Ansicht, Bereich, FotoInfo, Werkzeug, Zeit, Zustand},
 };
+use oberflaeche::bilder::{Bilder, Fassung};
 
 const ORDNER: [(&str, &str); 4] = [
     ("D:\\Fotos\\Urlaub\\Sommer am Meer", "Cinque Terre"),
@@ -44,8 +49,24 @@ const NOTIZ: &str =
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handgriff {
     Klick(&'static str),
+    /// Maus darauf stehen lassen
+    Zeigen(&'static str),
     /// drücken, ziehen und gedrückt lassen
     Ziehen(&'static str, [f32; 2]),
+}
+
+/// Alle Zustände, die es als Vorlage gibt.
+pub fn namen() -> Vec<String> {
+    let ordner = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/zustaende");
+    let mut namen: Vec<_> = std::fs::read_dir(ordner)
+        .unwrap()
+        .filter_map(|datei| {
+            let name = datei.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix("-hell.json").map(str::to_owned)
+        })
+        .collect();
+    namen.sort();
+    namen
 }
 
 /// Ausgangslage eines Zustands: was `kern` weiß und was danach noch in der Oberfläche passiert.
@@ -96,6 +117,59 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/design/prototyp/bilder")
         .join(format!("{}.jpg", FOTOS[nummer].1))
+}
+
+type Fassungen = [(Fassung, Arc<ColorImage>); 2];
+
+/// Alle Beispielfotos im Arbeitsspeicher. Gelesen werden sie nur einmal.
+fn gelesen() -> &'static [Fassungen] {
+    static GELESEN: OnceLock<Vec<Fassungen>> = OnceLock::new();
+    GELESEN.get_or_init(|| {
+        (0..FOTOS.len())
+            .map(|i| {
+                let bild = image::open(bilddatei(i)).unwrap().into_rgb8();
+                let blass = bild::vorschau::dahinter(&bild, 0.35, true);
+                // Eins für beide Größen spart Zeit
+                [(Fassung::Klein, bild), (Fassung::Dahinter, blass)].map(|(art, bild)| {
+                    let groesse = [bild.width() as usize, bild.height() as usize];
+                    (art, Arc::new(ColorImage::from_rgb(groesse, bild.as_raw())))
+                })
+            })
+            .collect()
+    })
+}
+
+/// Die Beispielfotos, wie die Arbeiter sie liefern würden, alle auf einmal.
+#[allow(dead_code, reason = "der Vergleich lädt nur, was zu sehen ist")]
+pub fn bilder(ctx: &Context) -> Bilder {
+    let mut bilder = Bilder::default();
+    for (i, fassungen) in gelesen().iter().enumerate() {
+        let id = foto(i).id;
+        for (art, bild) in fassungen {
+            bilder.setzen(ctx, &id, *art, bild.clone());
+        }
+    }
+    bilder
+}
+
+/// Legt ab, wonach die Ansicht beim letzten Zeichnen gefragt hat. `false`, wenn nichts fehlte.
+///
+/// Alle Fotos für jedes Fenster hochzuladen, dauert ohne Grafikkarte unter Windows je nach
+/// Prozessor mehrere Sekunden.
+#[allow(dead_code, reason = "nur für den Vergleich")]
+pub fn nachladen(ctx: &Context, bilder: &mut Bilder) -> bool {
+    let mut neu = false;
+    for (id, art) in bilder.gebraucht() {
+        let nummer = (0..FOTOS.len()).find(|i| foto(*i).id == id);
+        let fassungen = nummer.map_or(&[][..], |i| &gelesen()[i][..]);
+        if let Some((_, bild)) = fassungen.iter().find(|(a, _)| *a == art)
+            && !bilder.da(&id, art)
+        {
+            bilder.setzen(ctx, &id, art, bild.clone());
+            neu = true;
+        }
+    }
+    neu
 }
 
 fn fotos_in(ordner: usize) -> Vec<FotoInfo> {
@@ -172,7 +246,7 @@ pub fn start() -> Zustand {
 
 /// Derselbe Weg wie in tools/design/referenz.js.
 pub fn ausgang(zustand: &str) -> Option<Ausgang> {
-    use Handgriff::{Klick, Ziehen};
+    use Handgriff::{Klick, Zeigen, Ziehen};
     use Werkzeug::{Anpassen, Text, Zuschnitt};
 
     let weiter = || Befehl::Weitermachen(AuswahlId("Wohnzimmer".into()));
@@ -274,12 +348,12 @@ pub fn ausgang(zustand: &str) -> Option<Ausgang> {
             .concat(),
             vec![],
         ),
-        "einstellungen-aussehen" => (einst(Bereich::Aussehen), vec![]),
-        "einstellungen-bedien" => (einst(Bereich::Bedienung), vec![]),
-        "einstellungen-hilfe" => (einst(Bereich::SoGehts), vec![]),
-        "einstellungen-tasten" => (einst(Bereich::Tasten), vec![]),
-        "einstellungen-neue" => (einst(Bereich::NeueAuswahlen), vec![]),
-        "einstellungen-ueber" => (einst(Bereich::Ueber), vec![]),
+        "einstellungen-aussehen" => (einst(Bereich::Aussehen), vec![Zeigen("ek:aussehen")]),
+        "einstellungen-bedien" => (einst(Bereich::Bedienung), vec![Zeigen("ek:bedien")]),
+        "einstellungen-hilfe" => (einst(Bereich::SoGehts), vec![Zeigen("ek:hilfe")]),
+        "einstellungen-tasten" => (einst(Bereich::Tasten), vec![Zeigen("ek:tasten")]),
+        "einstellungen-neue" => (einst(Bereich::NeueAuswahlen), vec![Zeigen("ek:neue")]),
+        "einstellungen-ueber" => (einst(Bereich::Ueber), vec![Zeigen("ek:ueber")]),
         _ => return None,
     };
 

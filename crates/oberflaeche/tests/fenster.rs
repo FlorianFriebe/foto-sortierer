@@ -16,7 +16,7 @@ fn fenster_zeigt_den_namen_und_laesst_sich_als_bild_rechnen() {
         .with_context_setup(|ctx| oberflaeche::einrichten(ctx, Default::default()))
         .renderer(grafik::rechner())
         .build_ui(move |ui| {
-            rahmen.zeichnen(ui, &zustand);
+            rahmen.zeichnen(ui, &zustand, &Default::default());
         });
     fenster.run();
     fenster.get_by_label(oberflaeche::NAME);

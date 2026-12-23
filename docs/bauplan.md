@@ -24,7 +24,7 @@ Die einzelnen Arbeitspakete sind [Issues](https://github.com/FlorianFriebe/foto-
 | HEIC, AVIF | Windows (WIC) über windows | 0.101 |
 | Aufnahmedaten | kamadak-exif | 0.6 |
 | Text aufs Bild | parley, swash, hypher (nur Deutsch) | 0.14, 0.2, 0.1 |
-| Nebenläufig rechnen | rayon, crossbeam-channel | 1, 0.5 |
+| Nebenläufig rechnen | rayon, Kanäle aus `std` | 1 |
 | Dateien | serde, serde_json, tempfile | 1, 1, 3 |
 | Datum und Uhrzeit | chrono | 0.4 |
 | Dateiauswahl | rfd | 0.18 |
@@ -70,6 +70,34 @@ Eingabe → Befehl → kern::anwenden(&mut Zustand, Befehl) → Vec<Auftrag> →
 - Die Oberfläche ruft dafür `app::arbeiter::Arbeiter::befehl` und einmal je Bild `verarbeiten` auf. Zurück kommt, was nur das Fenster tun kann, etwa Dialoge und Hinweise.
 - `Auftrag` geht an die Arbeiter: `Laden`, `Vorschau`, `Abgleichen`, `StandSichern`, `Auswerten`.
 - Die Oberfläche hält nur, was zum Zeichnen gehört: laufende Bewegungen, Rollstand, offene Aufklappfelder.
+
+### So sieht ein Teil aus
+
+Jede Ansicht besteht aus Teilen, je eine Datei in `crates/oberflaeche/src/ansicht`. Alle haben dieselbe Form: Zustand lesen, zeichnen, `Befehl` melden.
+Das Gerüst ruft sie schon an ihrem Platz auf, ein Paket füllt nur noch seine Dateien. Beispiel, ein Knopf für die Vorschauleiste:
+
+```rust
+/// Platz: unten links.
+pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    let an = blatt.z.einstellungen.aussehen.vorschauleiste;         // Zustand lesen
+    let knopf = Knopf::neu("leiste", "Vorschauleiste")              // Kennung aus der Vorlage, Text
+        .symbol(Symbol::Bilder)
+        .art(Art::Feld)
+        .an(an);
+    if ui.add(knopf).clicked() {                                    // zeichnen
+        blatt.befehl(Befehl::VorschauleisteUmschalten);             // melden, ausgeführt wird nach dem Zeichnen
+    }
+}
+```
+
+- **Platz** ist `ui.max_rect()`. `ansicht::an` gibt einem Teil einen anderen.
+- **Bauteile** stehen in `oberflaeche::teile`, alle zu sehen mit `cargo run -p oberflaeche --example teile`. Sie melden der Referenzprüfung Kennung, Lage, Farben und Text selbst. Was von Hand gemalt wird, meldet sich mit `kennung::melden`.
+- **Bilder** gibt `blatt.bilder.holen(foto, Fassung::…)`. Fehlt ein Vorschaubild, wird es dadurch geladen und erscheint von selbst.
+- **Merken** darf ein Teil nur, was zum Zeichnen gehört, im Speicher von egui (`ui.data_mut`). Alles andere steht im Zustand.
+- **Größer als ein Teil:** Fotos, die zwischen Ansichten gleiten, laufen über `blatt.fluege`, Aufgeklapptes über `aufklapp::Aufklappfeld`.
+
+Dahinter geht es ebenso geteilt weiter: `kern/src/anwenden/<bereich>.rs` führt den Befehl aus, `app/src/auftraege/<bereich>.rs` erledigt, was nur außerhalb geht, etwa Dialoge.
+Solche Befehle reicht `kern` als `Auftrag::Aussen` weiter. Was dauert, läuft mit `Rueckweg::im_hintergrund` und meldet sich mit einem Befehl zurück.
 
 ### Datenmodell in `kern`
 
@@ -166,8 +194,16 @@ denselben Beispielfotos her und vergleicht:
 - **Text** genau,
 - fehlende und überzählige Bauteile sind Fehler.
 
-Abweichungen mit Grund stehen einzeln in `crates/oberflaeche/tests/ausnahmen.toml`, je mit einem Satz. Zusätzlich entsteht ein Bild mit Vorlage, Nachbau und Unterschied nebeneinander, am Prüflauf als „Vergleich-mit-der-Vorlage“.
-Wer eine Ansicht baut, trägt sie in `nachbau` in `crates/oberflaeche/tests/referenz/main.rs` ein und streicht sie aus `offen.txt` daneben.
+Die Prüfung ist nach Paketen geteilt, alles unter `crates/oberflaeche/tests`:
+
+- `referenz/bereiche.toml` ordnet jeden Behälter der Vorlage, zum Beispiel `bar unten dock` oder `pop`, genau einem Paket zu. Dazu gehört alles, was darin liegt.
+- `referenz/offen/<paket>.txt` nennt Zustand und Behälter, die noch fehlen. Sie werden nicht verglichen und sind im Bild grau. **Ein Paket ist fertig, wenn seine Datei gelöscht ist.** Zum Ausprobieren reicht es, einzelne Zeilen zu streichen.
+- `ausnahmen/<paket>.toml` nennt Abweichungen mit Grund, je mit einem Satz.
+
+Zusätzlich entsteht ein Bild mit Vorlage, Nachbau und Unterschied nebeneinander, am Prüflauf als „Vergleich-mit-der-Vorlage“.
+Lokal liegt es in `target/referenz/zustaende`.
+
+Jeder Zustand lässt sich auch als echtes Fenster öffnen und bedienen: `cargo run -p oberflaeche --example zustand -- zuschnitt-quer`, dazu `dunkel` oder `klein`.
 
 ### Schutz der Originale
 

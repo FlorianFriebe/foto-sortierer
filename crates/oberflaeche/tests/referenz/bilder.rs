@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use image::{RgbaImage, imageops};
+use egui::Rect;
+use image::{GrayImage, Luma, Rgba, RgbaImage, imageops};
 
 use crate::vorlage::{self, TITELLEISTE};
 
@@ -46,10 +47,36 @@ fn unterschied(a: &RgbaImage, b: &RgbaImage) -> RgbaImage {
     RgbaImage::from_raw(a.width(), a.height(), punkte).unwrap()
 }
 
-/// Legt das Vergleichsbild unter `target/referenz/<ordner>` ab.
-pub fn ablegen(ordner: &str, zustand: &str, art: &str, nachbau: &RgbaImage) {
-    let soll = vorlage(zustand, art).unwrap();
-    nebeneinander(ordner, &format!("{zustand}-{art}"), &soll, nachbau);
+/// Legt das Vergleichsbild unter `target/referenz/<ordner>` ab. `felder` geht von unten nach oben:
+/// Was dort noch offen ist, wird in Vorlage und Nachbau gleich grau, alles andere bleibt zu sehen.
+pub fn ablegen(
+    ordner: &str,
+    zustand: &str,
+    art: &str,
+    nachbau: &RgbaImage,
+    felder: &[(Rect, bool)],
+) {
+    let mut soll = vorlage(zustand, art).unwrap();
+    let mut nachbau = nachbau.clone();
+    let (breite, hoehe) = soll.dimensions();
+    let mut grau = GrayImage::new(breite, hoehe);
+    for (lage, offen) in felder {
+        let x = lage.min.x.max(0.0) as u32..(lage.max.x.ceil().max(0.0) as u32).min(breite);
+        let y = lage.min.y.max(0.0) as u32..(lage.max.y.ceil().max(0.0) as u32).min(hoehe);
+        for y in y {
+            for x in x.clone() {
+                grau.put_pixel(x, y, Luma([u8::from(*offen)]));
+            }
+        }
+    }
+    for bild in [&mut soll, &mut nachbau] {
+        for (punkt, offen) in bild.pixels_mut().zip(grau.pixels()) {
+            if offen.0[0] == 1 {
+                *punkt = Rgba([170, 170, 170, 255]);
+            }
+        }
+    }
+    nebeneinander(ordner, &format!("{zustand}-{art}"), &soll, &nachbau);
 }
 
 /// Vorlage, Nachbau und Unterschied als ein Bild. Gibt den Anteil der Punkte zurück, die abweichen.

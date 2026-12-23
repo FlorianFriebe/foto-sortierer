@@ -19,7 +19,9 @@ eframe.workspace = true
 image.workspace = true
 kern.workspace = true
 oberflaeche.workspace = true
+rfd.workspace = true
 system.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 chrono.workspace = true

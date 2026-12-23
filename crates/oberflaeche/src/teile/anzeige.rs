@@ -3,11 +3,10 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use egui::{
-    Color32, Id, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo,
+    Color32, Id, Rect, Response, Role, Sense, Stroke, Ui, Vec2, Widget, WidgetInfo,
     emath::Rot2,
-    epaint::{CircleShape, Mesh, PathShape, RectShape, Vertex},
-    load::SizedTexture,
-    pos2, vec2,
+    epaint::{CircleShape, PathShape, RectShape},
+    vec2,
 };
 
 use crate::{
@@ -15,6 +14,7 @@ use crate::{
     bewegung::{Uebergang, bewegt},
     farben::rund,
     kennung::{Merkmal, melden},
+    teile::FertigesBild,
 };
 
 /// Balken, der sich füllt.
@@ -137,60 +137,11 @@ impl Widget for Ring<'_> {
     }
 }
 
-/// Ausschnitt eines Fotos, der ein Feld ohne Verzerrung füllt.
-fn fuellend(foto: Vec2, feld: Vec2) -> Rect {
-    let faktor = (feld.x / foto.x).max(feld.y / foto.y);
-    Rect::from_center_size(pos2(0.5, 0.5), feld / (foto * faktor))
-}
-
-/// Foto mit runden Ecken, um seine Mitte gedreht. `RectShape` dreht nur den Umriss, nicht das Bild.
-pub(crate) fn gedrehtes_foto(
-    foto: &SizedTexture,
-    uv: Rect,
-    lage: Rect,
-    ecken: f32,
-    drehung: Rot2,
-) -> Mesh {
-    const JE_ECKE: usize = 8;
-    /// weicher Rand
-    const WEICH: f32 = 0.5;
-    let mut netz = Mesh::with_texture(foto.id);
-    let halb = lage.size() / 2.0 - Vec2::splat(ecken);
-    let mut punkt = |ort: Vec2, farbe: Color32| {
-        netz.vertices.push(Vertex {
-            pos: lage.center() + drehung * ort,
-            uv: uv.min + (ort / lage.size() + Vec2::splat(0.5)) * uv.size(),
-            color: farbe,
-        });
-    };
-    punkt(Vec2::ZERO, Color32::WHITE);
-    for (ecke, seite) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
-        .into_iter()
-        .enumerate()
-    {
-        for i in 0..=JE_ECKE {
-            let richtung = Vec2::angled((ecke as f32 + i as f32 / JE_ECKE as f32) * FRAC_PI_2);
-            let mitte = halb * Vec2::from(seite);
-            punkt(mitte + richtung * (ecken - WEICH), Color32::WHITE);
-            punkt(mitte + richtung * (ecken + WEICH), Color32::TRANSPARENT);
-        }
-    }
-    let anzahl = 4 * (JE_ECKE as u32 + 1);
-    for i in 0..anzahl {
-        let (innen, aussen) = (1 + 2 * i, 2 + 2 * i);
-        let danach = 1 + 2 * ((i + 1) % anzahl);
-        netz.add_triangle(0, innen, danach);
-        netz.add_triangle(innen, aussen, danach);
-        netz.add_triangle(aussen, danach + 1, danach);
-    }
-    netz
-}
-
 /// Bis zu drei Fotos übereinander, wie Karten in der Hand.
 #[derive(Clone, Copy, Debug)]
 pub struct Faecher<'a> {
     teil: &'a str,
-    fotos: &'a [SizedTexture],
+    fotos: &'a [FertigesBild],
     breite: f32,
     ruhe: Faltung,
     offen: Faltung,
@@ -207,7 +158,7 @@ struct Faltung {
 
 impl<'a> Faecher<'a> {
     /// `ueberfahren` gilt für die Karte, auf der er liegt. `breite` ist die eines Fotos.
-    pub fn neu(teil: &'a str, fotos: &'a [SizedTexture], breite: f32, ueberfahren: bool) -> Self {
+    pub fn neu(teil: &'a str, fotos: &'a [FertigesBild], breite: f32, ueberfahren: bool) -> Self {
         Self {
             teil,
             fotos,
@@ -266,8 +217,9 @@ impl Widget for Faecher<'_> {
             let dunkel = Color32::from_black_alpha(0x40);
             maler.add(form(schatten, ecken, dunkel).with_blur_width(12.0));
             maler.add(form(blatt.expand(2.0), ecken + 2.0, farben.flaeche));
-            let uv = fuellend(foto.size, groesse);
-            maler.add(gedrehtes_foto(foto, uv, blatt, ecken, drehung));
+            let grad = (stelle * winkel).to_degrees();
+            let bild = foto.fuellend(groesse);
+            bild.malen(maler, blatt, ecken, grad, Color32::WHITE);
             melden(ui.ctx(), || {
                 let kasten = Rect::from_center_size(egui::Pos2::ZERO, groesse);
                 let kasten = kasten.rotate_bb(drehung);
@@ -278,31 +230,26 @@ impl Widget for Faecher<'_> {
     }
 }
 
-/// Fertiges Bild klein, überall gleich gezeichnet: zugeschnitten, mit runden Ecken.
+/// Fertiges Bild klein, überall gleich gezeichnet: zugeschnitten, mit Rand, Text und runden Ecken.
 #[derive(Clone, Copy, Debug)]
 pub struct KleinesBild<'a> {
     name: &'a str,
-    foto: SizedTexture,
-    ausschnitt: Rect,
+    bild: FertigesBild,
+    verhaeltnis: f32,
     ecken: f32,
     sinn: Sense,
 }
 
 impl<'a> KleinesBild<'a> {
-    pub fn neu(name: &'a str, foto: SizedTexture) -> Self {
+    /// `verhaeltnis` ist Breite durch Höhe. Was nicht hineinpasst, wird mittig abgeschnitten.
+    pub fn neu(name: &'a str, bild: FertigesBild, verhaeltnis: f32) -> Self {
         Self {
             name,
-            foto,
-            ausschnitt: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            bild,
+            verhaeltnis,
             ecken: 14.0,
             sinn: Sense::hover(),
         }
-    }
-
-    /// Sichtbarer Teil des Fotos, von 0 bis 1.
-    pub fn ausschnitt(mut self, ausschnitt: Rect) -> Self {
-        self.ausschnitt = ausschnitt;
-        self
     }
 
     /// Einstellung „Ecken der Fotos“: 0, 14 oder 28.
@@ -319,19 +266,13 @@ impl<'a> KleinesBild<'a> {
 
 impl Widget for KleinesBild<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let sichtbar = self.foto.size * self.ausschnitt.size();
         let breite = ui.available_width();
-        let groesse = vec2(breite, breite * sichtbar.y / sichtbar.x);
+        let groesse = vec2(breite, breite / self.verhaeltnis);
         let (lage, antwort) = ui.allocate_exact_size(groesse, self.sinn);
         antwort.widget_info(|| WidgetInfo::labeled(Role::Image, ui.is_enabled(), self.name));
-        let form = RectShape::filled(lage, rund(self.ecken), Color32::WHITE)
-            .with_texture(self.foto.id, self.ausschnitt);
-        ui.painter().add(Shape::Rect(form));
-        melden(ui.ctx(), || {
-            let ganz = groesse / self.ausschnitt.size();
-            let ecke = lage.min - self.ausschnitt.min.to_vec2() * ganz;
-            Merkmal::neu("foto", Rect::from_min_size(ecke, ganz))
-        });
+        let bild = self.bild.fuellend(groesse);
+        bild.malen(ui.painter(), lage, self.ecken, 0.0, Color32::WHITE);
+        melden(ui.ctx(), || Merkmal::neu("foto", bild.foto_lage(lage)));
         antwort
     }
 }

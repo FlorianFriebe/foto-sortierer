@@ -44,9 +44,9 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 
 | Nr. | Verhalten | Paket | fertig |
 |---|---|---|---|
-| S15 | Ja: Knopf, Taste, Wischen, Touchpad | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | |
-| S16 | Nein: wie S15 | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | |
-| S17 | Rückgängig unbegrenzt, auch nach Neustart | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | |
+| S15 | Ja: Knopf, Taste, Wischen, Touchpad | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | ✓ |
+| S16 | Nein: wie S15 | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | ✓ |
+| S17 | Rückgängig unbegrenzt, auch nach Neustart | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | ✓ |
 | S18 | Vorschauleiste: rollen, Klick springt, Höhe ziehen, einklappen, „Zum aktuellen Foto“ | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27) | |
 | S19 | Entschiedenes Foto ansehen und neu entscheiden. Die alte Entscheidung gilt bis dahin. | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27) | |
 | S20 | Rechte Maustaste auf der Vorschauleiste halten zeigt groß | [B26](https://github.com/FlorianFriebe/foto-sortierer/issues/27) | |
@@ -58,14 +58,14 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | N11 | Zähler mit Bilderstapel und Ring zur Zielmenge | [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) | |
 | N12 | Vollansicht zeigt nur das Foto, alle Gesten und Tasten gelten | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36) | |
 | N13 | Letzte Kontrolle: Bilder mit Hinweis gesammelt ansehen | [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38) | |
-| N14 | Weg bei Ja einstellbar: nach rechts oder zur Auswahl | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | |
+| N14 | Weg bei Ja einstellbar: nach rechts oder zur Auswahl | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | ✓ |
 
 ## Bearbeiten
 
 | Nr. | Verhalten | Paket | fertig |
 |---|---|---|---|
-| S26 | Drehen um 90°, R und Umschalt+R | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | |
-| S27 | Quer oder Hochkant, H | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | |
+| S26 | Drehen um 90°, R und Umschalt+R | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
+| S27 | Quer oder Hochkant, H | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
 | S28 | Ganz: ganzes Foto mit Rand, F | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
 | S29 | Ausschnitt verschieben, auch Doppeltippen und halten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
 | S30 | Ausschnitt vergrößern: Ecke, Rad, zwei Finger, + und −, Regler, 1- bis 8-fach | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |

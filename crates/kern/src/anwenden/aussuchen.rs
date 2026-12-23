@@ -1,0 +1,171 @@
+//! Aussuchen: entscheiden, zurücknehmen, springen.
+
+use super::Lauf;
+use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase};
+use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::verlauf::{self, Schritt, setzen};
+use crate::zustand::{Ansicht, Werkzeug, ist_offen};
+
+impl Lauf<'_> {
+    pub(super) fn befehl_aussuchen(&mut self, befehl: Befehl) {
+        match befehl {
+            Befehl::Entscheiden(entscheidung) => self.entscheiden(entscheidung),
+            Befehl::Rueckgaengig => self.rueckgaengig(),
+            Befehl::FotoZeigen(foto) => {
+                let bekannt = self
+                    .z
+                    .aktiv()
+                    .is_some_and(|a| self.z.fotos(a).iter().any(|f| f.id == foto));
+                if bekannt && self.z.aktuell() != Some(&foto) {
+                    self.z.vergleich = None;
+                    self.zeigen(Some(foto));
+                }
+            }
+            Befehl::ZuOrdnerSpringen(pfad) => self.zu_ordner(&pfad),
+            Befehl::Vollansicht(an)
+                if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
+            {
+                self.z.vollansicht = an;
+            }
+            _ => {}
+        }
+    }
+
+    /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
+    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist.
+    pub(super) fn vorschlag_festhalten(&mut self, foto: &FotoId) {
+        let Some(info) = self.z.foto(foto).filter(|f| f.breite > 0) else {
+            return;
+        };
+        let vorschlag = self.z.vorschlag(Some(info));
+        if let Some(a) = self.z.aktiv_mut() {
+            let stand = a.fotos.entry(foto.clone()).or_default();
+            stand.bearbeitung.get_or_insert(vorschlag);
+        }
+    }
+
+    pub(super) fn entscheiden(&mut self, entscheidung: Entscheidung) {
+        if self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        let Some(foto) = self.aktuell() else {
+            return;
+        };
+        let vorher = self.ja_zahl();
+        if entscheidung == Entscheidung::Ja {
+            self.vorschlag_festhalten(&foto);
+        }
+        let mut phase = Phase::Aussuchen;
+        self.auswahl_und_bilder(|a| {
+            phase = a.phase;
+            let zugeschnitten = phase == Phase::Zuschneiden && entscheidung == Entscheidung::Ja;
+            let vorher = setzen(a, &foto, Some(entscheidung), zugeschnitten);
+            a.verlauf.push(Schritt::Entschieden { vorher, phase });
+        });
+        self.ziel_pruefen(vorher);
+        let naechstes = self.weiter(&foto);
+        if naechstes.is_some()
+            && phase == Phase::Aussuchen
+            && self.z.werkzeug == Some(Werkzeug::Zuschnitt)
+            && !self.z.einstellungen.bedienung.zuschnitt_offen_lassen
+        {
+            self.z.werkzeug = None;
+        }
+    }
+
+    /// Geht zum nächsten offenen Foto und meldet einen neuen Ordner.
+    pub(super) fn weiter(&mut self, foto: &FotoId) -> Option<FotoId> {
+        let naechstes = self.z.aktiv().and_then(|a| self.z.naechstes(a, Some(foto)));
+        if let Some(naechstes) = &naechstes
+            && let Some(ordner) = self.z.ordner_von(naechstes)
+            && self.z.ordner_von(foto) != Some(ordner)
+        {
+            let name = OrdnerWahl::neu(ordner).name().to_owned();
+            self.hinweis(Hinweis::WeiterMitOrdner(name));
+        }
+        self.zeigen(naechstes.clone());
+        naechstes
+    }
+
+    pub(super) fn ja_zahl(&self) -> usize {
+        self.z.aktiv().map_or(0, |a| self.z.zahlen(a).ja)
+    }
+
+    /// Meldet die Zielmenge genau dann, wenn sie gerade erreicht wurde.
+    pub(super) fn ziel_pruefen(&mut self, vorher: usize) {
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        if let Some(ziel) = a.ziel
+            && a.phase == Phase::Aussuchen
+            && vorher < ziel as usize
+            && self.ja_zahl() >= ziel as usize
+        {
+            self.hinweis(Hinweis::ZielErreicht(ziel));
+        }
+    }
+
+    pub(super) fn rueckgaengig(&mut self) {
+        if self.z.vergleich.is_some() {
+            return;
+        }
+        let letzter = self.z.aktiv().and_then(|a| a.verlauf.last());
+        // in „Ansehen“ holt Rückgängig nur Entferntes zurück
+        let erlaubt = match self.z.ansicht {
+            Ansicht::Aussuchen => letzter.is_some(),
+            Ansicht::Ansehen => matches!(letzter, Some(Schritt::Entfernt { .. })),
+            Ansicht::Ordner => matches!(letzter, Some(Schritt::OrdnerZurueck { .. })),
+            Ansicht::Start => false,
+        };
+        if !erlaubt {
+            return self.hinweis(Hinweis::NichtsRueckgaengig);
+        }
+        let entfernt = match letzter {
+            Some(Schritt::Entfernt { vorher }) => Some(vorher.len()),
+            _ => None,
+        };
+        let mut foto = None;
+        self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
+        if let Some(anzahl) = entfernt {
+            self.hinweis(Hinweis::WiederDa(anzahl));
+        }
+        match (self.z.ansicht, foto) {
+            (Ansicht::Aussuchen, Some(foto)) => self.zeigen(Some(foto)),
+            (Ansicht::Aussuchen, None) => {
+                if let Some(foto) = self.aktuell() {
+                    self.auftrag(Auftrag::Vorschau(foto));
+                }
+            }
+            (_, foto) => {
+                // ist gerade alles entschieden, geht es beim Aussuchen hier weiter
+                self.auswahl(|a| {
+                    if a.aktuell.is_none() {
+                        a.aktuell = foto.filter(|f| ist_offen(a, f));
+                    }
+                });
+            }
+        }
+    }
+
+    pub(super) fn zu_ordner(&mut self, pfad: &str) {
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        let im_ordner = self.z.ids_im_ordner(pfad);
+        let fotos: Vec<_> = self
+            .z
+            .fotos(a)
+            .into_iter()
+            .map(|f| f.id.clone())
+            .filter(|id| im_ordner.contains(id))
+            .collect();
+        let ziel = fotos
+            .iter()
+            .find(|id| a.entscheidung(id).is_none())
+            .or(fotos.first())
+            .cloned();
+        if ziel.is_some() && ziel.as_ref() != self.z.aktuell() {
+            self.zeigen(ziel);
+        }
+    }
+}
