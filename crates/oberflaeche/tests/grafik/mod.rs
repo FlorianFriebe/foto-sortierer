@@ -80,6 +80,11 @@ impl TestRenderer for Rechner {
         let malen = uhr.elapsed().as_millis();
         let mut nach = (0, true);
         if bild.is_err() { nach = warten(100); bild = self.0.render(ctx, output); }
+        static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+        let seit = START.elapsed().as_secs_f32();
+        let speicher = GERAET.device.generate_allocator_report().map(|b| (b.total_allocated_bytes >> 20, b.total_reserved_bytes >> 20, b.allocations.len()));
+        let prozess = std::process::id();
+        println!("MESS seit {seit:.1} {prozess} speicher {speicher:?}");
         println!("MESS hochladen {vorher:?} zerlegen {zerlegen} malen {malen} danach {nach:?} formen {formen} netze {} dreiecke {ecken}", netz.len());
         bild
     }

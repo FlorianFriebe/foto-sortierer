@@ -65,13 +65,25 @@ jobs:
       - name: Messen
         shell: bash
         run: |
-          export MESS=1
           cargo test --locked -p oberflaeche --test referenz --no-run
-          lauf() { echo "=== $1"; date +%T; timeout 150 cargo test --locked -p oberflaeche --test referenz "${2:-gebaute}" -- --nocapture 2>&1 | grep -E "MESS|test result|panicked|Err" || true; date +%T; }
-          MESS_GETRENNT=1 lauf "getrennt"
+          cat > sonde.ps1 <<'E'
+          while ($true) {
+            $p = Get-Process referenz* -ErrorAction SilentlyContinue | Select-Object -First 1
+            $frei = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024
+            if ($p) { "SONDE {0:HH:mm:ss} arbeitssatz {1:n0} privat {2:n0} griffe {3} faeden {4} cpu {5:n0} frei {6:n0}" -f (Get-Date), ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB), $p.HandleCount, $p.Threads.Count, $p.CPU, $frei }
+            Start-Sleep 5
+          }
+          E
+          lauf() {
+            echo "=== $1"
+            powershell -File sonde.ps1 > sonde.txt & local s=$!
+            timeout 170 cargo test --locked -p oberflaeche --test referenz -- --nocapture $2 > lauf.txt 2>&1 || true
+            taskkill //F //IM "referenz*" > /dev/null 2>&1 || true
+            kill $s || true
+            grep -aE "MESS|test |panicked|Err" lauf.txt || true
+            cat sonde.txt
+          }
           lauf "allein"
           MESS_FREI=1 lauf "gleichzeitig"
-          MESS_OHNE=1 MESS_GETRENNT=1 lauf "ohne Fotos"
-          lauf "abgepaust" abgepauste
-          RAYON_NUM_THREADS=1 MESS_FREI=1 MESS_GETRENNT=1 lauf "gleichzeitig getrennt"
+          lauf "nacheinander" "--test-threads=1"
           exit 1 # nur Messung, gilt nie als bestanden
