@@ -119,32 +119,57 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
         .join(format!("{}.jpg", FOTOS[nummer].1))
 }
 
-/// Die Beispielfotos, wie die Arbeiter sie liefern würden. Gelesen werden sie nur einmal.
-pub fn bilder(ctx: &Context) -> Bilder {
-    type Fassungen = [(Fassung, Arc<ColorImage>); 2];
+type Fassungen = [(Fassung, Arc<ColorImage>); 2];
+
+/// Alle Beispielfotos im Arbeitsspeicher. Gelesen werden sie nur einmal.
+fn gelesen() -> &'static [Fassungen] {
     static GELESEN: OnceLock<Vec<Fassungen>> = OnceLock::new();
-    let gelesen = GELESEN.get_or_init(|| {
+    GELESEN.get_or_init(|| {
         (0..FOTOS.len())
             .map(|i| {
                 let bild = image::open(bilddatei(i)).unwrap().into_rgb8();
                 let blass = bild::vorschau::dahinter(&bild, 0.35, true);
+                // Eins für beide Größen spart Zeit
                 [(Fassung::Klein, bild), (Fassung::Dahinter, blass)].map(|(art, bild)| {
                     let groesse = [bild.width() as usize, bild.height() as usize];
                     (art, Arc::new(ColorImage::from_rgb(groesse, bild.as_raw())))
                 })
             })
             .collect()
-    });
+    })
+}
+
+/// Die Beispielfotos, wie die Arbeiter sie liefern würden, alle auf einmal.
+#[allow(dead_code, reason = "der Vergleich lädt nur, was zu sehen ist")]
+pub fn bilder(ctx: &Context) -> Bilder {
     let mut bilder = Bilder::default();
-    if std::env::var("MESS_OHNE").is_ok() { return bilder; }
-    for (i, fassungen) in gelesen.iter().enumerate() {
+    for (i, fassungen) in gelesen().iter().enumerate() {
         let id = foto(i).id;
-        // Eins für beide Größen spart Zeit
         for (art, bild) in fassungen {
             bilder.setzen(ctx, &id, *art, bild.clone());
         }
     }
     bilder
+}
+
+/// Legt ab, wonach die Ansicht beim letzten Zeichnen gefragt hat. `false`, wenn nichts fehlte.
+///
+/// Alle Fotos für jedes Fenster hochzuladen, dauert ohne Grafikkarte unter Windows je nach
+/// Prozessor mehrere Sekunden.
+#[allow(dead_code, reason = "nur für den Vergleich")]
+pub fn nachladen(ctx: &Context, bilder: &mut Bilder) -> bool {
+    let mut neu = false;
+    for (id, art) in bilder.gebraucht() {
+        let nummer = (0..FOTOS.len()).find(|i| foto(*i).id == id);
+        let fassungen = nummer.map_or(&[][..], |i| &gelesen()[i][..]);
+        if let Some((_, bild)) = fassungen.iter().find(|(a, _)| *a == art)
+            && !bilder.da(&id, art)
+        {
+            bilder.setzen(ctx, &id, art, bild.clone());
+            neu = true;
+        }
+    }
+    neu
 }
 
 fn fotos_in(ordner: usize) -> Vec<FotoInfo> {
