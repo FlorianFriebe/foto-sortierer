@@ -1,2 +1,7 @@
+ordner-ablage baum
+ordner-ablage info
 ordner-ablage karteR
+ordner-ablage los
+ordner-qualitaet info
 ordner-qualitaet karteR
+ordner-qualitaet los

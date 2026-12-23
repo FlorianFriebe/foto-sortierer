@@ -128,6 +128,11 @@ impl From<Hinweis> for Inhalt {
                 false,
             ),
             Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
+            Hinweis::RahmenEntfernt(name) => (
+                Bild::Symbol(Symbol::Rahmen),
+                format!("„{name}“ ist entfernt."),
+                false,
+            ),
             Hinweis::FormUngueltig => (
                 Bild::Symbol(Symbol::Zuschnitt),
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
@@ -326,4 +331,21 @@ fn zeichnen(
             (maus, gedrueckt)
         });
     antwort.inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wortlaut und Symbol wie `rfweg` im Prototyp.
+    #[test]
+    fn entfernter_rahmen_wird_gemeldet() {
+        let inhalt = Inhalt::from(Hinweis::RahmenEntfernt("Flur".into()));
+        let erwartet = Inhalt {
+            bild: Bild::Symbol(Symbol::Rahmen),
+            text: "„Flur“ ist entfernt.".into(),
+            ruecknehmbar: false,
+        };
+        assert_eq!(inhalt, erwartet);
+    }
 }

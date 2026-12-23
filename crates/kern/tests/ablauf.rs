@@ -597,6 +597,26 @@ fn neue_auswahl_beginnt_wie_zuletzt() {
 }
 
 #[test]
+fn rahmen_gehen_von_100_bis_20_000_pixel() {
+    let mut t = Test::gestartet();
+    for (eingabe, erwartet) in [
+        ((100, 20_000), (100, 20_000)),
+        ((20_000, 100), (20_000, 100)),
+        ((99, 20_001), (100, 20_000)),
+        ((20_001, 99), (20_000, 100)),
+        ((0, u32::MAX), (100, 20_000)),
+    ] {
+        let rahmen = Rahmen::neu("Test", eingabe.0, eingabe.1);
+        let erwartet = Rahmen::neu("Test", erwartet.0, erwartet.1);
+        t.los(Befehl::RahmenSetzen(rahmen.clone()));
+        assert_eq!(t.a().rahmen, erwartet, "{eingabe:?} gesetzt");
+        t.los(Befehl::RahmenMerken(rahmen));
+        assert_eq!(t.a().rahmen, erwartet, "{eingabe:?} gemerkt");
+        assert_eq!(t.z.einstellungen.rahmen, [erwartet], "{eingabe:?} gemerkt");
+    }
+}
+
+#[test]
 fn im_ziel_geloeschte_bilder_gelten_als_nein() {
     let mut t = Test::gestartet();
     let foto = t.z.aktuell().unwrap().clone();
