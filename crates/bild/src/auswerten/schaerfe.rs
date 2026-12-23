@@ -4,7 +4,8 @@
 use image::RgbImage;
 use rayon::prelude::*;
 
-const SEITE: u32 = 1024;
+/// Längere Seite, auf der gemessen wird. Größer muss das Foto dafür nicht geladen werden.
+pub const SEITE: u32 = 1024;
 /// Kacheln je Richtung. Gewertet wird das schärfste Viertel, damit ein
 /// absichtlich unscharfer Hintergrund nicht als verwackelt gilt.
 const KACHELN: usize = 8;

@@ -4,6 +4,7 @@
 //! Aufträge und gibt zurück, was nur das Fenster tun kann, etwa Dialoge und Hinweise.
 //! [`Arbeiter::verarbeiten`] holt fertige Ergebnisse ab, einmal je gezeichnetem Bild.
 
+mod aehnlich;
 mod schlange;
 mod schreiber;
 #[cfg(test)]
@@ -21,14 +22,16 @@ use ablage::ausgabe::{self, Bild};
 use ablage::orte::Orte;
 use ablage::stand::{Ablage, Takt, Was};
 use ablage::suche::Fund;
-use ablage::zwischen::{GRENZE, Gemerkt, Vorschau, Zwischen};
+use ablage::zwischen::{GRENZE, Gemerkt, Merkmal, Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
+use bild::auswerten::Urteil;
 use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
 use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
 
+use aehnlich::Aehnlich;
 use schlange::{Arbeit, Faeden, Schlange, Stufe, kopf};
 use schreiber::{Abgleich, Post, Schreiber};
 use werkstatt::Werkstatt;
@@ -56,8 +59,10 @@ enum Ergebnis {
         fund: io::Result<Fund>,
     },
     Angaben(Vec<(FotoId, Gemerkt)>),
-    /// Zu allen Fotos des Ordners sind die Angaben da.
-    OrdnerBereit(String),
+    /// Zu allen Fotos des Ordners sind die Angaben da, dazu was zum Vergleichen schon bekannt ist.
+    OrdnerBereit(String, HashMap<FotoId, Merkmal>),
+    Abdruck(FotoId, Option<u64>),
+    Schaerfe(FotoId, Option<f32>),
     Vorschaubild {
         foto: FotoId,
         bild: Result<Vorschau, Ladefehler>,
@@ -103,6 +108,8 @@ pub struct Arbeiter {
     davor: Option<FotoId>,
     vorschaubilder: HashMap<FotoId, Gemerktes>,
     zaehler: u64,
+    aehnlich: Aehnlich,
+    zwischen: Arc<Zwischen>,
     /// Auswahlen mit einem Ja, für das noch die Maße des Fotos fehlen
     unvollstaendig: BTreeSet<AuswahlId>,
     /// Auswahlen, deren Zielordner zuletzt nicht erreichbar war
@@ -129,10 +136,13 @@ impl Arbeiter {
         let werkstatt = Arc::new(werkstatt);
         let schlange = Arc::new(Schlange::default());
         let post = Arc::new(Post::default());
+        let aehnlich = Aehnlich::default();
+        let zwischen = Arc::new(Zwischen::neu(orte, GRENZE));
         let faeden = Faeden {
             schlange: schlange.clone(),
             werkstatt: werkstatt.clone(),
-            zwischen: Arc::new(Zwischen::neu(orte, GRENZE)),
+            zwischen: zwischen.clone(),
+            merkmale: aehnlich.sicherung.clone(),
             bote: bote.clone(),
         };
         faeden.starten(anzahl)?;
@@ -156,6 +166,8 @@ impl Arbeiter {
             davor: None,
             vorschaubilder: HashMap::new(),
             zaehler: 0,
+            aehnlich,
+            zwischen,
             unvollstaendig: BTreeSet::new(),
             gescheitert: BTreeSet::new(),
             stoerungen: BTreeMap::new(),
@@ -177,6 +189,10 @@ impl Arbeiter {
         let mut rest = Vec::new();
         while let Ok(ergebnis) = self.ergebnisse.try_recv() {
             rest.extend(self.einarbeiten(z, ergebnis, jetzt));
+        }
+        for meldung in self.aehnlich.ordnen(z, &self.schlange) {
+            let auftraege = anwenden(z, Befehl::Gemeldet(meldung), jetzt);
+            rest.extend(self.verteilen(z, auftraege));
         }
         self.sichern(z, jetzt.ms);
         rest
@@ -217,6 +233,17 @@ impl Arbeiter {
         self.vorschaubilder.get(id).map(|g| &g.bild)
     }
 
+    /// Vergleicht die Schärfe ähnlicher Fotos (S22). Leer, solange sie noch ermittelt wird.
+    pub fn urteile(&self, fotos: &[FotoId]) -> Vec<Urteil> {
+        self.aehnlich.urteile(fotos)
+    }
+
+    /// Ein schon behaltenes Foto mit demselben Motiv, zum Beispiel eine Kopie in einem anderen
+    /// Ordner (S23). Geht alle behaltenen durch, also nicht für viele Fotos auf einmal fragen.
+    pub fn schon_behalten(&self, z: &Zustand, foto: &FotoId) -> Option<FotoId> {
+        self.aehnlich.schon_behalten(z, foto)
+    }
+
     /// Hat das Ablegen fertiger Bilder zuletzt nicht geklappt?
     pub fn gestoert(&self) -> bool {
         !self.gescheitert.is_empty()
@@ -235,6 +262,7 @@ impl Arbeiter {
     pub fn beenden(mut self, z: &mut Zustand, uhr: impl Fn() -> Zeit, frist: Duration) {
         let beginn = Instant::now();
         self.schlange.beenden();
+        self.aehnlich.sichern(z, &self.zwischen);
         self.post.eilen();
         loop {
             while let Ok(ergebnis) = self.ergebnisse.try_recv() {
@@ -513,7 +541,17 @@ impl Arbeiter {
                 });
                 vec![Meldung::FotosAusgewertet(neue.collect())]
             }
-            Ergebnis::OrdnerBereit(ordner) => {
+            Ergebnis::Abdruck(foto, abdruck) => {
+                self.aehnlich.abdruck(foto, abdruck);
+                Vec::new()
+            }
+            Ergebnis::Schaerfe(foto, schaerfe) => {
+                self.aehnlich.schaerfe(foto, schaerfe);
+                Vec::new()
+            }
+            Ergebnis::OrdnerBereit(ordner, merkmale) => {
+                self.aehnlich
+                    .ordner_bereit(z, &ordner, merkmale, &self.schlange);
                 // Holt nach, was ein früheres Ende offen ließ, und sieht, was gelöscht wurde.
                 let betroffen: Vec<_> = z
                     .auswahlen

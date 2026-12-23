@@ -13,6 +13,7 @@ use bild::laden::{Foto, Ladefehler};
 use kern::auswahl::{AuswahlId, FotoId, Rahmen};
 use kern::zustand::FotoInfo;
 
+use super::aehnlich::Sicherung;
 use super::werkstatt::Werkstatt;
 use super::{Bote, Ergebnis, SEITE};
 
@@ -47,6 +48,11 @@ pub(super) enum Arbeit {
     Vorschaubild(FotoInfo),
     /// Maße eines Fotos, das dafür ganz gelesen werden muss
     Masse(FotoInfo),
+    /// Fingerabdruck, um ähnliche und doppelte Fotos zu finden
+    Abdruck(FotoInfo),
+    /// Schärfe eines Fotos, zu dem es ähnliche gibt
+    Schaerfe(FotoInfo),
+    MerkmaleSichern,
 }
 
 /// Woran gleiche Arbeit zu erkennen ist.
@@ -62,6 +68,9 @@ impl Arbeit {
             Self::Angaben { ordner, .. } => (3, ordner.clone()),
             Self::Vorschaubild(info) => (4, foto(info)),
             Self::Masse(info) => (5, foto(info)),
+            Self::Abdruck(info) => (6, foto(info)),
+            Self::Schaerfe(info) => (7, foto(info)),
+            Self::MerkmaleSichern => (8, String::new()),
         }
     }
 
@@ -74,6 +83,9 @@ impl Arbeit {
 #[derive(Default)]
 struct Inhalt {
     stufen: [VecDeque<Arbeit>; 3],
+    /// Merkmale der Fotos, wenn sonst nichts zu tun ist. Steht für sich, weil hier Tausende
+    /// Fotos warten können. Wer einreiht, achtet selbst darauf, dass nichts doppelt kommt.
+    zuletzt: VecDeque<Arbeit>,
     laeuft: HashSet<Kennung>,
     ende: bool,
 }
@@ -100,11 +112,39 @@ impl Inhalt {
         }
     }
 
-    fn naechste(&mut self, nur_eiliges: bool) -> Option<Arbeit> {
-        self.stufen.iter_mut().find_map(|stufe| {
-            let nr = stufe.iter().position(|a| !nur_eiliges || a.eilt())?;
+    fn naechste(&mut self, faden: Faden) -> Option<Arbeit> {
+        let arbeit = self.stufen.iter_mut().find_map(|stufe| {
+            let nr = stufe
+                .iter()
+                .position(|a| faden != Faden::Eiliges || a.eilt())?;
             stufe.remove(nr)
-        })
+        });
+        match faden {
+            Faden::Alles => arbeit.or_else(|| self.zuletzt.pop_front()),
+            _ => arbeit,
+        }
+    }
+}
+
+/// Was ein Faden übernimmt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Faden {
+    /// nur Fotos, auf die jemand wartet
+    Eiliges,
+    /// alles außer den Merkmalen
+    Uebliches,
+    Alles,
+}
+
+impl Faden {
+    /// Einer bleibt für Fotos frei, damit ein langsames Laufwerk sie nicht aufhält.
+    /// Die Merkmale beschäftigen höchstens jeden zweiten, sonst stockt das Blättern.
+    fn neu(nr: usize) -> Self {
+        match nr {
+            0 => Self::Eiliges,
+            nr if nr % 2 == 0 => Self::Uebliches,
+            _ => Self::Alles,
+        }
     }
 }
 
@@ -151,9 +191,27 @@ impl Schlange {
         self.neues.notify_all();
     }
 
+    /// Für Fotos, die gleich gebraucht werden, geht es mit `zuerst` vor den anderen weiter.
+    pub fn merkmale(&self, arbeiten: Vec<Arbeit>, zuerst: bool) {
+        let mut inhalt = self.inhalt();
+        if inhalt.ende {
+            return;
+        }
+        if zuerst {
+            for arbeit in arbeiten.into_iter().rev() {
+                inhalt.zuletzt.push_front(arbeit);
+            }
+        } else {
+            inhalt.zuletzt.extend(arbeiten);
+        }
+        drop(inhalt);
+        self.neues.notify_all();
+    }
+
     pub fn beenden(&self) {
         let mut inhalt = self.inhalt();
         inhalt.ende = true;
+        inhalt.zuletzt.clear();
         inhalt.entfernen(|_| true);
         drop(inhalt);
         self.neues.notify_all();
@@ -164,13 +222,13 @@ impl Schlange {
     }
 
     /// Wartet auf die nächste Arbeit. `None` am Ende.
-    fn nehmen(&self, nur_eiliges: bool) -> Option<Arbeit> {
+    fn nehmen(&self, faden: Faden) -> Option<Arbeit> {
         let mut inhalt = self.inhalt();
         loop {
             if inhalt.ende {
                 return None;
             }
-            if let Some(arbeit) = inhalt.naechste(nur_eiliges) {
+            if let Some(arbeit) = inhalt.naechste(faden) {
                 inhalt.laeuft.insert(arbeit.kennung());
                 return Some(arbeit);
             }
@@ -189,6 +247,7 @@ pub(super) struct Faeden<W> {
     pub schlange: Arc<Schlange>,
     pub werkstatt: Arc<W>,
     pub zwischen: Arc<Zwischen>,
+    pub merkmale: Arc<Sicherung>,
     pub bote: Bote,
 }
 
@@ -198,20 +257,21 @@ impl<W> Clone for Faeden<W> {
             schlange: self.schlange.clone(),
             werkstatt: self.werkstatt.clone(),
             zwischen: self.zwischen.clone(),
+            merkmale: self.merkmale.clone(),
             bote: self.bote.clone(),
         }
     }
 }
 
 impl<W: Werkstatt> Faeden<W> {
-    /// Einer der Fäden bleibt für Fotos frei, damit ein langsames Laufwerk sie nicht aufhält.
     pub fn starten(&self, anzahl: usize) -> io::Result<()> {
         for nr in 0..anzahl.max(2) {
+            let art = Faden::neu(nr);
             let faden = self.clone();
             std::thread::Builder::new()
                 .name(format!("arbeiter-{nr}"))
                 .spawn(move || {
-                    while let Some(arbeit) = faden.schlange.nehmen(nr == 0) {
+                    while let Some(arbeit) = faden.schlange.nehmen(art) {
                         faden.erledigen(arbeit);
                     }
                 })?;
@@ -238,7 +298,9 @@ impl<W: Werkstatt> Faeden<W> {
                 neu_fuer: neu_fuer.clone(),
                 fund: Err(io::Error::other("Unerwarteter Fehler beim Lesen.")),
             }),
-            Arbeit::Angaben { .. } | Arbeit::Masse(_) => None,
+            Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
+            Arbeit::Schaerfe(info) => Some(Ergebnis::Schaerfe(info.id.clone(), None)),
+            Arbeit::Angaben { .. } | Arbeit::Masse(_) | Arbeit::MerkmaleSichern => None,
         };
         // Ein Fehler in einem Foto darf nie das Programm beenden.
         let ergebnis = catch_unwind(AssertUnwindSafe(|| self.tun(arbeit))).unwrap_or(gescheitert);
@@ -286,6 +348,21 @@ impl<W: Werkstatt> Faeden<W> {
             Arbeit::Masse(info) => {
                 let foto = self.werkstatt.laden(&info.pfad, SEITE).ok()?;
                 Ergebnis::Masse(info.id, kopf(&foto))
+            }
+            Arbeit::Abdruck(info) => {
+                let (abdruck, kopf) = self.werkstatt.abdruck(&self.zwischen, &info).unzip();
+                if let Some(kopf) = kopf.flatten() {
+                    self.bote.senden(Ergebnis::Masse(info.id.clone(), kopf));
+                }
+                Ergebnis::Abdruck(info.id, abdruck)
+            }
+            Arbeit::Schaerfe(info) => {
+                let schaerfe = self.werkstatt.schaerfe(&info.pfad);
+                Ergebnis::Schaerfe(info.id, schaerfe)
+            }
+            Arbeit::MerkmaleSichern => {
+                self.merkmale.schreiben(&self.zwischen);
+                return None;
             }
         })
     }
@@ -346,7 +423,8 @@ impl<W: Werkstatt> Faeden<W> {
             let _ = self.zwischen.angaben_sichern(ort, &bekannt);
         }
         self.bote.senden(Ergebnis::Angaben(buendel));
-        Some(Ergebnis::OrdnerBereit(ordner))
+        let merkmale = self.zwischen.merkmale(ort);
+        Some(Ergebnis::OrdnerBereit(ordner, merkmale))
     }
 }
 
