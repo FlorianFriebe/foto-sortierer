@@ -48,9 +48,10 @@ dunkel `#00000040`). `sch` ist `0 1 2 #00000014` und `0 10 28 -6 #0000002b`, dun
 
 - Inter in 400, 500, 600. Grundgröße 14, Überschrift 22/600, Kartenüberschrift 20, klein 12 und 13. Zahlen gleich breit.
 - Knöpfe und Felder 40 hoch mit Ecken 12, Leisten Ecken 18, Karten 22, Fotos 14 (Einstellung: 0, 14 oder 28). Beim Drücken werden Knöpfe runder und auf 96 % kleiner.
-- Symbole: Phosphor in 20 Punkten, kräftige Linie. Gewähltes wird **sofort** gefüllt gezeigt, ohne Füllbewegung. Kreuz ohne Kasten.
+- Symbole: Phosphor in 20 Punkten, kräftige Linie. Gewähltes wird **sofort** gefüllt gezeigt, ohne Füllbewegung. Werkzeuge und Umschaltungen behalten dabei die Linie, nur ihre Fläche wechselt. Kreuz ohne Kasten.
 - Tastenhinweis: 19 hoch, Ecken 6, 11/600, Grund 11 % der Schriftfarbe. Abschaltbar.
-- Regler: Balken 20 hoch mit Ecken 10, gefüllter Teil in Akzent, senkrechter Strich als Griff. Regler mit Minuswerten füllen ab der Mitte. Der Wert daneben ist ein Eingabefeld. Doppelklick setzt auf den Ausgangswert. Nahe 0 rastet er ein.
+- Regler: Balken 12 hoch, in der unteren Leiste 10, in schmalen Spalten 8, mit Ecken 6, gefüllter Teil in Akzent, senkrechter Strich als Griff. Regler mit Minuswerten füllen ab der Mitte. Der Wert daneben ist ein Eingabefeld. Doppelklick setzt auf den Ausgangswert. Beim Ziehen rastet er nahe 0 ein.
+- Jedes Bauteil in jedem Zustand (normal, überfahren, gedrückt, mit Tastatur gewählt, gesperrt) steht in `docs/design/teile`, erzeugt mit `node tools/design/teile.js`.
 
 ## 4. Bewegung
 

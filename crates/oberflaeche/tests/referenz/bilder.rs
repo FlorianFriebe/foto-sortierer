@@ -49,14 +49,19 @@ fn unterschied(a: &RgbaImage, b: &RgbaImage) -> RgbaImage {
 /// Legt das Vergleichsbild unter `target/referenz/<ordner>` ab.
 pub fn ablegen(ordner: &str, zustand: &str, art: &str, nachbau: &RgbaImage) {
     let soll = vorlage(zustand, art).unwrap();
-    let rot = unterschied(&soll, nachbau);
+    nebeneinander(ordner, &format!("{zustand}-{art}"), &soll, nachbau);
+}
+
+/// Vorlage, Nachbau und Unterschied als ein Bild. Gibt den Anteil der Punkte zurück, die abweichen.
+pub fn nebeneinander(ordner: &str, name: &str, soll: &RgbaImage, nachbau: &RgbaImage) -> f32 {
+    let rot = unterschied(soll, nachbau);
     let (breite, hoehe) = soll.dimensions();
     let zeile = breite as usize * 4;
     let steg = [120_u8; 16 * 4];
     let mut punkte = Vec::with_capacity((zeile * 3 + steg.len() * 2) * hoehe as usize);
     for y in 0..hoehe as usize {
         let reihe = |bild: &'_ RgbaImage| bild.as_raw()[y * zeile..(y + 1) * zeile].to_vec();
-        punkte.extend(reihe(&soll));
+        punkte.extend(reihe(soll));
         punkte.extend(steg);
         punkte.extend(reihe(nachbau));
         punkte.extend(steg);
@@ -67,7 +72,7 @@ pub fn ablegen(ordner: &str, zustand: &str, art: &str, nachbau: &RgbaImage) {
         .join("../../target/referenz")
         .join(ordner);
     std::fs::create_dir_all(&ziel).unwrap();
-    blatt
-        .save(ziel.join(format!("{zustand}-{art}.png")))
-        .unwrap();
+    blatt.save(ziel.join(format!("{name}.png"))).unwrap();
+    let anders = rot.pixels().filter(|p| p.0[0] != p.0[1]).count();
+    anders as f32 / (breite * hoehe) as f32
 }
