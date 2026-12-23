@@ -4,7 +4,7 @@
 mod grafik;
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2, pos2, vec2};
-use egui_kittest::{Harness, kittest::NodeT};
+use egui_kittest::{Harness, OsThreshold, SnapshotOptions, kittest::NodeT};
 use oberflaeche::{
     Aussehen,
     bewegung::Takt,
@@ -341,7 +341,10 @@ fn offene_auswahlliste_als_bild() {
     let mut f = probe();
     hin(&mut f, "grund");
     druecken(&mut f, Key::Enter);
-    f.snapshot("liste-offen");
+    // Der Software-Zeichner von Windows setzt einzelne Randpunkte anders als der von Linux
+    let randpunkte = OsThreshold::new(0).windows(12);
+    let genau = SnapshotOptions::new().max_failed_pixels(randpunkte);
+    f.snapshot_options("liste-offen", &genau);
 }
 
 #[test]
