@@ -159,11 +159,12 @@ impl Anzeige {
                 }
                 None => continue,
             };
-            if klein(&art) && !bilder.da(&foto, Fassung::Klein) {
-                if let Some(bild) = als_foto(vorschau) {
-                    bilder.setzen(ctx, &foto, Fassung::Klein, als_bild(&bild));
-                    ctx.request_repaint();
-                }
+            if klein(&art)
+                && !bilder.da(&foto, Fassung::Klein)
+                && let Some(bild) = als_foto(vorschau)
+            {
+                bilder.setzen(ctx, &foto, Fassung::Klein, als_bild(&bild));
+                ctx.request_repaint();
             }
             // Zu jedem Vorschaubild gehört auch eines mit Licht
             let art = if klein(&art) {

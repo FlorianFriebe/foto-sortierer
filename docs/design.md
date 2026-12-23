@@ -86,7 +86,7 @@ Referenz `ordner-*`. Links Ordnerkacheln und Zeitraum, rechts die Karte mit vier
 Referenz `aussuchen*`. Oben links Haus und Ordner, Mitte die drei Schritte, rechts Zähler, Vollansicht, Zahnrad. In der Mitte das Foto. Darunter Griff, Vorschauleiste und die untere Leiste.
 - Untere Leiste, höchstens 904 breit: Rückgängig, Drehen, Quer/Hochkant · **Nein** und **Ja** · Zuschnitt, Anpassen, Text. Werkzeuge öffnen sich **in** dieser Leiste. Es gibt kein Fenster neben dem Bild.
 - Das nächste Foto liegt dahinter, stark zurückgenommen (90 % Grundfarbe darüber, 3 weich, 35 % Sättigung), und wird beim Wischen deutlicher.
-- Farbschein beim Wischen: rechts grün, links rot, höchstens 20 % Deckkraft × 0,75.
+- Farbschein beim Wischen: rechts grün, links rot, am Rand höchstens 75 % Deckkraft, ab 170 Punkten Weg. Nach innen klingt er auf 30 % der Fensterbreite aus.
 - Vorschauleiste schwebt ohne Kasten. Nur der Strich in der Mitte klappt sie ein oder aus. Ziehen am Strich ändert die Höhe von 30 bis 130, unter 18 klappt sie zu. Vor jedem neuen Ordner steht ein Trennstrich. Ist das aktuelle Foto aus dem Blick gescrollt, erscheint „Zum aktuellen Foto“.
 
 ### Zuschnitt

@@ -4,24 +4,25 @@
 //! sich der Zustand seit dem letzten Bild geändert hat. So sieht ein Ja immer gleich aus, ob es
 //! von einem Knopf, einer Taste oder einer Geste kommt.
 
+mod gesten;
+mod wechsel;
+
 use std::collections::HashMap;
-use std::time::Duration;
 
 use egui::{
-    Align, Color32, Context, CursorIcon, Id, Mesh, Pos2, Rect, Response, Role, Sense, Ui, Vec2,
-    WidgetInfo, emath::Rot2, pos2, vec2,
+    Align, Color32, Context, Id, Mesh, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo, emath::Rot2,
+    pos2, vec2,
 };
 use kern::{
-    auswahl::{AuswahlId, Entscheidung, FotoId},
+    auswahl::FotoId,
     befehl::Befehl,
-    einstellungen::{Farbschein, JaWeg, NaechstesFoto},
-    gesten::{Bereich, Eingabe, Geste, Gesten, Umfeld},
-    verlauf::Schritt,
+    einstellungen::{Farbschein, NaechstesFoto},
+    gesten::Gesten,
     zuschnitt::Zuschnitt,
     zustand::{Werkzeug, Zustand, ist_offen},
 };
+use wechsel::Stand;
 
-use super::{Flaechen, zuschnitt_flaeche};
 use crate::{
     Aussehen,
     ansicht::{Blatt, an},
@@ -34,11 +35,6 @@ use crate::{
     symbole::{Symbol, symbol},
     teile::{Art, FertigesBild, Knopf, Schrift, Sicht, fertig},
 };
-
-/// Ab hier leuchtet der Farbschein ganz.
-const SCHEIN_VOLL: f32 = 170.0;
-/// Danach gilt eine Änderung an Zoom oder Lage nicht mehr als Teil derselben Bewegung (Sekunden).
-const NACHWIRKEN: f64 = 0.15;
 
 /// Wo das Foto auf der Bühne liegt.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -172,34 +168,6 @@ impl Schein {
     }
 }
 
-/// Woran zu erkennen ist, was seit dem letzten Bild geschah.
-#[derive(Clone, Debug, PartialEq)]
-struct Stand {
-    auswahl: AuswahlId,
-    foto: Option<FotoId>,
-    schritte: usize,
-    /// das zuletzt entschiedene Foto
-    letztes: Option<(FotoId, Entscheidung)>,
-}
-
-impl Stand {
-    fn von(z: &Zustand) -> Option<Self> {
-        let auswahl = z.aktiv()?;
-        let letztes = match auswahl.verlauf.last() {
-            Some(Schritt::Entschieden { vorher, .. }) => auswahl
-                .entscheidung(&vorher.foto)
-                .map(|e| (vorher.foto.clone(), e)),
-            _ => None,
-        };
-        Some(Self {
-            auswahl: auswahl.id.clone(),
-            foto: auswahl.aktuell.clone(),
-            schritte: auswahl.verlauf.len(),
-            letztes,
-        })
-    }
-}
-
 /// Was zuletzt vorn zu sehen war und gleich wegfliegen kann.
 #[derive(Clone, Copy, Debug)]
 struct Gezeigt {
@@ -297,155 +265,6 @@ fn ausschnitt_in(lage: Rect, z: &Zuschnitt) -> Rect {
 }
 
 impl Merk {
-    fn wechsel(&mut self, ctx: &Context, blatt: &mut Blatt<'_>) {
-        let z = blatt.z;
-        let neu = Stand::von(z);
-        let alt = std::mem::replace(&mut self.stand, neu.clone());
-        let (Some(alt), Some(neu)) = (alt, neu) else {
-            return;
-        };
-        if blatt.fluege.neu() || alt.auswahl != neu.auswahl {
-            *self = Self {
-                stand: Some(neu),
-                leser: std::mem::take(&mut self.leser),
-                fluege: self.fluege,
-                ..Self::default()
-            };
-            return;
-        }
-        if alt.foto == neu.foto && alt.schritte == neu.schritte {
-            return;
-        }
-        let takt = Aussehen::von(ctx).takt;
-        let jetzt = ctx.input(|i| i.time);
-        let mut dahinter = self
-            .dahinter
-            .take_if(|(foto, _)| alt.foto != neu.foto && Some(&*foto) == neu.foto.as_ref());
-        if neu.schritte > alt.schritte {
-            let entscheidung = alt.foto.as_ref().and_then(|f| z.aktiv()?.entscheidung(f));
-            if let Some(entscheidung) = entscheidung {
-                self.abfliegen(ctx, blatt, entscheidung);
-            }
-        } else if neu.schritte < alt.schritte {
-            dahinter = None;
-            if let Some((foto, entscheidung)) = alt.letztes
-                && Some(&foto) == neu.foto.as_ref()
-            {
-                self.zurueck = Some(self.herkunft(ctx, blatt, entscheidung));
-            }
-        }
-        self.abflug = None;
-        if alt.foto == neu.foto {
-            return;
-        }
-        let gezogen = self.weg.wert(jetzt).abs();
-        self.weg = Bewegung::bei(0.0);
-        self.auftritt = Some(match dahinter {
-            Some(_) => Auftritt::VonHinten {
-                groesse: groesse_dahinter(gezogen),
-                decke: decke(z, gezogen),
-                wachsen: Lauf::neu(jetzt, 500.0, &takt),
-                aufdecken: Lauf::neu(jetzt, 300.0, &takt),
-            },
-            None => Auftritt::Neu(Lauf::neu(jetzt, 320.0, &takt)),
-        });
-        if self.zurueck.is_some() {
-            self.auftritt = None;
-        }
-    }
-
-    fn abfliegen(&mut self, ctx: &Context, blatt: &mut Blatt<'_>, entscheidung: Entscheidung) {
-        let takt = Aussehen::von(ctx).takt;
-        let jetzt = ctx.input(|i| i.time);
-        let ja = entscheidung == Entscheidung::Ja;
-        let seite = if ja { 1.0 } else { -1.0 };
-        let halten = if takt.steht() { 0.0 } else { 0.16 };
-        self.schein = Schein {
-            wert: if takt.steht() { 0.0 } else { seite },
-            ausklang: Lauf::neu(jetzt + halten, 420.0, &takt),
-        };
-        let weg = self.abflug.unwrap_or_else(|| self.weg.wert(jetzt));
-        let Some(alt) = self.gezeigt.take() else {
-            return;
-        };
-        let von = alt.lage.translate(vec2(weg, 0.0));
-        let beginn = Ende {
-            drehung: weg / 80.0,
-            deckkraft: 1.0,
-            ecken: alt.ecken,
-        };
-        let zur_auswahl = blatt.z.einstellungen.bedienung.ja_weg == JaWeg::ZurAuswahl;
-        let stapel = blatt
-            .fluege
-            .zuletzt("stapel")
-            .filter(|_| ja && zur_auswahl && !blatt.z.vollansicht);
-        let (nach, weg) = match stapel {
-            Some(stapel) => (
-                Rect::from_min_size(
-                    stapel.min + vec2(4.0, 3.0),
-                    vec2(36.0, 36.0 / alt.lage.aspect_ratio()),
-                ),
-                Weg {
-                    dauer: 480.0,
-                    warten: 0.0,
-                    kurve: Kurve::Flug,
-                    von: beginn,
-                    nach: Ende {
-                        drehung: 6.0,
-                        deckkraft: 1.0,
-                        ecken: 4.0,
-                    },
-                },
-            ),
-            None => (
-                Rect::from_min_size(
-                    von.min + vec2(seite * (von.width() * 0.8).max(420.0), 24.0),
-                    von.size() * 0.94,
-                ),
-                Weg {
-                    dauer: 340.0,
-                    warten: 0.0,
-                    kurve: Kurve::Weg,
-                    von: beginn,
-                    nach: Ende {
-                        drehung: seite * 7.0,
-                        deckkraft: 0.0,
-                        ecken: 12.0,
-                    },
-                },
-            ),
-        };
-        // Jeder Flug zählt für sich, auch wenn der vorige noch läuft
-        self.fluege = self.fluege.wrapping_add(1);
-        let name = format!("weg {}", self.fluege);
-        blatt.fluege.holen(ctx, &name, alt.bild, von, nach, weg);
-    }
-
-    /// Woher ein Foto nach Rückgängig kommt, und wie es dabei geneigt ist.
-    fn herkunft(
-        &self,
-        ctx: &Context,
-        blatt: &Blatt<'_>,
-        entscheidung: Entscheidung,
-    ) -> (Rect, f32) {
-        let fenster = ctx.content_rect();
-        let ja = entscheidung == Entscheidung::Ja;
-        let zur_auswahl = blatt.z.einstellungen.bedienung.ja_weg == JaWeg::ZurAuswahl;
-        let stapel = blatt.fluege.zuletzt("stapel");
-        let von = match stapel.filter(|_| ja && zur_auswahl && !blatt.z.vollansicht) {
-            Some(stapel) => Rect::from_min_size(stapel.min, vec2(36.0, 24.0)),
-            None => {
-                let x = if ja {
-                    fenster.right() + 40.0
-                } else {
-                    fenster.left() - 340.0
-                };
-                Rect::from_min_size(pos2(x, fenster.center().y - 70.0), vec2(300.0, 200.0))
-            }
-        };
-        (von, if ja { 6.0 } else { -7.0 })
-    }
-
     /// Wo ein Foto liegen soll. `vorn` ist das, an dem gearbeitet wird.
     fn ziel(z: &Zustand, zuschnitt: &Zuschnitt, flaeche: Rect, vorn: bool) -> Stelle {
         let ecken = fertig::ecken(z);
@@ -820,171 +639,6 @@ impl Merk {
             let ab = if wert > 0.0 { rand - breite } else { rand };
             Merkmal::neu(name, fenster.with_min_x(ab).with_max_x(ab + breite))
         });
-    }
-
-    /// Führt aus, was Zeiger, Finger und Touchpad seit dem letzten Bild getan haben. Gibt zurück,
-    /// wie weit dabei die Vorschauleiste gerollt wurde.
-    fn gesten(
-        &mut self,
-        ui: &Ui,
-        blatt: &mut Blatt<'_>,
-        (buehne, platz): (&Response, Rect),
-        zuschnitt: &Zuschnitt,
-        flaeche: Rect,
-    ) -> f32 {
-        let (z, ctx) = (blatt.z, ui.ctx());
-        if z.einstellungen_offen.is_some() || !z.einstellungen.einfuehrung_gesehen {
-            self.gesten.verwerfen();
-            return 0.0;
-        }
-        let offen = z.werkzeug == Some(Werkzeug::Zuschnitt);
-        // Auch wer den Zuschnitt erst mit dieser Geste öffnet, schiebt im ganzen Foto
-        let ganzes = if offen {
-            flaeche
-        } else {
-            let offen = Zustand {
-                werkzeug: Some(Werkzeug::Zuschnitt),
-                ..Zustand::neu(z.einstellungen.clone(), Vec::new(), z.jetzt)
-            };
-            Flaechen::neu(&offen, ctx.content_rect()).foto
-        };
-        let foto = eingepasst(ganzes, zuschnitt.foto);
-        let ausschnitt = ausschnitt_in(foto, zuschnitt);
-        let bearbeitung = z
-            .aktiv()
-            .zip(z.aktuell())
-            .map(|(a, f)| z.bearbeitung(a, f))
-            .unwrap_or_default();
-        let als_flaeche = |r: Rect| [r.min.x, r.min.y, r.width(), r.height()];
-        let umfeld = Umfeld {
-            zuschnitt_offen: offen,
-            zoom: bearbeitung.zoom,
-            ganz: zuschnitt.ganz,
-            foto: als_flaeche(if offen { foto } else { platz }),
-            ausschnitt: als_flaeche(ausschnitt),
-            wischweg: z.einstellungen.bedienung.wischweg,
-            doppeltippen: z.einstellungen.bedienung.doppeltippen,
-        };
-
-        let vorschau = Flaechen::neu(z, ctx.content_rect()).vorschau;
-        let kopf = if z.vollansicht {
-            f32::NEG_INFINITY
-        } else {
-            64.0
-        };
-        let ebene = ui.layer_id();
-        let bereich = |ort: Pos2| {
-            if ctx.layer_id_at(ort).is_some_and(|oben| oben != ebene) {
-                Bereich::Sonst
-            } else if vorschau.contains(ort) && z.werkzeug.is_none() && !z.vollansicht {
-                Bereich::Vorschauleiste
-            } else if ort.y > kopf && ort.y < flaeche.bottom() {
-                Bereich::Foto
-            } else {
-                Bereich::Sonst
-            }
-        };
-        let frei = buehne.hovered() || buehne.is_pointer_button_down_on();
-        // Dann gehört der Zeiger der Linie für den Horizont
-        let zeichnet = z.horizont && offen;
-        let ms = ctx.input(|i| i.time) * 1000.0;
-        let mut gesten = self.gesten.eingabe(Eingabe::Zeit, ms, &umfeld);
-        for ereignis in ctx.input(|i| i.events.clone()) {
-            let griff = |ort| offen && zuschnitt_flaeche::griff(ausschnitt, ort);
-            let Some(eingabe) = self.leser.lesen(&ereignis, bereich, griff) else {
-                continue;
-            };
-            if let Eingabe::Ab { ort, .. } = eingabe
-                && (!frei || zeichnet || !platz.contains(ort.into()))
-            {
-                continue;
-            }
-            gesten.extend(self.gesten.eingabe(eingabe, ms, &umfeld));
-        }
-        if let Some(wann) = self.gesten.wecken() {
-            let warten = ((wann - ms) / 1000.0).max(0.0);
-            ctx.request_repaint_after(Duration::from_secs_f64(warten));
-        }
-
-        let mut gerollt = 0.0;
-        for geste in gesten {
-            self.ausfuehren(
-                ctx,
-                geste,
-                blatt,
-                zuschnitt,
-                foto.size(),
-                bearbeitung.mitte,
-                &mut gerollt,
-            );
-        }
-        let gezogen = buehne.is_pointer_button_down_on();
-        if gezogen || buehne.hover_pos().is_some_and(|ort| platz.contains(ort)) {
-            ctx.set_cursor_icon(match () {
-                () if zeichnet => CursorIcon::Crosshair,
-                () if gezogen => CursorIcon::Grabbing,
-                () if offen => CursorIcon::Move,
-                () => CursorIcon::Grab,
-            });
-        }
-        gerollt
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "alles aus einem Bild")]
-    fn ausfuehren(
-        &mut self,
-        ctx: &Context,
-        geste: Geste,
-        blatt: &mut Blatt<'_>,
-        zuschnitt: &Zuschnitt,
-        foto: Vec2,
-        mitte: [f32; 2],
-        gerollt: &mut f32,
-    ) {
-        let takt = Aussehen::von(ctx).takt;
-        let jetzt = ctx.input(|i| i.time);
-        match geste {
-            Geste::Halten(weg) => {
-                self.weg = Bewegung::bei(weg);
-                self.schein = Schein::gehalten((weg / SCHEIN_VOLL).clamp(-1.0, 1.0));
-            }
-            Geste::Zurueck => {
-                self.weg.nach(0.0, jetzt, Uebergang::FotoZurueck, &takt);
-                self.schein = Schein {
-                    wert: self.schein.jetzt(jetzt),
-                    ausklang: Lauf::neu(jetzt, 260.0, &takt),
-                };
-            }
-            Geste::Entscheiden(entscheidung) => {
-                self.abflug.get_or_insert(self.weg.wert(jetzt));
-                blatt.befehl(Befehl::Entscheiden(entscheidung));
-            }
-            Geste::ZuschnittOeffnen => blatt.befehl(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt)),
-            Geste::ZuschnittSchliessen => blatt.befehl(Befehl::WerkzeugSchliessen),
-            Geste::VollansichtUmschalten => {
-                blatt.befehl(Befehl::Vollansicht(!blatt.z.vollansicht));
-            }
-            Geste::Greifen => self.gegriffen = mitte,
-            Geste::Schieben([x, y]) => {
-                self.folgen_bis = jetzt + NACHWIRKEN;
-                let um = [x / foto.x, y / foto.y];
-                blatt.befehl(Befehl::MitteSetzen(
-                    zuschnitt.verschoben(self.gegriffen, um),
-                ));
-            }
-            Geste::ZoomAuf(zoom) => {
-                self.folgen_bis = jetzt + NACHWIRKEN;
-                blatt.befehl(Befehl::ZoomSetzen(zoom));
-            }
-            Geste::ZoomMal(faktor) => {
-                self.folgen_bis = jetzt + NACHWIRKEN;
-                blatt.befehl(Befehl::ZoomMal(faktor));
-            }
-            Geste::LeisteRollen(weg) => *gerollt += weg,
-        }
-        if self.weg.laeuft(jetzt) {
-            ctx.request_repaint();
-        }
     }
 }
 

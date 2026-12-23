@@ -121,7 +121,8 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
 
 /// Die Beispielfotos, wie die Arbeiter sie liefern würden. Gelesen werden sie nur einmal.
 pub fn bilder(ctx: &Context) -> Bilder {
-    static GELESEN: OnceLock<Vec<[(Fassung, Arc<ColorImage>); 2]>> = OnceLock::new();
+    type Fassungen = [(Fassung, Arc<ColorImage>); 2];
+    static GELESEN: OnceLock<Vec<Fassungen>> = OnceLock::new();
     let gelesen = GELESEN.get_or_init(|| {
         (0..FOTOS.len())
             .map(|i| {

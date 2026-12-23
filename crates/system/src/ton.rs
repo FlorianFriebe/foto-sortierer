@@ -13,10 +13,13 @@ pub enum Ton {
 }
 
 /// Abtastwerte je Sekunde
+#[cfg(any(windows, test))]
 const TAKT: u32 = 44_100;
 /// Sekunden
+#[cfg(any(windows, test))]
 const DAUER: f32 = 0.1;
 
+#[cfg(any(windows, test))]
 impl Ton {
     const ALLE: [Self; 6] = [
         Self::Ja,
