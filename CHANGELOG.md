@@ -28,6 +28,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Einstellungen öffnen sich mit ihren sechs Bereichen; das Programm lädt und sichert im Hintergrund und wählt Ordner mit dem Dialog von Windows
 - Aussuchen: wischen, ziehen oder tippen für Ja und Nein, das nächste Foto liegt schon dahinter, Rückgängig ohne Grenze, leiser Ton auf Wunsch
 - Untere Leiste: Rückgängig, Drehen, Quer oder Hochkant, Nein, Ja und die drei Werkzeuge, mit Tastenhinweisen. Sie wächst weich nach oben, wenn du ein Werkzeug öffnest
+- Ein Ordner, der auf die `.exe` gezogen wird, öffnet sich gleich zum Aussuchen; ein bekannter Ordner geht dort weiter, wo du aufgehört hast
 
 ### Entfallen
 
