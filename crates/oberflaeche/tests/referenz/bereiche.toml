@@ -46,10 +46,20 @@ bereich = [
   # ---------- Ordner ----------
   { paket = "b21", zustand = "ordner-*", behaelter = "zeit" },
   { paket = "b22", zustand = "ordner-*", behaelter = "tabs2" },
-  { paket = "b22", zustand = "ordner-*", behaelter = "karteR", selbst = true },
   { paket = "b23", zustand = "ordner-ablage", behaelter = "karteR" },
   { paket = "b23", zustand = "ordner-qualitaet", behaelter = "karteR" },
+  # Wie hoch die Karte ist, entscheidet hier B23. Danach richten sich Summe und Startknopf.
+  { paket = "b23", zustand = "ordner-ablage", behaelter = "info" },
+  { paket = "b23", zustand = "ordner-ablage", behaelter = "los" },
+  { paket = "b23", zustand = "ordner-qualitaet", behaelter = "info" },
+  { paket = "b23", zustand = "ordner-qualitaet", behaelter = "los" },
   { paket = "b22", zustand = "ordner-*", behaelter = "karteR" },
+  # Ragt unten aus der Karte heraus, wenn sie rollt. Im kleinen Fenster liegt die Summe von B20
+  # genau darüber, deshalb die Teile einzeln.
+  { paket = "b22", zustand = "ordner-auswahl", behaelter = "pziel", teil = "pziel" },
+  { paket = "b22", zustand = "ordner-auswahl", behaelter = "pziel", teil = "SPAN" },
+  { paket = "b22", zustand = "ordner-auswahl", behaelter = "pziel", teil = "I" },
+  { paket = "b23", zustand = "ordner-ablage", behaelter = "baum" },
   { paket = "b20", zustand = "ordner-*", behaelter = "*" },
 
   # ---------- Ähnliche, Ansehen, Abschluss ----------

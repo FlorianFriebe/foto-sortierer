@@ -9,7 +9,7 @@ use ablage::orte::{Orte, laufwerke_anpassen};
 use ablage::sperre::{Start, sperren};
 use ablage::stand::{Ablage, Takt, Was};
 use chrono::{NaiveDate, NaiveDateTime};
-use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl};
+use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl, Rahmen};
 use kern::verlauf::Schritt;
 
 fn uhr(minute: u32) -> NaiveDateTime {
@@ -67,6 +67,37 @@ fn neustart_geht_an_derselben_stelle_weiter() {
     assert_eq!(Ablage::laden(orte.clone()).1.auswahlen.len(), 1);
     assert!(orte.abgelegt().join("a.json").exists());
     assert!(orte.abgelegt().join("a.vorher.json").exists());
+}
+
+#[test]
+fn rahmen_behalten_ihre_grenzen_nach_dem_neustart() {
+    let ordner = tempfile::tempdir().unwrap();
+    let orte = Orte::in_ordner(ordner.path());
+    let (ablage, mut geladen) = Ablage::laden(orte.clone());
+    let gueltig = Rahmen::neu("Rand", 100, 20_000);
+    let zu_weit = Rahmen::neu("Daneben", 99, 20_001);
+    let mut a = auswahl("a", 1);
+    a.rahmen = gueltig.clone();
+    let mut b = auswahl("b", 2);
+    b.rahmen = zu_weit.clone();
+    geladen.einstellungen.rahmen = vec![gueltig.clone(), zu_weit];
+    ablage
+        .einstellungen_sichern(&geladen.einstellungen)
+        .unwrap();
+    ablage.auswahl_sichern(&a).unwrap();
+    ablage.auswahl_sichern(&b).unwrap();
+
+    let (_, wieder) = Ablage::laden(orte);
+    let begrenzt = Rahmen::neu("Daneben", 100, 20_000);
+    assert_eq!(
+        wieder.einstellungen.rahmen,
+        [gueltig.clone(), begrenzt.clone()]
+    );
+    let rahmen = |id: &str| {
+        let hier = wieder.auswahlen.iter().find(|a| a.id.0 == id);
+        hier.unwrap().rahmen.clone()
+    };
+    assert_eq!((rahmen("a"), rahmen("b")), (gueltig, begrenzt));
 }
 
 #[test]
