@@ -264,6 +264,15 @@ fn scheiterndes_sichern_verliert_weder_entscheidungen_noch_bilder() {
     let mut t = Test::wieder(t.ordner);
     assert_eq!(t.z.auswahlen[0].ordner, vorher.ordner);
     assert_eq!(t.z.auswahlen[0].fotos, vorher.fotos);
+    let papierkorb = t.ziel().join(".papierkorb");
+    assert!(!papierkorb.exists());
+    // Auch ein Abgleich mit dem alten Stand lässt die Bilder liegen, obwohl der Ordner fehlt. Weg
+    // kommt nur das eine, dessen Entscheidung nie gesichert war.
+    let id = t.z.auswahlen[0].id.clone();
+    t.los(Befehl::Weitermachen(id));
+    let mut t = t.neustart();
+    assert_eq!(t.fertige(), bilder);
+    assert_eq!(dateien(&papierkorb).len(), 1);
     assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 0));
     let id = t.z.auswahlen[0].id.clone();
     t.los(Befehl::Weitermachen(id));
@@ -440,12 +449,13 @@ fn zweimal_ja_gibt_nicht_zwei_bilder() {
         entscheidung: Some(Ja),
         ..FotoStand::default()
     };
-    t.z.auswahlen[0].fotos.insert(dort, ja);
     t = t.neustart();
+    t.z.auswahlen[0].fotos.insert(dort, ja);
     assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 0));
     let id = t.z.auswahlen[0].id.clone();
     t.los(Befehl::Weitermachen(id));
-    t.entscheiden(&[false]);
+    // Das doppelte Ja bleibt ohne Bild gemerkt, darauf wartet `entscheiden` vergeblich.
+    t.los(Befehl::Entscheiden(Nein));
     let mut t = t.neustart();
     let beginn = Instant::now();
     t.bis("Zeit für den Abgleich", |_| {
