@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use egui::{
     Align, Color32, Context, CursorIcon, Event, Id, Key, Modifiers, Painter, Pos2, Rect, Role,
-    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    epaint::{Mesh, Vertex},
-    pos2, vec2,
+    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, load::SizedTexture, pos2, vec2,
 };
 use kern::{
     auswahl::{AuswahlId, Entscheidung, FotoId},
@@ -25,7 +23,7 @@ use crate::{
     ansicht::Blatt,
     bewegung::{Bewegung, Uebergang, bewegt},
     bilder::Fassung,
-    farben::{Farben, Tiefe, durchsichtig, flaeche, rund},
+    farben::{Farben, Tiefe, durchsichtig, flaeche, mischen, rund},
     kennung::{Merkmal, kennung, melden},
     schrift::Schnitt,
     symbole::{Symbol, symbol},
@@ -51,7 +49,12 @@ const ORDNER_LUECKE: f32 = 20.0;
 const TRENNER_LINKS: f32 = 14.0;
 const TRENNER_BREITE: f32 = 3.0;
 const TRENNER_OBEN: f32 = 8.0;
+/// Am linken und rechten Rand läuft die Leiste weich aus (`mask`).
 const VERLAUF_BREITE: f32 = 14.0;
+const VERLAUF_STUFEN: u8 = 7;
+/// So weit bleibt ein mit der Tastatur gewähltes Bild vom Rand weg. Dann ist auch das nächste
+/// schon zu sehen, selbst hinter einem Trennstrich, und Tab findet es.
+const WAHL_RAND: f32 = ROLL_RAND_X + ORDNER_LUECKE + LUECKE;
 
 const HOEHE_MIN: f32 = 30.0;
 const HOEHE_MAX: f32 = 130.0;
@@ -69,6 +72,8 @@ const GRIFF_ABSTAND_ZU: f32 = 4.0;
 const ZUM_LINKS: f32 = 58.0;
 const ZUM_ABSTAND: f32 = 21.0;
 const ZUM_HOEHE: f32 = 26.0;
+/// So weit rutscht der Knopf beim Erscheinen von links herein.
+const ZUM_WEG: f32 = 8.0;
 
 const MARKE_GROESSE: f32 = 18.0;
 const MARKE_UEBERSTAND: f32 = 2.0;
@@ -106,12 +111,15 @@ struct GrossVorschau {
     foto: FotoId,
     seit: f64,
     bestellt: bool,
+    /// mit der rechten Maustaste. Sonst kam es mit der Tastatur von diesem Bild.
     gehalten: bool,
+    von: Id,
 }
 
 impl GrossVorschau {
     fn neu(foto: FotoId, gehalten: bool) -> Self {
         Self {
+            von: foto_id(&foto),
             foto,
             seit: f64::NEG_INFINITY,
             bestellt: false,
@@ -238,6 +246,15 @@ impl Reihe {
         let mitte = self.x[stelle] + self.bild_breite / 2.0;
         (mitte - roll_breite / 2.0).clamp(0.0, max_roll)
     }
+
+    /// So weit gerollt, dass das Bild ganz zu sehen ist. Ist es das schon, bleibt der Stand.
+    fn in_sicht(&self, stelle: usize, roll: f32, roll_breite: f32) -> f32 {
+        let max_roll = (self.gesamt - roll_breite).max(0.0);
+        let hoechstens = self.x[stelle] - WAHL_RAND;
+        let mindestens = self.x[stelle] + self.bild_breite + WAHL_RAND - roll_breite;
+        // Passt es samt Rändern nicht hinein, zählt der linke Rand
+        roll.max(mindestens).min(hoechstens).clamp(0.0, max_roll)
+    }
 }
 
 impl Merk {
@@ -259,7 +276,10 @@ impl Merk {
         let band_links = platz.center().x - band_breite / 2.0;
         let roll_unten = platz.bottom() - ROLL_UNTEN;
         let roll_rect = Rect::from_min_max(
-            pos2(band_links + BAND_INNEN, roll_unten - (bh + 2.0 * ROLL_RAND_Y)),
+            pos2(
+                band_links + BAND_INNEN,
+                roll_unten - (bh + 2.0 * ROLL_RAND_Y),
+            ),
             pos2(band_links + band_breite - BAND_INNEN, roll_unten),
         );
         let roll_breite = roll_rect.width().max(1.0);
@@ -294,11 +314,14 @@ impl Merk {
             self.aktuell_x = jetzt_x;
             if let Some(nr) = aktuell_nr {
                 let ziel = reihe.ziel_fuer(nr, roll_breite);
-                self.roll.nach(ziel, jetzt, Uebergang::WerkzeugOeffnen, &takt);
+                self.roll
+                    .nach(ziel, jetzt, Uebergang::WerkzeugOeffnen, &takt);
             }
         } else if lage_verschoben {
             self.aktuell_x = jetzt_x;
-            if self.war_im_blick && let Some(nr) = aktuell_nr {
+            if self.war_im_blick
+                && let Some(nr) = aktuell_nr
+            {
                 self.roll = Bewegung::bei(reihe.ziel_fuer(nr, roll_breite));
             }
         }
@@ -355,7 +378,11 @@ impl Merk {
         };
 
         // Rollen durch Rad / Touchpad aus der Karte übernehmen (nur wenn offen und keine große Vorschau)
-        if offen && self.gross.is_none() {
+        let rad = ctx.input(|i| {
+            let mut ereignisse = i.events.iter();
+            ereignisse.any(|e| matches!(e, Event::MouseWheel { .. }))
+        });
+        if offen && rad && self.gross.is_none() {
             let gerollt = karte::vorschau_gerollt(&ctx);
             if gerollt != 0.0 {
                 let neu = (self.roll.wert(jetzt) - gerollt).clamp(0.0, max_roll);
@@ -370,36 +397,31 @@ impl Merk {
             self.roll = Bewegung::bei(roll_jetzt);
         }
 
-        // „Zum aktuellen Foto“, sobald das aktuelle Foto aus dem Blick gerollt ist
+        // „Zum aktuellen Foto“, sobald das aktuelle Foto aus dem Blick gerollt ist. Es zählt, wohin
+        // die Leiste rollt, sonst blitzt der Knopf beim Springen auf.
         let akt_weg = offen
             && aktuell_nr.is_some_and(|nr| {
+                let ziel = self.roll.ziel().clamp(0.0, max_roll);
                 let links = reihe.x[nr] + extra;
                 let rechts = links + bild_breite;
-                rechts < roll_jetzt + 10.0 || links > roll_jetzt + roll_breite - 10.0
+                rechts < ziel + 10.0 || links > ziel + roll_breite - 10.0
             });
         self.war_im_blick = !akt_weg;
-        let zum_rect = if akt_weg {
-            let rect = self.zum_aktuellen_knopf(ui, platz, bh);
-            if let Some(knopf_rect) = rect {
-                let geklickt = self.zum_knopf_malen(ui, knopf_rect);
-                if geklickt && let Some(nr) = aktuell_nr {
-                    let ziel = reihe.ziel_fuer(nr, roll_breite);
-                    self.roll.nach(ziel, jetzt, Uebergang::WerkzeugOeffnen, &takt);
-                }
-            }
-            rect
-        } else {
-            None
-        };
+        let zum_rect = Self::zum_aktuellen_lage(ui, platz, bh);
+        if Self::zum_aktuellen_knopf(ui, zum_rect, akt_weg)
+            && let Some(nr) = aktuell_nr
+        {
+            let ziel = reihe.ziel_fuer(nr, roll_breite);
+            self.roll
+                .nach(ziel, jetzt, Uebergang::WerkzeugOeffnen, &takt);
+        }
 
         // Ziehen mit der Maus in der Vorschauleiste
-        let ueber_anderem = |ort: Pos2| {
-            griff_rect.contains(ort) || zum_rect.is_some_and(|r| r.contains(ort))
-        };
+        let ueber_anderem =
+            |ort: Pos2| griff_rect.contains(ort) || (akt_weg && zum_rect.contains(ort));
         let ebene = ui.layer_id();
         let frei_bei = |ort: Pos2| {
-            !ueber_anderem(ort)
-                && ctx.layer_id_at(ort).is_none_or(|oben| oben == ebene)
+            !ueber_anderem(ort) && ctx.layer_id_at(ort).is_none_or(|oben| oben == ebene)
         };
         if offen && self.gross.is_none() && self.griff_zug.is_none() {
             self.band_ziehen(&ctx, roll_rect, max_roll, frei_bei, &mut roll_jetzt);
@@ -415,19 +437,8 @@ impl Merk {
         if sichtbar > 0.01 {
             let versatz_y = (1.0 - sichtbar) * 16.0;
             self.band_malen(
-                ui,
-                blatt,
-                &fotos,
-                &reihe,
-                roll_rect,
-                extra,
-                roll_jetzt,
-                max_roll,
-                bh,
-                sichtbar,
-                versatz_y,
-                aktuell_nr,
-                offen,
+                ui, blatt, &fotos, &reihe, roll_rect, extra, roll_jetzt, bh, sichtbar, versatz_y,
+                aktuell_nr, offen,
             );
         }
 
@@ -436,6 +447,10 @@ impl Merk {
             if gross.zeigen(ui, blatt, &fotos) {
                 self.gross = Some(gross);
             } else {
+                if !gross.gehalten {
+                    // Mit Esc nimmt egui die Wahl weg
+                    ctx.memory_mut(|m| m.request_focus(gross.von));
+                }
                 blatt.befehl(Befehl::VorschauFotoZeigen(None));
             }
         }
@@ -454,7 +469,8 @@ impl Merk {
         let taste = Aktion::Vorschauleiste
             .hinweis(&z.einstellungen)
             .unwrap_or_else(|| "B".into());
-        let name = format!("Vorschauleiste ein- oder ausklappen, ziehen ändert die Größe ({taste})");
+        let name =
+            format!("Vorschauleiste ein- oder ausklappen, ziehen ändert die Größe ({taste})");
         let hinweis = format!("Klick klappt ein oder aus, ziehen ändert die Größe ({taste})");
         let info = WidgetInfo::selected(Role::Button, true, offen, name);
         let antwort = teile::taster_mit(
@@ -462,7 +478,7 @@ impl Merk {
             Id::unique("vorschau::griff"),
             "griff",
             griff_rect,
-            Sense::CLICK | Sense::DRAG,
+            Sense::click_and_drag(),
             info,
         );
         let mut hoehe_geaendert = false;
@@ -577,10 +593,8 @@ impl Merk {
             (durchsichtig(farben.leise, 0.55), farben.leise)
         };
         let gemalt = teile::gefaerbt(&ctx, Id::unique("vorschau::griff_farbe"), ziel_farbe);
-        let strich_rect = Rect::from_center_size(
-            griff_rect.center(),
-            vec2(strich_breite, GRIFF_STRICH_HOEHE),
-        );
+        let strich_rect =
+            Rect::from_center_size(griff_rect.center(), vec2(strich_breite, GRIFF_STRICH_HOEHE));
         ui.painter().rect_filled(strich_rect, rund(3.0), gemalt);
         if stand.tastatur {
             teile::fokusring(ui, griff_rect, 8.0, 2.0);
@@ -597,30 +611,53 @@ impl Merk {
         hoehe_geaendert
     }
 
-    fn zum_aktuellen_knopf(&self, ui: &Ui, platz: Rect, bh: f32) -> Option<Rect> {
+    fn zum_aktuellen_lage(ui: &Ui, platz: Rect, bh: f32) -> Rect {
         let farben = Aussehen::von(ui.ctx()).farben;
         let schrift = Schrift::neu(12.0, Schnitt::Mittel, farben.text);
         let text_breite = schrift.breite(ui, "Zum aktuellen Foto");
         let breite = 9.0 + 14.0 + 6.0 + text_breite + 12.0;
         let unten = platz.bottom() - (bh + ZUM_ABSTAND);
         let links = (platz.center().x + ZUM_LINKS).min(platz.right() - BAND_SEITE - breite);
-        let rect = Rect::from_min_max(pos2(links, unten - ZUM_HOEHE), pos2(links + breite, unten));
-        Some(rect)
+        Rect::from_min_max(pos2(links, unten - ZUM_HOEHE), pos2(links + breite, unten))
     }
 
-    fn zum_knopf_malen(&self, ui: &mut Ui, lage: Rect) -> bool {
+    /// Blendet den Knopf ein oder aus. `true`, wenn er gedrückt wurde.
+    fn zum_aktuellen_knopf(ui: &mut Ui, lage: Rect, da: bool) -> bool {
+        let anteil = bewegt(
+            ui.ctx(),
+            Id::unique("vorschau::zumakt_da"),
+            if da { 1.0_f32 } else { 0.0 },
+            Uebergang::Symbol,
+        );
+        if anteil <= 0.01 {
+            return false;
+        }
+        let lage = lage.translate(vec2(-ZUM_WEG * (1.0 - anteil), 0.0));
+        ui.scope(|ui| {
+            ui.multiply_opacity(anteil);
+            Self::zum_knopf_malen(ui, lage, da)
+        })
+        .inner
+    }
+
+    fn zum_knopf_malen(ui: &Ui, lage: Rect, da: bool) -> bool {
         let ctx = ui.ctx();
         let farben = Aussehen::von(ctx).farben;
-        let info = WidgetInfo::labeled(Role::Button, true, "Zum aktuellen Foto");
-        let antwort = teile::taster_mit(
-            ui,
-            Id::unique("vorschau::zumakt"),
-            "zumakt",
-            lage,
-            Sense::click(),
-            info,
-        );
-        let stand = Stand::von(ctx, &antwort);
+        // Beim Ausblenden gibt es ihn schon nicht mehr
+        let antwort = da.then(|| {
+            teile::taster_mit(
+                ui,
+                Id::unique("vorschau::zumakt"),
+                "zumakt",
+                lage,
+                Sense::click(),
+                WidgetInfo::labeled(Role::Button, true, "Zum aktuellen Foto"),
+            )
+        });
+        let stand = antwort
+            .as_ref()
+            .map(|a| Stand::von(ctx, a))
+            .unwrap_or_default();
         if stand.ueberfahren {
             ctx.set_cursor_icon(CursorIcon::PointingHand);
         }
@@ -629,16 +666,9 @@ impl Merk {
         } else {
             farben.flaeche
         };
-        let gemalt = teile::gefaerbt(ctx, antwort.id, grund);
+        let gemalt = teile::gefaerbt(ctx, Id::unique("vorschau::zumakt"), grund);
         let ecken = ZUM_HOEHE / 2.0;
-        flaeche(
-            ui.painter(),
-            lage,
-            ecken,
-            gemalt,
-            Tiefe::Schwebend,
-            &farben,
-        );
+        flaeche(ui.painter(), lage, ecken, gemalt, Tiefe::Schwebend, &farben);
         let icon_mitte = pos2(lage.left() + 9.0 + 7.0, lage.center().y);
         symbol(
             ui.painter(),
@@ -663,13 +693,18 @@ impl Merk {
         if stand.tastatur {
             teile::fokusring(ui, lage, ecken, 2.0);
         }
-        melden(ctx, || {
-            Merkmal::neu("zumakt", lage).grund(grund).ecken(ecken)
-        });
-        melden(ctx, || {
-            Merkmal::neu("symbol", Rect::from_center_size(icon_mitte, Vec2::splat(14.0)))
-        });
-        antwort.clicked()
+        if da {
+            melden(ctx, || {
+                Merkmal::neu("zumakt", lage).grund(grund).ecken(ecken)
+            });
+            melden(ctx, || {
+                Merkmal::neu(
+                    "symbol",
+                    Rect::from_center_size(icon_mitte, Vec2::splat(14.0)),
+                )
+            });
+        }
+        antwort.is_some_and(|a| a.clicked())
     }
 
     fn band_ziehen(
@@ -723,7 +758,6 @@ impl Merk {
         roll_rect: Rect,
         extra: f32,
         roll_jetzt: f32,
-        max_roll: f32,
         bh: f32,
         sichtbar: f32,
         versatz_y: f32,
@@ -756,8 +790,10 @@ impl Merk {
             }
         }
 
-        let maler = ui.painter().with_clip_rect(roll_rect);
+        let mut maler = ui.painter().with_clip_rect(roll_rect);
+        maler.multiply_opacity(sichtbar);
         let ebene = ui.layer_id();
+        let mut wahl = None;
 
         for j in ab..bis {
             let foto = fotos[j];
@@ -767,22 +803,6 @@ impl Merk {
             );
             let ist_aktuell = aktuell_nr == Some(j);
             let entscheidung = auswahl.entscheidung(&foto.id);
-
-            // Trennstrich vor einem neuen Ordner
-            if reihe.neuo[j] {
-                let strich = Rect::from_min_max(
-                    pos2(lage.left() - TRENNER_LINKS, lage.top() + TRENNER_OBEN),
-                    pos2(
-                        lage.left() - TRENNER_LINKS + TRENNER_BREITE,
-                        (lage.bottom() - TRENNER_OBEN).max(lage.top() + TRENNER_OBEN + 2.0),
-                    ),
-                );
-                maler.rect_filled(
-                    strich,
-                    rund(2.0),
-                    durchsichtig(farben.leise, 0.6 * sichtbar),
-                );
-            }
 
             let teil = format!("foto:{j}");
             let status = match (ist_aktuell, entscheidung) {
@@ -796,14 +816,14 @@ impl Merk {
             let name = format!("{}{status}", foto.name);
             let sichtbare_lage = lage.intersect(roll_rect);
             let sinn = if interaktiv && sichtbare_lage.is_positive() {
-                Sense::CLICK | Sense::DRAG
+                Sense::click_and_drag()
             } else {
                 Sense::hover()
             };
             let info = WidgetInfo::selected(Role::Button, interaktiv, ist_aktuell, &name);
             let antwort = teile::taster_mit(
                 ui,
-                Id::unique(("vorschau::foto", &foto.id)),
+                foto_id(&foto.id),
                 &teil,
                 if sichtbare_lage.is_positive() {
                     sichtbare_lage
@@ -815,41 +835,33 @@ impl Merk {
             );
             let stand = Stand::von(&ctx, &antwort);
 
-            // Bei Fokus per Tastatur ins Blickfeld holen und blättern erlauben
+            // Mit der Tastatur gewählt: in den Blick holen und weiter weg springen
             if antwort.gained_focus() {
-                let links = reihe.x[j] + extra;
-                let rechts = links + reihe.bild_breite;
-                if links < roll_jetzt + ROLL_RAND_X {
-                    self.roll = Bewegung::bei((links - ROLL_RAND_X).clamp(0.0, max_roll));
-                } else if rechts > roll_jetzt + roll_rect.width() - ROLL_RAND_X {
-                    self.roll = Bewegung::bei(
-                        (rechts - roll_rect.width() + ROLL_RAND_X).clamp(0.0, max_roll),
-                    );
-                }
+                self.roll = Bewegung::bei(reihe.in_sicht(j, roll_jetzt, roll_rect.width()));
             }
-            if interaktiv && antwort.has_focus() {
-                let auf = ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10));
-                if auf {
+            if interaktiv && self.gross.is_none() && antwort.has_focus() {
+                let gedrueckt = |m, taste| ui.input_mut(|i| i.consume_key(m, taste));
+                if gedrueckt(Modifiers::SHIFT, Key::F10) || gedrueckt(Modifiers::NONE, Key::Menu) {
                     self.gross = Some(GrossVorschau::neu(foto.id.clone(), false));
                 }
-                let seite_vor = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::PageDown));
-                let seite_zurueck = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::PageUp));
-                let anfang = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Home));
-                let ende = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::End));
-                if seite_vor {
-                    self.roll =
-                        Bewegung::bei((roll_jetzt + roll_rect.width() * 0.8).clamp(0.0, max_roll));
-                } else if seite_zurueck {
-                    self.roll =
-                        Bewegung::bei((roll_jetzt - roll_rect.width() * 0.8).clamp(0.0, max_roll));
-                } else if anfang {
-                    self.roll = Bewegung::bei(0.0);
-                } else if ende {
-                    self.roll = Bewegung::bei(max_roll);
+                let seite = (roll_rect.width() * 0.8 / (reihe.bild_breite + LUECKE)).max(1.0);
+                let seite = seite as usize;
+                let letztes = fotos.len() - 1;
+                if gedrueckt(Modifiers::NONE, Key::PageDown) {
+                    wahl = Some((j + seite).min(letztes));
+                } else if gedrueckt(Modifiers::NONE, Key::PageUp) {
+                    wahl = Some(j.saturating_sub(seite));
+                } else if gedrueckt(Modifiers::NONE, Key::Home) {
+                    wahl = Some(0);
+                } else if gedrueckt(Modifiers::NONE, Key::End) {
+                    wahl = Some(letztes);
                 }
             }
 
-            if interaktiv && stand.ueberfahren && self.band_zug.is_none() && self.griff_zug.is_none()
+            if interaktiv
+                && stand.ueberfahren
+                && self.band_zug.is_none()
+                && self.griff_zug.is_none()
             {
                 ctx.set_cursor_icon(CursorIcon::PointingHand);
             }
@@ -870,71 +882,24 @@ impl Merk {
                 self.gross = Some(GrossVorschau::neu(foto.id.clone(), true));
             }
 
-            let ecken = if ist_aktuell { 10.0 } else { 8.0 };
-            let deckkraft = if ist_aktuell || stand.ueberfahren {
-                1.0
-            } else {
-                0.7
-            } * sichtbar;
-
-            // Bild zeichnen (Neins grau)
+            // Neins grau
             let klein = blatt.bilder.holen(&foto.id, Fassung::Klein);
-            let textur = match entscheidung {
-                Some(Entscheidung::Nein) => blatt
-                    .bilder
-                    .holen(&foto.id, Fassung::KleinGrau)
-                    .or(klein),
-                _ => blatt
-                    .bilder
-                    .holen(&foto.id, Fassung::KleinBearbeitet)
-                    .or(klein),
+            let fassung = match entscheidung {
+                Some(Entscheidung::Nein) => Fassung::KleinGrau,
+                _ => Fassung::KleinBearbeitet,
             };
-            if let Some(textur) = textur {
-                let bild = FertigesBild::neu(textur, Sicht::neu(textur.size, EINS))
-                    .fuellend(lage.size());
-                bild.malen(
-                    &maler,
-                    lage,
-                    ecken,
-                    0.0,
-                    Color32::WHITE.gamma_multiply(deckkraft),
-                );
-            } else {
-                maler.rect_filled(lage, rund(ecken), farben.hoch.gamma_multiply(deckkraft));
-            }
-
-            // Rahmen um das aktuelle Foto
-            if ist_aktuell {
-                maler.rect_stroke(
-                    lage,
-                    rund(ecken),
-                    Stroke::new(3.0, farben.akz.gamma_multiply(sichtbar)),
-                    StrokeKind::Outside,
-                );
-            }
-            if stand.tastatur {
-                let ring = Stroke::new(2.0, farben.akz);
-                maler.rect_stroke(lage.expand(2.0), rund(ecken + 2.0), ring, StrokeKind::Outside);
-            }
-
-            // Marke für Ja (grün + Herz) und Nein (rot + Kreuz)
-            if let Some(entscheidung) = entscheidung {
-                let marke = marke_rect(lage);
-                let (kreis_farbe, zeichen_farbe, zeichen) = match entscheidung {
-                    Entscheidung::Ja => (farben.ja, farben.aufja, Symbol::Herz),
-                    Entscheidung::Nein => (farben.rot, farben.aufrot, Symbol::Kreuz),
-                };
-                maler.rect_filled(marke, rund(MARKE_GROESSE / 2.0), kreis_farbe.gamma_multiply(deckkraft));
-                symbol(
-                    &maler,
-                    marke.center(),
-                    MARKE_SYMBOL,
-                    zeichen,
-                    false,
-                    0.0,
-                    zeichen_farbe.gamma_multiply(deckkraft),
-                );
-            }
+            let bild = Bild {
+                lage,
+                textur: blatt.bilder.holen(&foto.id, fassung).or(klein),
+                entscheidung,
+                aktuell: ist_aktuell,
+                kraeftig: ist_aktuell || stand.ueberfahren,
+                gewaehlt: stand.tastatur,
+                neuer_ordner: reihe.neuo[j],
+            };
+            weich_am_rand(&maler, roll_rect, bild.umriss(), |maler| {
+                bild.malen(maler, &farben);
+            });
 
             foto_melden(&ctx, j, lage, ist_aktuell, entscheidung, &farben);
         }
@@ -951,30 +916,132 @@ impl Merk {
             }
         }
 
-        // Weiches Ausblenden am linken und rechten Rand der Vorschauleiste
-        if roll_jetzt > 0.5 {
-            verlauf(
-                &maler,
-                Rect::from_min_max(
-                    roll_rect.min,
-                    pos2(roll_rect.left() + VERLAUF_BREITE, roll_rect.bottom()),
-                ),
-                farben.grund,
-                Color32::TRANSPARENT,
+        if let Some(nr) = wahl {
+            self.roll = Bewegung::bei(reihe.in_sicht(nr, roll_jetzt, roll_rect.width()));
+            let ziel = foto_id(&fotos[nr].id);
+            ctx.memory_mut(|m| m.request_focus(ziel));
+            ctx.request_repaint();
+        }
+    }
+}
+
+fn foto_id(foto: &FotoId) -> Id {
+    Id::unique(("vorschau::foto", foto))
+}
+
+/// Ein Vorschaubild mit allem, was dazugehört.
+struct Bild {
+    lage: Rect,
+    textur: Option<SizedTexture>,
+    entscheidung: Option<Entscheidung>,
+    aktuell: bool,
+    /// aktuell oder überfahren, sonst scheint der Grund durch
+    kraeftig: bool,
+    /// mit der Tastatur
+    gewaehlt: bool,
+    neuer_ordner: bool,
+}
+
+impl Bild {
+    /// Alles, was gemalt wird, samt Trennstrich, Rahmen und Marke.
+    fn umriss(&self) -> Rect {
+        let mut umriss = self.lage.expand(4.0);
+        umriss.min.x -= if self.neuer_ordner {
+            TRENNER_LINKS
+        } else {
+            0.0
+        };
+        umriss
+    }
+
+    fn malen(&self, maler: &Painter, farben: &Farben) {
+        let lage = self.lage;
+        let deckkraft = if self.kraeftig { 1.0 } else { 0.7 };
+        // Bild und Marke scheinen im Ganzen durch, sonst wäre das Bild in der Marke zu sehen
+        let auf_grund = |farbe| mischen(farben.grund, farbe, deckkraft);
+
+        if self.neuer_ordner {
+            let links = lage.left() - TRENNER_LINKS;
+            let strich = Rect::from_min_max(
+                pos2(links, lage.top() + TRENNER_OBEN),
+                pos2(links + TRENNER_BREITE, lage.bottom() - TRENNER_OBEN),
+            );
+            maler.rect_filled(strich, rund(2.0), durchsichtig(farben.leise, 0.6));
+        }
+
+        let ecken = if self.aktuell { 10.0 } else { 8.0 };
+        if let Some(textur) = self.textur {
+            FertigesBild::neu(textur, Sicht::neu(textur.size, EINS))
+                .fuellend(lage.size())
+                .malen(
+                    maler,
+                    lage,
+                    ecken,
+                    0.0,
+                    Color32::WHITE.gamma_multiply(deckkraft),
+                );
+        } else {
+            maler.rect_filled(lage, rund(ecken), farben.hoch.gamma_multiply(deckkraft));
+        }
+
+        if self.aktuell {
+            let rahmen = Stroke::new(3.0, farben.akz);
+            maler.rect_stroke(lage, rund(ecken), rahmen, StrokeKind::Outside);
+        }
+        if self.gewaehlt {
+            let ring = Stroke::new(2.0, farben.akz);
+            maler.rect_stroke(
+                lage.expand(2.0),
+                rund(ecken + 2.0),
+                ring,
+                StrokeKind::Outside,
             );
         }
-        if roll_jetzt < max_roll - 0.5 {
-            verlauf(
-                &maler,
-                Rect::from_min_max(
-                    pos2(roll_rect.right() - VERLAUF_BREITE, roll_rect.top()),
-                    roll_rect.max,
-                ),
-                Color32::TRANSPARENT,
-                farben.grund,
+
+        if let Some(entscheidung) = self.entscheidung {
+            let marke = marke_rect(lage);
+            let (kreis, zeichen_farbe, zeichen) = match entscheidung {
+                Entscheidung::Ja => (farben.ja, farben.aufja, Symbol::Herz),
+                Entscheidung::Nein => (farben.rot, farben.aufrot, Symbol::Kreuz),
+            };
+            maler.rect_filled(marke, rund(MARKE_GROESSE / 2.0), auf_grund(kreis));
+            symbol(
+                maler,
+                marke.center(),
+                MARKE_SYMBOL,
+                zeichen,
+                false,
+                0.0,
+                auf_grund(zeichen_farbe),
             );
         }
     }
+}
+
+/// Malt so, dass es an beiden Rändern des Feldes weich ausläuft. Eine Fläche in der Farbe des
+/// Grundes darüber ginge nicht: Beim Wischen liegt dort der Farbschein.
+fn weich_am_rand(maler: &Painter, feld: Rect, umriss: Rect, malen: impl Fn(&Painter)) {
+    let teil = |von: f32, bis: f32, deckkraft: f32| {
+        if umriss.right() <= von || umriss.left() >= bis {
+            return;
+        }
+        let streifen = Rect::from_x_y_ranges(von..=bis, feld.y_range());
+        let mut maler = maler.with_clip_rect(streifen.intersect(maler.clip_rect()));
+        maler.multiply_opacity(deckkraft);
+        malen(&maler);
+    };
+    let stufe = VERLAUF_BREITE / f32::from(VERLAUF_STUFEN);
+    for nr in 0..VERLAUF_STUFEN {
+        let ab = f32::from(nr) * stufe;
+        let deckkraft = (ab + stufe / 2.0) / VERLAUF_BREITE;
+        teil(feld.left() + ab, feld.left() + ab + stufe, deckkraft);
+        teil(feld.right() - ab - stufe, feld.right() - ab, deckkraft);
+    }
+    teil(
+        feld.left() + VERLAUF_BREITE,
+        feld.right() - VERLAUF_BREITE,
+        1.0,
+    );
 }
 
 fn marke_rect(lage: Rect) -> Rect {
@@ -996,7 +1063,9 @@ fn foto_melden(
     farben: &Farben,
 ) {
     let ecken = if ist_aktuell { 10.0 } else { 8.0 };
-    melden(ctx, || Merkmal::neu(format!("foto:{nr}"), lage).ecken(ecken));
+    melden(ctx, || {
+        Merkmal::neu(format!("foto:{nr}"), lage).ecken(ecken)
+    });
     melden(ctx, || Merkmal::neu("foto", lage).ecken(ecken));
     if let Some(entscheidung) = entscheidung {
         let marke = marke_rect(lage);
@@ -1016,35 +1085,6 @@ fn foto_melden(
             )
         });
     }
-}
-
-/// Waagerechter Farbverlauf für die weichen Ränder der Vorschauleiste.
-fn verlauf(maler: &Painter, feld: Rect, links: Color32, rechts: Color32) {
-    let mut netz = Mesh::default();
-    let uv = egui::epaint::WHITE_UV;
-    netz.vertices.push(Vertex {
-        pos: feld.left_top(),
-        uv,
-        color: links,
-    });
-    netz.vertices.push(Vertex {
-        pos: feld.right_top(),
-        uv,
-        color: rechts,
-    });
-    netz.vertices.push(Vertex {
-        pos: feld.right_bottom(),
-        uv,
-        color: rechts,
-    });
-    netz.vertices.push(Vertex {
-        pos: feld.left_bottom(),
-        uv,
-        color: links,
-    });
-    netz.add_triangle(0, 1, 2);
-    netz.add_triangle(0, 2, 3);
-    maler.add(netz);
 }
 
 impl GrossVorschau {
@@ -1072,8 +1112,8 @@ impl GrossVorschau {
         if fotos.is_empty() || (self.gehalten && !ui.input(|i| i.pointer.secondary_down())) {
             return false;
         }
-        let schritt = ui.input_mut(|i| {
-            i.consume_key(Modifiers::NONE, Key::Enter);
+        let (schritt, zu) = ui.input_mut(|i| {
+            let zu = i.consume_key(Modifiers::NONE, Key::Escape);
             i.smooth_scroll_delta = Vec2::ZERO;
             let rad = i
                 .events
@@ -1089,18 +1129,24 @@ impl GrossVorschau {
                     _ => None,
                 })
                 .unwrap_or(0.0);
-            if rad < 0.0 || i.consume_key(Modifiers::NONE, Key::ArrowRight) {
+            let vor = i.consume_key(Modifiers::NONE, Key::ArrowRight);
+            let zurueck = i.consume_key(Modifiers::NONE, Key::ArrowLeft);
+            // Alle anderen Tasten gälten dem Foto dahinter, zum Beispiel Ja oder Nein
+            i.events
+                .retain(|e| !matches!(e, Event::Key { pressed: true, .. }));
+            let schritt = if rad < 0.0 || vor {
                 1_isize
-            } else if rad > 0.0 || i.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                -1_isize
+            } else if rad > 0.0 || zurueck {
+                -1
             } else {
-                0_isize
-            }
+                0
+            };
+            (schritt, zu)
         });
-        let bisher = fotos
-            .iter()
-            .position(|f| f.id == self.foto)
-            .unwrap_or(0);
+        if zu {
+            return false;
+        }
+        let bisher = fotos.iter().position(|f| f.id == self.foto).unwrap_or(0);
         let neben = |nr: usize, um: isize| {
             fotos[(nr as isize + um).rem_euclid(fotos.len() as isize) as usize]
         };
