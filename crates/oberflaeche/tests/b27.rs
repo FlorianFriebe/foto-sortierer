@@ -716,7 +716,9 @@ fn im_kleinsten_fenster_ist_nichts_abgeschnitten() {
     for _ in 0..30 {
         klein(&mut p, vec![]);
     }
-    let knopf = teile(&p).into_iter().rfind(|m| m.teil == "go:ordner");
+    let knopf = teile(&p)
+        .into_iter()
+        .find(|m| m.teil == "go:ordner" && m.lage.height() == 40.0);
     let knopf = knopf.unwrap().lage;
     assert!(feld.contains_rect(knopf), "{knopf} in {feld}");
 }

@@ -118,7 +118,8 @@ fn inhalt(
     zielmenge(ui, blatt, auswahl);
     ui.add_space(GRUPPE);
     ort(ui, blatt, gezeigt);
-    ui.add_space(GRUPPE);
+    // Zwischen Beschriftung und Feld liegt hier ein Punkt mehr als im Bauteil
+    ui.add_space(GRUPPE + 1.0);
     let mehr = Knopf::neu("go:ordner", "Grundeinstellung ändern")
         .symbol(Symbol::Zahnrad)
         .art(Art::Normal)
@@ -201,7 +202,9 @@ impl Zeile<'_> {
         let klein = Schrift::neu(KLEIN, Schnitt::Normal, leise);
         let name = titel.zeile(ui, self.ordner.name(), platz);
         let satz = klein.zeilen(ui, &stand, platz, 3);
-        let inhalt = 20.3 + 3.0 + satz.size().y + 3.0 + 4.0;
+        // egui rundet die Höhe von Text, über alle Zeilen wäre das zu viel
+        let hoehe = satz.rows.len() as f32 * 17.4;
+        let inhalt = 20.3 + 3.0 + hoehe + 3.0 + 4.0;
         let (_, zeile) = ui.allocate_space(vec2(BREITE, inhalt + 2.0 * RAND));
         let lage = zeile.expand2(vec2(UEBER, 0.0));
 
@@ -252,7 +255,6 @@ impl Zeile<'_> {
         let gekuerzt = name.elided;
         titel.setzen(ui, maler, ecke, name, self.ordner.name());
         ecke.y += 23.3;
-        let hoehe = satz.size().y;
         klein.setzen(ui, maler, ecke, satz, &stand);
         ecke.y += hoehe + 3.0;
         self.strich(ui, Rect::from_min_size(ecke, vec2(platz, 4.0)), id);
