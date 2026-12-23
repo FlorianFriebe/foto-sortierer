@@ -59,3 +59,29 @@ pub fn nach_vorn(nummer: u32) -> bool {
 pub fn nach_vorn(_: u32) -> bool {
     false
 }
+
+/// Einstellung „Animationseffekte“ von Windows.
+#[cfg(windows)]
+pub fn animiert() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    use windows::core::BOOL;
+
+    let mut an = BOOL(1);
+    // SAFETY: Windows schreibt einen BOOL an diese Stelle, sie lebt länger als der Aufruf.
+    let gelesen = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut an).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    gelesen.is_err() || an.as_bool()
+}
+
+#[cfg(not(windows))]
+pub fn animiert() -> bool {
+    true
+}

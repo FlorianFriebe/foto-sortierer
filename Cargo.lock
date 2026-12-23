@@ -188,11 +188,13 @@ version = "0.1.0"
 dependencies = [
  "ablage",
  "bild",
+ "chrono",
  "eframe",
  "kern",
  "oberflaeche",
  "serde_json",
  "system",
+ "tempfile",
  "winit",
 ]
 

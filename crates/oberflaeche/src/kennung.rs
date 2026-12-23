@@ -121,10 +121,13 @@ pub(crate) fn verwandeln(ctx: &Context, ab: usize, form: TSTransform) {
 
 /// Alle Bauteile des letzten Bildes.
 pub fn aufgezeichnet(ctx: &Context) -> Vec<Merkmal> {
+    let durchlauf = ctx.cumulative_pass_nr();
     ctx.data_mut(|daten| {
-        daten
-            .get_temp_mut_or_default::<Aufzeichnung>(platz())
-            .merkmale
-            .clone()
+        let stand = daten.get_temp_mut_or_default::<Aufzeichnung>(platz());
+        // Hat das letzte Bild nichts gemeldet, steht hier noch ein älteres
+        if stand.durchlauf + 1 < durchlauf {
+            return Vec::new();
+        }
+        stand.merkmale.clone()
     })
 }

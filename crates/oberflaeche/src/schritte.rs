@@ -1,6 +1,6 @@
 //! Die drei Schritte oben in der Mitte: Ordner, Aussuchen, Ansehen.
 
-use egui::{Align, Color32, Context, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Context, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use kern::{
     befehl::Befehl,
     zustand::{Ansicht, Zustand},
@@ -129,7 +129,11 @@ pub fn zeigen(ui: &mut Ui, mitte: egui::Pos2, z: &Zustand, befehle: &mut Vec<Bef
                 (false, false) => farben.leise,
             };
             let farbe: Color32 = gefaerbt(ui.ctx(), id, ziel);
-            melden(ui.ctx(), || Merkmal::neu(teil, knopf).ecken(14.0));
+            let schrift = schrift(hier, farbe);
+            melden(ui.ctx(), || {
+                let merkmal = Merkmal::neu(teil, knopf).ecken(14.0);
+                schrift.nennen(merkmal, text)
+            });
             let bild = match (fertig && !hier, hier || fertig) {
                 (true, _) => Bild::Voll(Symbol::Haken),
                 (false, true) => Bild::Voll(symbol),
@@ -138,8 +142,9 @@ pub fn zeigen(ui: &mut Ui, mitte: egui::Pos2, z: &Zustand, befehle: &mut Vec<Bef
             let maler = ui.painter();
             let ort = pos2(knopf.left() + innen + SYMBOL / 2.0, knopf.center().y);
             bild.zeichnen(ui, maler, ort, SYMBOL, farbe);
-            let kasten = knopf.with_min_x(ort.x + SYMBOL / 2.0 + LUFT);
-            schrift(hier, farbe).schreiben(ui, maler, kasten, Align::Min, text);
+            let satz = schrift.zeile(ui, text, f32::INFINITY);
+            let ecke = pos2(ort.x + SYMBOL / 2.0 + LUFT, ort.y - satz.size().y / 2.0);
+            schrift.malen(ui, maler, ecke, satz);
             if stand.tastatur {
                 fokusring(ui, knopf, 14.0, 2.0);
             }

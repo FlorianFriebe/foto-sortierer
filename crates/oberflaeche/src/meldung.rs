@@ -1,8 +1,8 @@
 //! Kurze Meldungen, immer nur eine zur Zeit. Wo es passt, mit „Rückgängig“.
 
 use egui::{
-    Align, Area, Context, Id, Order, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Live,
-    pos2, vec2,
+    Align, Align2, Area, Context, Id, Order, Pos2, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo,
+    accesskit::Live, pos2, vec2,
 };
 use kern::{
     befehl::{Befehl, Hinweis},
@@ -187,8 +187,8 @@ impl Meldungen {
             return;
         };
         let ruecknehmbar = g.inhalt.ruecknehmbar && g.schritte == schritte;
-        let (zeile, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
-        if zeile && jetzt < g.ende {
+        let (maus, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
+        if maus && jetzt < g.ende {
             // Wer mit der Maus darauf steht, liest noch
             g.ende = g.ende.max(jetzt + 1.0);
         }
@@ -208,21 +208,17 @@ impl Meldungen {
     }
 }
 
-/// Wo die Meldung liegt: Mitte und obere oder untere Kante.
-enum Ort {
-    Oben(f32, f32),
-    Unten(f32, f32),
-}
-
-/// Über dem Foto steht sie oben, sonst unten, wo sie nichts verdeckt.
-fn ort(ctx: &Context, z: &Zustand) -> Ort {
+/// Welche Stelle der Meldung wo liegt. Über dem Foto steht sie oben, sonst unten, wo sie nichts
+/// verdeckt.
+fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
     let fenster = ctx.content_rect();
     let mitte = fenster.center().x;
+    let unten = |x, rand| (Align2::CENTER_BOTTOM, pos2(x, fenster.bottom() - rand));
     match z.ansicht {
-        Ansicht::Aussuchen => Ort::Oben(mitte, fenster.top() + 70.0),
-        Ansicht::Ordner => Ort::Unten(mitte - 206.0, fenster.bottom() - 24.0),
-        Ansicht::Ansehen => Ort::Unten(mitte, fenster.bottom() - 98.0),
-        Ansicht::Start => Ort::Unten(mitte, fenster.bottom() - 24.0),
+        Ansicht::Aussuchen => (Align2::CENTER_TOP, pos2(mitte, fenster.top() + 70.0)),
+        Ansicht::Ordner => unten(mitte - 206.0, 24.0),
+        Ansicht::Ansehen => unten(mitte, 98.0),
+        Ansicht::Start => unten(mitte, 24.0),
     }
 }
 
@@ -231,7 +227,7 @@ fn zeichnen(
     ctx: &Context,
     g: &Gezeigt,
     ruecknehmbar: bool,
-    ort: Ort,
+    ort: (Align2, Pos2),
     jetzt: f64,
     takt: &Takt,
 ) -> (bool, bool) {
@@ -252,12 +248,12 @@ fn zeichnen(
     let aus = anteil(g.ende, takt.dauer(Uebergang::MeldungAus));
     let deckkraft = (ein * (1.0 - aus)).clamp(0.0, 1.0);
 
-    let fenster = ctx.content_rect();
-    let antwort = Area::new(Id::unique("meldung"))
+    let breite = ctx.content_rect().width() - 40.0;
+    let (seite, stelle) = ort;
+    let antwort = Area::new(Id::unique(("meldung", g.beginn.to_bits())))
         .order(Order::Foreground)
-        .fixed_pos(fenster.min)
-        .constrain(false)
-        .interactable(false)
+        .pivot(seite)
+        .fixed_pos(stelle)
         .show(ctx, |ui| {
             let f = Aussehen::von(ctx).farben;
             ui.set_opacity(deckkraft);
@@ -270,15 +266,10 @@ fn zeichnen(
             };
             let rand = if ruecknehmbar { 8.0 } else { 18.0 };
             let neben = 14.0 + SYMBOL + LUFT + rand + if ruecknehmbar { knopf + LUFT } else { 0.0 };
-            let satz = schrift.zeilen(ui, &g.inhalt.text, fenster.width() - 40.0 - neben, 4);
+            let satz = schrift.zeilen(ui, &g.inhalt.text, breite - neben, 4);
             let groesse = satz.size();
             let ganz = vec2(neben + groesse.x, groesse.y + 22.0);
-            let ecke = match ort {
-                Ort::Oben(x, y) => pos2(x - ganz.x / 2.0, y),
-                Ort::Unten(x, y) => pos2(x - ganz.x / 2.0, y - ganz.y),
-            };
-            let ecke = pos2(ecke.x.max(fenster.left() + 20.0), ecke.y);
-            let lage = Rect::from_min_size(ecke, ganz);
+            let (_, lage) = ui.allocate_space(ganz);
             let form = lage.translate(vec2(0.0, -24.0 * (1.0 - ein)));
             let kind = &mut ui.new_child(UiBuilder::new().max_rect(form));
             let ueber = ui.interact(lage, Id::unique("meldung::flaeche"), Sense::hover());

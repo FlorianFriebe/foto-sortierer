@@ -216,7 +216,7 @@ impl Schrift {
     }
 
     /// Eine Zeile. Was nicht in `breite` passt, endet mit „…“.
-    fn zeile(self, ui: &Ui, text: &str, breite: f32) -> Arc<Galley> {
+    pub(crate) fn zeile(self, ui: &Ui, text: &str, breite: f32) -> Arc<Galley> {
         // Ein Hauch mehr, damit Rundung nie zum Kürzen führt
         self.zeilen(ui, text, breite + 0.5, 1)
     }
@@ -252,7 +252,12 @@ impl Schrift {
         });
     }
 
-    fn malen(self, ui: &Ui, maler: &Painter, ecke: Pos2, satz: Arc<Galley>) {
+    /// Trägt den Text beim Bauteil selbst ein, wo die Vorlage ihn nicht einzeln führt.
+    pub(crate) fn nennen(self, merkmal: Merkmal, text: &str) -> Merkmal {
+        merkmal.text(text, self.groesse, self.schnitt, self.farbe)
+    }
+
+    pub(crate) fn malen(self, ui: &Ui, maler: &Painter, ecke: Pos2, satz: Arc<Galley>) {
         let ecke = ecke + vec2(0.0, self.versatz(ui, ecke.y, &satz));
         maler.galley(ecke, satz, self.farbe);
     }
