@@ -26,6 +26,7 @@ Die einzelnen Arbeitspakete sind [Issues](https://github.com/FlorianFriebe/foto-
 | Text aufs Bild | parley, swash, hypher (nur Deutsch) | 0.14, 0.2, 0.1 |
 | Nebenläufig rechnen | rayon, crossbeam-channel | 1, 0.5 |
 | Dateien | serde, serde_json, tempfile | 1, 1, 3 |
+| Datum und Uhrzeit | chrono | 0.4 |
 | Dateiauswahl | rfd | 0.18 |
 | Fehler, Protokoll | thiserror, tracing | 2, 0.1 |
 

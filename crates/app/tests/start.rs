@@ -1,5 +1,6 @@
 //! Startet das Programm wirklich, auf einem Bildschirm, den es nur im Speicher gibt.
 #![cfg(target_os = "linux")]
+#![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
 use std::process::Command;
 

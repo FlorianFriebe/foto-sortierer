@@ -125,7 +125,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | G1 | Startseite mit Weitermachen | [B19](https://github.com/FlorianFriebe/foto-sortierer/issues/20) | |
 | G2 | Hell, Dunkel, wie Windows, fünf Akzente, beim Aussuchen immer dunkel | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | G3 | Schriftgröße 80 bis 140 %, Strg + / − / 0 | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
-| G4 | Vollbild F11 | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | |
+| G4 | Vollbild F11 | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | ✓ |
 | G5 | Tastenübersicht, F1 und ? | [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42) | |
 | G6 | Tasten ändern, zwei je Aktion, Standard | [E41](https://github.com/FlorianFriebe/foto-sortierer/issues/42) | |
 | G7 | Einführung mit vier Handgriffen, überspringbar, erneut zeigen | [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43) | |
@@ -136,7 +136,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | G12 | Protokoll öffnen | [E44](https://github.com/FlorianFriebe/foto-sortierer/issues/45) | |
 | G13 | Einstellungen öffnen, Strg+Komma | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | G14 | JPG, PNG, WebP, BMP, TIFF, GIF lesen, HEIC und AVIF über Windows | [A6](https://github.com/FlorianFriebe/foto-sortierer/issues/7) | ✓ |
-| G15 | Ausweichen auf OpenGL | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | |
+| G15 | Ausweichen auf OpenGL | [A18](https://github.com/FlorianFriebe/foto-sortierer/issues/19) | ✓ |
 | N24 | Aussehen: Ecken, nächstes Foto, Farbschein, Vorschauleiste, Namen, Tasten auf Knöpfen, Übergänge | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | N25 | Bedienung: Wischweg, Ton, Doppeltippen, Zuschnitt offen lassen, Platz des Textes | [E40](https://github.com/FlorianFriebe/foto-sortierer/issues/41) | |
 | N26 | „So geht’s“ für Touchpad, Maus, Werkzeuge mit kleinen Szenen | [E42](https://github.com/FlorianFriebe/foto-sortierer/issues/43) | |

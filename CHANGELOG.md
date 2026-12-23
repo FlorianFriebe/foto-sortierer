@@ -17,6 +17,7 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Oberfläche: Farbtafel mit fünf Akzenten in Hell und Dunkel, Inter, Phosphor-Symbole, federnde Bewegung
 - Vergleich mit der Vorlage: Jede fertige Ansicht wird Teil für Teil mit den freigegebenen Bildern abgeglichen
 - Bauteile wie im Prototyp: Knöpfe, Umschaltungen, Regler, Felder, Listen, Karten, Fortschritt und Fotos, dazu eine Musterseite
+- Fenster mit Kopfzeile und den drei Schritten, Meldungen mit „Rückgängig“, alle Tasten, Vollbild mit F11, gemerkte Fenstergröße; ohne passende Grafik zeichnet OpenGL
 
 ### Entfallen
 
