@@ -28,6 +28,7 @@ Rechner: GitHub `windows-latest`, AMD EPYC 7763, 4 Kerne, ohne Grafikkarte. Ange
 | A6 | Vorschaubild mit 360 Punkten | 99 ms |
 | A7 | 24 Megapixel zuschneiden und in Full HD speichern | 183 ms |
 | A7 | Licht auf 2048 × 1365 Punkte | 5 ms |
+| A8 | Text setzen und malen in 2048 Punkten, je nach Hintergrund | 1,5 bis 9,1 ms |
 | A14 | Foto auswerten, dazu Gesichter suchen | 25 ms, dazu 75 ms |
 
 ## Nachmessen

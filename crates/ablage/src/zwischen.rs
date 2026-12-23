@@ -18,6 +18,7 @@ use image::RgbImage;
 use jpeg_encoder::{ColorType, Encoder};
 use kern::auswahl::{FotoId, Mehr};
 use kern::zustand::FotoInfo;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::orte::Orte;
@@ -73,6 +74,15 @@ impl Gemerkt {
 
 /// Gemerkte Angaben aller Fotos eines Ordners.
 pub type Angaben = HashMap<FotoId, Gemerkt>;
+
+/// Was ähnliche Fotos zusammenführt und vergleicht. `None`, solange es unbekannt ist.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Merkmal {
+    /// siehe `bild::fingerabdruck`
+    pub abdruck: Option<u64>,
+    /// siehe `bild::auswerten::schaerfe`, nur für ähnliche Fotos ermittelt
+    pub schaerfe: Option<f32>,
+}
 
 /// Kann von mehreren Arbeitern gleichzeitig benutzt werden.
 #[derive(Debug)]
@@ -130,15 +140,33 @@ impl Zwischen {
 
     /// Angaben zu den Fotos eines Ordners. Was fehlt oder unlesbar ist, wird neu ermittelt.
     pub fn angaben(&self, ordner: &Path) -> Angaben {
-        fs::read(self.ort(&ordner_schluessel(ordner), "daten"))
-            .ok()
-            .and_then(|inhalt| serde_json::from_slice(&inhalt).ok())
-            .unwrap_or_default()
+        self.lesen(ordner, "daten")
     }
 
     pub fn angaben_sichern(&self, ordner: &Path, angaben: &Angaben) -> io::Result<()> {
         let ort = self.ort(&ordner_schluessel(ordner), "daten");
         self.schreiben(&ort, &serde_json::to_vec(angaben)?)
+    }
+
+    /// Merkmale der Fotos eines Ordners, soweit sie schon ermittelt sind.
+    pub fn merkmale(&self, ordner: &Path) -> HashMap<FotoId, Merkmal> {
+        self.lesen(ordner, "merkmale")
+    }
+
+    pub fn merkmale_sichern(
+        &self,
+        ordner: &Path,
+        merkmale: &HashMap<FotoId, Merkmal>,
+    ) -> io::Result<()> {
+        let ort = self.ort(&ordner_schluessel(ordner), "merkmale");
+        self.schreiben(&ort, &serde_json::to_vec(merkmale)?)
+    }
+
+    fn lesen<T: DeserializeOwned + Default>(&self, ordner: &Path, endung: &str) -> T {
+        fs::read(self.ort(&ordner_schluessel(ordner), endung))
+            .ok()
+            .and_then(|inhalt| serde_json::from_slice(&inhalt).ok())
+            .unwrap_or_default()
     }
 
     fn schreiben(&self, ort: &Path, inhalt: &[u8]) -> io::Result<()> {
