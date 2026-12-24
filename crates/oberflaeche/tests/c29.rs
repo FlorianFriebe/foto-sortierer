@@ -635,7 +635,8 @@ fn alle_sieben_hilfslinien_als_bild() {
     // Punkte in Anteilen: auf einer Linie, dann daneben. Der Ausschnitt ist 16:9
     let phi = 0.618_034;
     let lot = 256.0 / (256.0 + 81.0);
-    let faelle: [(usize, &[[f32; 2]], &[[f32; 2]]); 6] = [
+    type Punkte<'a> = &'a [[f32; 2]];
+    let faelle: [(usize, Punkte<'_>, Punkte<'_>); 6] = [
         (
             1,
             &[

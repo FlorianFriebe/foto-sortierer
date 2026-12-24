@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Goldener Schnitt
-const PHI: f32 = 1.618_034;
+const PHI: f32 = std::f32::consts::GOLDEN_RATIO;
 
 /// Platz: der helle Ausschnitt.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
