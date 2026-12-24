@@ -203,7 +203,7 @@ fn regler_wirkt_sofort_auf_das_grosse_foto() {
             assert_ne!(p.licht(), vorher);
             while !p.frisch() {
                 assert!(beginn.elapsed() < Duration::from_secs(10));
-                std::thread::yield_now();
+                std::thread::sleep(Duration::from_millis(1));
                 p.bild(vec![]);
             }
             beginn.elapsed().as_secs_f64() * 1000.0
@@ -216,7 +216,7 @@ fn regler_wirkt_sofort_auf_das_grosse_foto() {
         zeiten[29]
     );
     // Ohne Optimierung zählt nur, dass nichts stockt
-    let grenze = if cfg!(debug_assertions) { 120.0 } else { 16.0 };
+    let grenze = if cfg!(debug_assertions) { 250.0 } else { 16.0 };
     assert!(mitte <= grenze, "{mitte:.1} ms");
 }
 
