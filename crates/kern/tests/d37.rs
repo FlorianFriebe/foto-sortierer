@@ -441,3 +441,45 @@ fn kontrolle_zeigt_nur_bilder_mit_hinweis() {
     assert!(auftraege.contains(&Auftrag::Hinweis(Hinweis::Entfernt(1))));
     assert!(t.z.gezeigte(t.a()).is_empty());
 }
+
+/// Mit der großen Ansicht (D39) und dem Zurücksetzen als Schritt: Im zweiten Durchgang führt Esc
+/// aus dem Werkzeug zum großen Bild zurück, statt den Durchgang zu beenden.
+#[test]
+fn nachbearbeiten_im_zweiten_durchgang_und_alles_zurueck() {
+    let mut t = Test::nacheinander();
+    for _ in 0..4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.los(Befehl::ZweiterDurchgang);
+    t.los(Befehl::ZoomMal(2.0));
+    t.los(Befehl::Zuruecksetzen);
+    for _ in 0..4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+    let foto = t.z.gezeigte(t.z.aktiv().unwrap())[1].clone();
+    for werkzeug in [Werkzeug::Zuschnitt, Werkzeug::Text] {
+        t.los(Befehl::GrossZeigen(foto.clone()));
+        t.los(Befehl::Nachbearbeiten(foto.clone(), werkzeug));
+        assert_eq!(t.z.werkzeug, Some(werkzeug));
+        t.los(Befehl::Schliessen);
+        assert_eq!(t.z.ansicht, Ansicht::Ansehen);
+        assert_eq!(t.z.ansehen.gross.as_ref(), Some(&foto));
+        assert_eq!(t.z.aktiv().unwrap().phase, Phase::Zuschneiden);
+    }
+
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    for _ in 0..4 {
+        t.los(Befehl::Rueckgaengig);
+        assert_eq!(t.z.werkzeug, ZUSCHNITT);
+    }
+    // Das Zurücksetzen gehört noch zum zweiten Durchgang, das Ja davor zum ersten
+    t.los(Befehl::Rueckgaengig);
+    let a = t.z.aktiv().unwrap();
+    assert_eq!(t.z.bearbeitung(a, t.z.aktuell().unwrap()).zoom, 2.0);
+    assert_eq!((a.phase, t.z.werkzeug), (Phase::Zuschneiden, ZUSCHNITT));
+    t.los(Befehl::Rueckgaengig);
+    let a = t.z.aktiv().unwrap();
+    assert_eq!((a.phase, t.z.werkzeug), (Phase::Aussuchen, None));
+    assert_eq!((t.z.zahlen(a).ja, a.verlauf.len()), (3, 3));
+}
