@@ -103,8 +103,8 @@ pub enum Befehl {
     Rueckgaengig,
     /// Klick in der Vorschauleiste (S18, S19)
     FotoZeigen(FotoId),
-    /// Foto aus der Vorschauleiste kurz groß laden, ohne es auszuwählen (S20). `None` lädt wieder
-    /// das aktuelle Foto und seine Nachfolger.
+    /// Foto kurz groß laden, ohne es auszuwählen oder zu öffnen (S20, S49). `None` lädt wieder das
+    /// aktuelle Foto und seine Nachfolger.
     VorschauFotoZeigen(Option<FotoId>),
     /// Klick in der Ordnerliste (S21)
     ZuOrdnerSpringen(String),
@@ -224,8 +224,9 @@ pub enum Befehl {
     },
     /// Was schon kopiert ist, bleibt.
     ExportAbbrechen,
-    /// (S53)
+    /// Beginnt in der großen Ansicht mit dem Bild, das dort zu sehen ist (S53).
     Diashow(bool),
+    DiashowAnhalten(bool),
     /// (S54)
     ZielordnerOeffnen,
 
@@ -431,6 +432,8 @@ pub enum Hinweis {
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Kein fertiges Bild passt zu „Bilder“ in den Einstellungen der Diashow (S53).
+    DiashowLeer,
     /// Kein behaltenes Bild dabei
     NichtsZuExportieren,
     /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
