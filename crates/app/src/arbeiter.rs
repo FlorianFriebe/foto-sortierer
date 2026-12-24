@@ -32,7 +32,7 @@ use kern::anwenden;
 use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::umzug::Zielkennungen;
-use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
+use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
 use lesen::Neueste;
@@ -56,7 +56,7 @@ enum Ergebnis {
     Gezeigt {
         foto: FotoId,
         bild: Result<Foto, Ladefehler>,
-        vorschlag: Option<[f32; 2]>,
+        vorschlag: Option<Vorschlag>,
     },
     Horizont(FotoId, Option<f32>),
     /// Zu jedem gewählten Pfad der Ordner, der gemeint ist
@@ -93,7 +93,12 @@ enum Ergebnis {
         bild: Result<Vorschau, Ladefehler>,
         kopf: Option<Kopf>,
     },
-    Masse(FotoId, Kopf),
+    /// `kopf` fehlt, wenn sich das Foto nicht laden ließ.
+    Masse {
+        foto: FotoId,
+        kopf: Option<Kopf>,
+        vorschlag: Option<Vorschlag>,
+    },
     Gesichert(Was, io::Result<()>),
     /// Kopie des Stands im Zielordner
     Kopie(AuswahlId, Result<(), datei::Fehler>),
@@ -577,7 +582,7 @@ impl Arbeiter {
             Ergebnis::Gezeigt {
                 foto, bild: Ok(_), ..
             }
-            | Ergebnis::Masse(foto, _) => Some(foto.clone()),
+            | Ergebnis::Masse { foto, .. } => Some(foto.clone()),
             _ => None,
         };
         let mut rest = Vec::new();
@@ -586,6 +591,12 @@ impl Arbeiter {
             rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         if let Some(foto) = vermessen {
+            // Beim Laden galt vielleicht noch ein anderer Rahmen.
+            if self.fotos.contains_key(&foto)
+                && let Some(arbeit) = self.zu_laden(z, &foto)
+            {
+                self.schlange.einreihen(Stufe::Gleich, arbeit);
+            }
             for id in self.unvollstaendig.clone() {
                 let wartet =
                     |a: &Auswahl| a.id == id && a.entscheidung(&foto) == Some(Entscheidung::Ja);
@@ -700,22 +711,25 @@ impl Arbeiter {
         wunsch.retain(|f| gesehen.insert(f.clone()));
 
         self.fotos.retain(|f, _| gesehen.contains(f));
-        let arbeiten = wunsch
-            .iter()
-            .filter(|f| !self.fotos.contains_key(f))
-            .filter_map(|f| z.foto(f))
-            .map(|info| Arbeit::Zeigen {
-                info: info.clone(),
-                rahmen: z
-                    .aktiv()
-                    .filter(|_| {
-                        z.einstellungen.bedienung.schlauer_ausschnitt && info.vorschlag.is_none()
-                    })
-                    .map(|a| a.rahmen.clone()),
-            })
-            .collect();
+        let arbeiten = wunsch.iter().filter_map(|f| self.zu_laden(z, f)).collect();
         self.schlange.zeigen(arbeiten);
         self.wunsch = wunsch;
+    }
+
+    /// Was für ein Foto noch fehlt: es selbst oder der Vorschlag für den Rahmen der offenen Auswahl.
+    fn zu_laden(&self, z: &Zustand, foto: &FotoId) -> Option<Arbeit> {
+        let info = z.foto(foto)?;
+        let schlau = z.einstellungen.bedienung.schlauer_ausschnitt;
+        let rahmen = z.aktiv().map(|a| &a.rahmen);
+        let rahmen = rahmen.filter(|r| schlau && info.mitte(r).is_none());
+        let fehlt = match self.fotos.get(foto) {
+            Some(bild) => bild.is_ok() && rahmen.is_some(),
+            None => true,
+        };
+        fehlt.then(|| Arbeit::Zeigen {
+            info: info.clone(),
+            rahmen: rahmen.cloned(),
+        })
     }
 
     fn abgleichen(&mut self, z: &Zustand, id: &AuswahlId, neu_zaehlen: bool) {
@@ -756,11 +770,18 @@ impl Arbeiter {
                 continue;
             }
             let angaben = ausgewertet.is_some_and(|fotos| fotos.contains(&info.id));
-            if info.breite == 0 && !(bearbeitet && angaben) {
+            let ohne_vorschlag = z.einstellungen.bedienung.schlauer_ausschnitt
+                && !bearbeitet
+                && info.mitte(&a.rahmen).is_none();
+            if ohne_vorschlag || info.breite == 0 && !(bearbeitet && angaben) {
                 // Ob Quer oder Hochkant, steht erst mit den Maßen fest. Ließen sich die Angaben
-                // nicht lesen, fehlt auch die Aufnahmezeit für den Namen.
+                // nicht lesen, fehlt auch die Aufnahmezeit für den Namen. Und nach einem frühen Ja
+                // entsteht das Bild erst mit dem Vorschlag für diesen Rahmen, sonst zweimal.
                 self.unvollstaendig.insert(id.clone());
-                let arbeit = Arbeit::Masse(info.clone());
+                let arbeit = Arbeit::Masse {
+                    info: info.clone(),
+                    rahmen: ohne_vorschlag.then(|| a.rahmen.clone()),
+                };
                 self.schlange.einreihen(Stufe::Gleich, arbeit);
                 continue;
             }
@@ -808,15 +829,8 @@ impl Arbeiter {
                 bild,
                 vorschlag,
             } => {
-                let mut meldungen = Vec::new();
-                if let (Ok(bild), Some(info)) = (&bild, z.foto(&foto)) {
-                    let mut neu = info.clone();
-                    Gemerkt::from(kopf(bild)).eintragen(&mut neu);
-                    neu.vorschlag = vorschlag.or(neu.vorschlag);
-                    if neu != *info {
-                        meldungen.push(Meldung::FotoAusgewertet(neu));
-                    }
-                }
+                let kopf = bild.as_ref().ok().map(kopf);
+                let meldungen = masse_melden(z, &foto, kopf, vorschlag);
                 if self.wunsch.contains(&foto) {
                     self.fotos.insert(foto, bild.map(Arc::new));
                 }
@@ -918,11 +932,13 @@ impl Arbeiter {
                     },
                 );
                 self.vorschaubilder_begrenzen();
-                kopf.and_then(|kopf| masse_melden(z, &foto, kopf))
-                    .into_iter()
-                    .collect()
+                masse_melden(z, &foto, kopf, None)
             }
-            Ergebnis::Masse(foto, kopf) => masse_melden(z, &foto, kopf).into_iter().collect(),
+            Ergebnis::Masse {
+                foto,
+                kopf,
+                vorschlag,
+            } => masse_melden(z, &foto, kopf, vorschlag),
             Ergebnis::Gesichert(was, ergebnis) => {
                 let schluessel = format!("sichern {was:?}");
                 match ergebnis {
@@ -1072,11 +1088,28 @@ impl Drop for Arbeiter {
     }
 }
 
-fn masse_melden(z: &Zustand, foto: &FotoId, kopf: Kopf) -> Option<Meldung> {
-    let info = z.foto(foto)?;
+fn masse_melden(
+    z: &Zustand,
+    foto: &FotoId,
+    kopf: Option<Kopf>,
+    vorschlag: Option<Vorschlag>,
+) -> Vec<Meldung> {
+    let Some(info) = z.foto(foto) else {
+        return Vec::new();
+    };
     let mut neu = info.clone();
-    Gemerkt::from(kopf).eintragen(&mut neu);
-    (neu != *info).then_some(Meldung::FotoAusgewertet(neu))
+    if let Some(kopf) = kopf {
+        Gemerkt::from(kopf).eintragen(&mut neu);
+    }
+    match (&mut neu.vorschlag, vorschlag) {
+        (Some(da), Some(dazu)) => da.dazu(dazu),
+        (leer @ None, dazu) => *leer = dazu,
+        (Some(_), None) => {}
+    }
+    if neu == *info {
+        return Vec::new();
+    }
+    vec![Meldung::FotoAusgewertet(neu)]
 }
 
 /// Zielordner aller Auswahlen. Fertige Bilder darin gelten nicht als Fotos.

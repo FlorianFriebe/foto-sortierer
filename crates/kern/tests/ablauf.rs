@@ -8,7 +8,7 @@ use kern::anwenden;
 use kern::auswahl::*;
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use kern::einstellungen::{Einstellungen, TextplatzFuer};
-use kern::zustand::{Ansicht, Filter, FotoInfo, Werkzeug, Zeit, Zustand, ist_offen};
+use kern::zustand::{Ansicht, Filter, FotoInfo, Vorschlag, Werkzeug, Zeit, Zustand, ist_offen};
 
 fn uhr() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 12, 22)
@@ -761,28 +761,49 @@ fn ja_haelt_fest_was_zu_sehen_war() {
     t.ja();
     let vorher = t.z.bearbeitung(t.a(), &foto);
     let mut info = t.z.foto(&foto).unwrap().clone();
-    info.vorschlag = Some([0.1, 0.9]);
+    info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.1, 0.9]));
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
     assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
 }
 
 /// Sonst entsteht das fertige Bild zweimal, und das erste landet im Papierkorb des Zielordners.
 #[test]
-fn ja_vor_den_massen_gilt_ab_den_massen() {
+fn ja_vor_den_massen_haelt_den_vorschlag_fuer_seinen_rahmen_fest() {
     let mut t = Test::gestartet();
+    let klein = Rahmen::neu("8 Zoll", 800, 600);
+    let gross = t.a().rahmen.clone();
+    t.los(Befehl::RahmenSetzen(klein.clone()));
     let foto = t.a().aktuell.clone().unwrap();
     let mut info = t.z.foto(&foto).unwrap().clone();
     let (breite, hoehe) = (info.breite, info.hoehe);
     (info.breite, info.hoehe) = (0, 0);
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
     t.ja();
-    assert_eq!(t.a().fotos[&foto].bearbeitung, None);
+    // Dieselben Fotos in einer zweiten Auswahl mit 16:9, auch dort ein frühes Ja
+    let mut zweite = t.a().clone();
+    zweite.id = AuswahlId("zweite".into());
+    zweite.rahmen = gross.clone();
+    t.z.auswahlen.push(zweite);
+    let stand = |t: &Test, nr: usize| t.z.auswahlen[nr].fotos[&foto].clone();
+    let mitte = |t: &Test, nr| stand(t, nr).bearbeitung.map(|b| b.mitte);
+
+    // Nur die Maße reichen nicht, der Vorschlag kommt noch.
     (info.breite, info.hoehe) = (breite, hoehe);
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
-    let vorher = t.z.bearbeitung(t.a(), &foto);
-    info.vorschlag = Some([0.1, 0.9]);
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), (None, None));
+    let mut vorschlag = Vorschlag::neu(&gross, [0.5, 0.4]);
+    info.vorschlag = Some(vorschlag.clone());
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), (None, Some([0.5, 0.4])));
+    assert_eq!(stand(&t, 0).entscheidung, Some(Entscheidung::Ja));
+    vorschlag.dazu(Vorschlag::neu(&klein, [0.5, 0.6]));
+    info.vorschlag = Some(vorschlag);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    let fest = (Some([0.5, 0.6]), Some([0.5, 0.4]));
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), fest);
+    info.vorschlag = Some(Vorschlag::neu(&klein, [0.1, 0.9]));
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
-    assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), fest);
 }
 
 #[test]
