@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use ablage::orte::Orte;
 use ablage::stand::{Ablage, Geladen};
+use ablage::uebernahme::Quelle;
 use eframe::egui::{Context, Ui, ViewportCommand};
 use kern::auswahl::Auswahl;
 use kern::befehl::{Auftrag, Befehl, Hinweis};
@@ -20,7 +21,7 @@ use system::wach::Wach;
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
     self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
-    toene::Horcher,
+    toene::Horcher, uebernahme,
 };
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
@@ -52,6 +53,8 @@ pub struct Programm {
     trotzdem: bool,
     /// Dieselbe Antwort, während exportiert wird: Der Rest darf fehlen, der letzte Stand nicht.
     export_egal: bool,
+    /// Wo der Bilderrahmen-Swiper speichert
+    vorgaenger: Option<Quelle>,
 }
 
 impl Programm {
@@ -97,7 +100,21 @@ impl Programm {
             gleich_starten,
             trotzdem: std::env::var_os(PRUEFEN).is_some(),
             export_egal: false,
+            vorgaenger: None,
         })
+    }
+
+    /// Sucht nach dem Stand des Bilderrahmen-Swipers, solange ihn noch niemand übernommen oder
+    /// ausgeblendet hat.
+    #[must_use]
+    pub fn mit_vorgaenger(mut self, quelle: Option<Quelle>) -> Self {
+        if let Some(quelle) = quelle.filter(|_| !self.pruefen) {
+            if !self.zustand.einstellungen.vorgaenger.fertig {
+                uebernahme::suchen(&quelle, &self.rueckweg);
+            }
+            self.vorgaenger = Some(quelle);
+        }
+        self
     }
 
     /// Führt Befehle aus und erledigt, was dabei anfällt.
@@ -127,6 +144,7 @@ impl Programm {
             bilder: &mut self.bilder,
             rueckweg: &self.rueckweg,
             hinweise: &mut hinweise,
+            vorgaenger: self.vorgaenger.as_ref(),
         };
         for auftrag in auftraege {
             auftraege::ausfuehren(auftrag, &mut werkzeug);

@@ -63,7 +63,7 @@ pub trait Werkstatt: Send + Sync + 'static {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Echt;
 
-fn fremd(daten: &[u8], hoechstens: u64) -> Result<Fremdbild, Fremdfehler> {
+pub(crate) fn fremd(daten: &[u8], hoechstens: u64) -> Result<Fremdbild, Fremdfehler> {
     use system::wic::Fehler;
     let bild = system::wic::lesen(daten, hoechstens).map_err(|e| match e {
         Fehler::KeinLeser => Fremdfehler::KeinLeser,

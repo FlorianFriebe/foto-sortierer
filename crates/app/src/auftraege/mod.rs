@@ -19,6 +19,7 @@ pub mod uebernahme;
 
 use std::sync::mpsc::Sender;
 
+use ablage::uebernahme::Quelle;
 use eframe::egui::{Context, ViewportCommand};
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use kern::zustand::Zustand;
@@ -67,6 +68,8 @@ pub struct Werkzeug<'a> {
     pub bilder: &'a mut Bilder,
     pub rueckweg: &'a Rueckweg,
     pub hinweise: &'a mut Vec<Hinweis>,
+    /// Wo der Bilderrahmen-Swiper speichert. Fehlt, wo es ihn nicht gibt.
+    pub vorgaenger: Option<&'a Quelle>,
 }
 
 impl Werkzeug<'_> {
