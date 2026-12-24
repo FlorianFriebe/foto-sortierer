@@ -847,6 +847,21 @@ fn auf_der_ordnerseite_startet_enter_nichts_aus_versehen() {
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     t.schuss("nur-zeitraum");
     assert_eq!(t.z().zahlen(t.a()).gesamt, zahl);
+
+    // Auch später liegt im Zielordner genau das, was der Zähler zeigt.
+    for _ in 0..zahl {
+        t.geladen();
+        t.klick("ja");
+    }
+    t.bis("beide Bilder", |t| t.ziel().len() == zahl);
+    t.klick("go:ordner");
+    t.klick("Monat");
+    let enger = t.ja();
+    assert!(enger < zahl, "{enger}");
+    t.bis("nur dieser Monat", |t| t.ziel().len() == enger);
+    t.klick("Alle");
+    assert_eq!(t.ja(), zahl);
+    t.bis("alle wieder da", |t| t.ziel().len() == zahl);
 }
 
 /// Aufhören, Programm zu, später weiter. Beim dritten Mal fehlt ein Ordner, etwa der USB-Stick.
