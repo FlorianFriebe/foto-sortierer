@@ -3,7 +3,7 @@
 //! Oben steht, was auf dem Foto zu sehen ist. Darunter liegt immer genau ein Feld: zum Datum, zum
 //! Ort oder zur Notiz.
 
-use egui::{Color32, Context, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Context, Event, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use kern::{
     auswahl::{Datumsformat, FotoId, TextTeil},
     befehl::Befehl,
@@ -87,6 +87,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         gehoert_noch_dazu(ui.ctx(), ORT, &ordner.pfad);
     }
     gleich_tippen(ui.ctx(), foto, gezeigt, text.an && text.hat(gezeigt));
+    gehaltene_schlucken(ui.ctx());
     hier(ui, feld, true, |ui| match gezeigt {
         TextTeil::Datum => datum(ui, blatt, foto),
         TextTeil::Ort => ort(ui, blatt, foto),
@@ -138,6 +139,38 @@ fn gleich_tippen(ctx: &Context, foto: &FotoId, teil: TextTeil, an: bool) {
         TextTeil::Notiz => NOTIZ,
     };
     ctx.memory_mut(|m| m.request_focus(id(feld)));
+    let gehalten: Vec<Key> = ctx.input(|i| i.keys_down.iter().copied().collect());
+    ctx.data_mut(|d| d.insert_temp(gehaltene(), gehalten));
+}
+
+fn gehaltene() -> Id {
+    Id::unique("text::gehalten")
+}
+
+/// Wer die Taste, die das Feld geöffnet hat, noch gedrückt hält, schreibt damit nichts hinein.
+fn gehaltene_schlucken(ctx: &Context) {
+    let Some(mut gehalten) = ctx.data(|d| d.get_temp::<Vec<Key>>(gehaltene())) else {
+        return;
+    };
+    ctx.input_mut(|i| {
+        gehalten.retain(|taste| i.keys_down.contains(taste));
+        let mut davor = false;
+        i.events.retain(|ereignis| {
+            let wiederholt = matches!(ereignis, Event::Key { key, pressed: true, .. }
+                if gehalten.contains(key));
+            // Das Zeichen folgt direkt auf seine Taste
+            let weg = wiederholt || (davor && matches!(ereignis, Event::Text(_)));
+            davor = wiederholt;
+            !weg
+        });
+    });
+    ctx.data_mut(|d| {
+        if gehalten.is_empty() {
+            d.remove_temp::<Vec<Key>>(gehaltene());
+        } else {
+            d.insert_temp(gehaltene(), gehalten);
+        }
+    });
 }
 
 /// Fläche, auf der das Feld liegt.
