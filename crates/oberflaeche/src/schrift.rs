@@ -26,6 +26,7 @@ pub(crate) const SYMBOLE: &str = "symbole";
 pub(crate) const SYMBOLE_VOLL: &str = "symbole-voll";
 const MITTEL: &str = "inter-mittel";
 const HALBFETT: &str = "inter-halbfett";
+const ZIFFERN: &str = "inter-mittel-ziffern";
 
 /// Schrift in einer Größe und Stärke.
 pub fn schrift(groesse: f32, schnitt: Schnitt) -> FontId {
@@ -35,6 +36,12 @@ pub fn schrift(groesse: f32, schnitt: Schnitt) -> FontId {
         Schnitt::Halbfett => FontFamily::Name(HALBFETT.into()),
     };
     FontId::new(groesse, familie)
+}
+
+/// Mittel, aber mit Ziffern, die so breit sind wie sie aussehen. Für kurze Beschriftungen wie
+/// „16:9“, die sich nicht ändern. Zahlen, die sich ändern, brauchen gleich breite.
+pub(crate) fn schmale_ziffern(groesse: f32) -> FontId {
+    FontId::new(groesse, FontFamily::Name(ZIFFERN.into()))
 }
 
 /// Alle Schriften des Programms. Was Inter nicht kennt, kommt aus den Schriften von egui.
@@ -68,6 +75,12 @@ pub fn schriften() -> FontDefinitions {
         reihe.extend(ersatz.iter().cloned());
         alle.families.insert(familie, reihe);
     }
+    let ziffern = include_bytes!("../schriften/Inter-Medium-Ziffern.ttf");
+    alle.font_data.insert(ZIFFERN.into(), glatt(ziffern));
+    let mut reihe = vec![ZIFFERN.to_owned(), MITTEL.to_owned()];
+    reihe.extend(ersatz.iter().cloned());
+    alle.families
+        .insert(FontFamily::Name(ZIFFERN.into()), reihe);
     let symbole: [(&str, &'static [u8]); 2] = [
         (SYMBOLE, include_bytes!("../schriften/Phosphor-Bold.ttf")),
         (

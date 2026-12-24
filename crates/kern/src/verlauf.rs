@@ -32,6 +32,13 @@ pub enum Schritt {
     Uebertragen {
         vorher: Vec<(FotoId, Option<Bearbeitung>)>,
     },
+    /// Horizont gerade gerichtet, gezeichnet oder von allein
+    Begradigt {
+        foto: FotoId,
+        vorher: Option<Bearbeitung>,
+        nachher: Bearbeitung,
+        phase: Phase,
+    },
 }
 
 impl Schritt {
@@ -39,6 +46,7 @@ impl Schritt {
     pub(crate) fn kennungen(&mut self, tun: &mut dyn FnMut(&mut FotoId)) {
         match self {
             Self::Entschieden { vorher, .. } => tun(&mut vorher.foto),
+            Self::Begradigt { foto, .. } => tun(foto),
             Self::Gruppe(schritte) => schritte.iter_mut().for_each(|s| s.kennungen(tun)),
             Self::Entfernt { vorher } | Self::OrdnerZurueck { vorher, .. } => {
                 vorher.iter_mut().for_each(|v| tun(&mut v.foto));
@@ -105,6 +113,24 @@ fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
                 auswahl.aufraeumen(&foto);
             }
             None
+        }
+        Schritt::Begradigt {
+            foto,
+            vorher,
+            nachher,
+            phase,
+        } => {
+            let stand = auswahl.fotos.entry(foto.clone()).or_default();
+            match &mut stand.bearbeitung {
+                // Was seitdem noch geändert wurde, bleibt
+                Some(b) if *b != nachher => {
+                    b.begradigen = vorher.map_or(0.0, |v| v.begradigen);
+                }
+                b => *b = vorher,
+            }
+            auswahl.aufraeumen(&foto);
+            auswahl.phase = phase;
+            Some(foto)
         }
     }
 }

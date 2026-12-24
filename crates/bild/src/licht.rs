@@ -42,6 +42,18 @@ impl Tonwerte {
         }
         Self { dunkel, hell }
     }
+
+    /// Wie [`Self::aus`], rechnet aber nur, wenn das Licht sie braucht.
+    pub fn fuer(bild: &RgbImage, licht: &Licht) -> Self {
+        if licht.automatisch {
+            Self::aus(bild)
+        } else {
+            Self {
+                dunkel: 0.0,
+                hell: 1.0,
+            }
+        }
+    }
 }
 
 /// Ändert das Licht an Ort und Stelle. `tonwerte` zählen nur bei „Automatisch“.
@@ -53,19 +65,59 @@ pub fn anwenden(bild: &mut RgbImage, licht: &Licht, tonwerte: Tonwerte) {
     if *licht == neutral && !licht.automatisch || bild.width() == 0 {
         return;
     }
-    let tafeln = tafeln(licht, tonwerte);
-    let saettigung = 1.0 + f32::from(licht.saettigung) / 50.0;
+    let rechnung = Rechnung::neu(licht, tonwerte);
     let reihe = bild.width() as usize * 3;
     bild.par_chunks_mut(reihe * REIHEN).for_each(|streifen| {
         for punkt in streifen.as_chunks_mut::<3>().0 {
-            let r = tafeln[0][usize::from(punkt[0])];
-            let g = tafeln[1][usize::from(punkt[1])];
-            let b = tafeln[2][usize::from(punkt[2])];
-            let grau = 0.213 * r + 0.715 * g + 0.072 * b;
-            // Die Umwandlung schneidet unter 0 und über 255 ab
-            *punkt = [r, g, b].map(|w| (grau + (w - grau) * saettigung + 0.5) as u8);
+            *punkt = rechnung.punkt(*punkt);
         }
     });
+}
+
+/// Schreibt das Foto mit Licht nach `ziel`, vier Werte je Punkt und deckend. Das spart gegenüber
+/// [`anwenden`] zwei Kopien.
+///
+/// # Panics
+/// Wenn `ziel` nicht zur Größe des Fotos passt.
+pub fn schreiben(foto: &RgbImage, licht: &Licht, ziel: &mut [u8]) {
+    let punkte = foto.width() as usize * foto.height() as usize;
+    assert_eq!(ziel.len(), punkte * 4, "Größe passt nicht");
+    let rechnung = Rechnung::neu(licht, Tonwerte::fuer(foto, licht));
+    let stueck = (foto.width() as usize * REIHEN).max(1);
+    let von = foto.as_raw().par_chunks(stueck * 3);
+    ziel.par_chunks_mut(stueck * 4)
+        .zip(von)
+        .for_each(|(ziel, von)| {
+            let ziel = ziel.as_chunks_mut::<4>().0;
+            for (ziel, punkt) in ziel.iter_mut().zip(von.as_chunks::<3>().0) {
+                let [r, g, b] = rechnung.punkt(*punkt);
+                *ziel = [r, g, b, 255];
+            }
+        });
+}
+
+struct Rechnung {
+    tafeln: [[f32; 256]; 3],
+    saettigung: f32,
+}
+
+impl Rechnung {
+    fn neu(licht: &Licht, tonwerte: Tonwerte) -> Self {
+        Self {
+            tafeln: tafeln(licht, tonwerte),
+            saettigung: 1.0 + f32::from(licht.saettigung) / 50.0,
+        }
+    }
+
+    #[inline]
+    fn punkt(&self, punkt: [u8; 3]) -> [u8; 3] {
+        let r = self.tafeln[0][usize::from(punkt[0])];
+        let g = self.tafeln[1][usize::from(punkt[1])];
+        let b = self.tafeln[2][usize::from(punkt[2])];
+        let grau = 0.213 * r + 0.715 * g + 0.072 * b;
+        // Die Umwandlung schneidet unter 0 und über 255 ab
+        [r, g, b].map(|w| (grau + (w - grau) * self.saettigung + 0.5) as u8)
+    }
 }
 
 /// Automatik, Wärme, Helligkeit und Kontrast hängen nur vom einzelnen Farbwert ab.
@@ -155,5 +207,27 @@ mod tests {
         let voll = RgbImage::from_fn(256, 4, |x, _| Rgb([x as u8; 3]));
         let t = Tonwerte::aus(&voll);
         assert!(t.dunkel < 0.01 && t.hell > 0.99, "{t:?}");
+    }
+
+    #[test]
+    fn schreiben_ergibt_dasselbe_wie_anwenden() {
+        let foto = RgbImage::from_fn(37, 53, |x, y| Rgb([(x * 7) as u8, (y * 5) as u8, 90]));
+        for automatisch in [false, true] {
+            let licht = Licht {
+                automatisch,
+                hell: 12,
+                kontrast: -20,
+                waerme: 30,
+                saettigung: -35,
+            };
+            let mut soll = foto.clone();
+            anwenden(&mut soll, &licht, Tonwerte::aus(&foto));
+            let mut ist = vec![0; 37 * 53 * 4];
+            schreiben(&foto, &licht, &mut ist);
+            for (ist, soll) in ist.as_chunks::<4>().0.iter().zip(soll.pixels()) {
+                let [r, g, b] = soll.0;
+                assert_eq!(*ist, [r, g, b, 255]);
+            }
+        }
     }
 }

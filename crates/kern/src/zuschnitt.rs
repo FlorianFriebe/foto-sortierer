@@ -166,6 +166,36 @@ impl Zuschnitt {
         ]
     }
 
+    /// Wie [`Self::verschoben`], für einen Schritt mit der Taste. Auch ein kleiner Schritt kommt von
+    /// der Mitte weg, und wer über sie hinausginge, hält dort an.
+    pub fn schritt(&self, start: [f32; 2], um: [f32; 2]) -> [f32; 2] {
+        let achse = |start: f32, um: f32, groesse: f32| {
+            let frei = 1.0 - groesse;
+            if frei <= 0.001 {
+                return start;
+            }
+            let neu = begrenzt(start + um / frei, 0.0, 1.0, start);
+            if (start - 0.5) * (neu - 0.5) < 0.0 {
+                0.5
+            } else {
+                neu
+            }
+        };
+        [
+            achse(start[0], um[0], self.breite),
+            achse(start[1], um[1], self.hoehe),
+        ]
+    }
+
+    /// Derselbe Ausschnitt, um diesen Faktor stärker vergrößert. „Ganz“ hat keinen Zoom.
+    pub fn gezoomt(mut self, faktor: f32) -> Self {
+        if !self.ganz && faktor.is_finite() && faktor > 0.0 {
+            self.breite = (self.breite / faktor).min(1.0);
+            self.hoehe = (self.hoehe / faktor).min(1.0);
+        }
+        self
+    }
+
     /// [`Bearbeitung::mitte`], mit der dieser Punkt des gedrehten Fotos möglichst mittig liegt.
     pub fn mitte_auf(&self, punkt: [f32; 2]) -> [f32; 2] {
         let achse = |punkt: f32, groesse: f32| {
@@ -189,10 +219,13 @@ pub fn zoom_an_ecke(zoom: f32, vorher: f32, jetzt: f32) -> f32 {
 /// Neigung der gezogenen Linie in Grad, −45 bis 45. Steile Linien zählen als senkrecht.
 /// `None` bei weniger als 24 Punkten Länge.
 pub fn neigung(von: [f32; 2], bis: [f32; 2]) -> Option<f32> {
+    let lang_genug = (bis[0] - von[0]).hypot(bis[1] - von[1]) >= LINIE_MINDESTENS;
+    lang_genug.then(|| winkel(von, bis))
+}
+
+/// Dasselbe schon während des Ziehens, für jede Länge.
+pub fn winkel(von: [f32; 2], bis: [f32; 2]) -> f32 {
     let (dx, dy) = (bis[0] - von[0], bis[1] - von[1]);
-    if dx.hypot(dy) < LINIE_MINDESTENS {
-        return None;
-    }
     let mut grad = dy.atan2(dx).to_degrees();
     while grad > 45.0 {
         grad -= 90.0;
@@ -200,7 +233,7 @@ pub fn neigung(von: [f32; 2], bis: [f32; 2]) -> Option<f32> {
     while grad < -45.0 {
         grad += 90.0;
     }
-    Some(grad)
+    grad
 }
 
 /// Neuer Wert für „Begradigen“, nachdem eine Linie mit dieser Neigung gezogen wurde.

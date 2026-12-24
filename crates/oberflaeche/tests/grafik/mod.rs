@@ -42,7 +42,15 @@ pub struct Rechner {
     ausstehend: TexturesDelta,
 }
 
+/// Legt immer nur einen Zeichner zur Zeit an.
+///
+/// Unter DirectX teilt wgpu die übersetzten Shader unter allen Fäden. Der Übersetzer von Windows
+/// (`d3dcompiler_47.dll`) zählt deren Nutzer aber nicht fadensicher: Legen zwei Fäden gleichzeitig
+/// an, wird ein Shader mitunter zu früh freigegeben, und der ganze Lauf stürzt ab. Zeichnen und
+/// Freigeben rühren die Shader nicht mehr an.
 pub fn rechner() -> Rechner {
+    static ANLEGEN: Mutex<()> = Mutex::new(());
+    let _allein = ANLEGEN.lock().unwrap_or_else(PoisonError::into_inner);
     Rechner {
         zeichner: WgpuTestRenderer::from_setup(WgpuSetup::Existing(GERAET.clone())),
         ausstehend: TexturesDelta::default(),

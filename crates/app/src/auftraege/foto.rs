@@ -10,8 +10,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ablage::zwischen::Vorschau;
 use bild::laden::Foto;
+use bild::licht::schreiben;
 use bild::vorschau::{belichtet, dahinter, neutral, rand};
-use eframe::egui::{ColorImage, Context};
+use eframe::egui::{Color32, ColorImage, Context};
 use image::RgbImage;
 use kern::auswahl::{Bearbeitung, FotoId, Licht, Rahmen};
 use kern::einstellungen::NaechstesFoto;
@@ -97,7 +98,6 @@ impl Anzeige {
                 self.merken(foto, Fassung::Bearbeitet, Grundlage::Licht(licht));
             }
         }
-        let mut bestellen = Vec::new();
         let mut hochgeladen = false;
         for (foto, ergebnis) in arbeiter.fotos() {
             let geladen = match ergebnis {
@@ -107,19 +107,9 @@ impl Anzeige {
                 }
                 Ok(geladen) => geladen,
             };
-            let licht = licht(z, foto);
-            if !neutral(&licht) {
-                bestellen.push(Belichten {
-                    foto: foto.clone(),
-                    licht,
-                    bild: geladen.clone(),
-                });
-                if !bilder.da(foto, Fassung::Bearbeitet) {
-                    // Das Original erst danach, sonst springt die Helligkeit
-                    continue;
-                }
-            }
-            if bilder.da(foto, Fassung::Original) {
+            // Mit Licht das Original erst danach, sonst springt die Helligkeit
+            let warten = !neutral(&licht(z, foto)) && !bilder.da(foto, Fassung::Bearbeitet);
+            if warten || bilder.da(foto, Fassung::Original) {
                 continue;
             }
             // Höchstens ein großes je Bild, damit nichts ruckelt
@@ -130,7 +120,7 @@ impl Anzeige {
                 hochgeladen = true;
             }
         }
-        self.bestellen(bestellen);
+        self.licht_bestellen(z, arbeiter);
         bilder.aufraeumen(Fassung::Original, |f| arbeiter.foto(f).is_some());
         bilder.aufraeumen(Fassung::Bearbeitet, |f| {
             arbeiter.foto(f).is_some() && !neutral(&licht(z, f))
@@ -146,6 +136,8 @@ impl Anzeige {
         arbeiter: &mut Arbeiter,
         bilder: &mut Bilder,
     ) {
+        // Ein Regler wirkt so schon im nächsten Bild
+        self.licht_bestellen(z, arbeiter);
         let gebraucht = bilder.gebraucht();
         self.texte.nachliefern(ctx, z, arbeiter, bilder, &gebraucht);
         let klein = |art: &Fassung| *art == Fassung::Klein;
@@ -217,6 +209,22 @@ impl Anzeige {
 
     fn vergessen(&mut self, bilder: &Bilder) {
         self.zusaetze.retain(|(f, art), _| bilder.da(f, *art));
+    }
+
+    /// Lässt rechnen, wo das große Bild noch nicht zu Licht und Farbe passt.
+    fn licht_bestellen(&mut self, z: &Zustand, arbeiter: &Arbeiter) {
+        let geladen = arbeiter.fotos().filter_map(|(foto, ergebnis)| {
+            let (licht, bild) = (licht(z, foto), ergebnis.as_ref().ok()?);
+            (!neutral(&licht)).then(|| Belichten {
+                foto: foto.clone(),
+                licht,
+                bild: bild.clone(),
+            })
+        });
+        let mut liste: Vec<_> = geladen.collect();
+        // Zuerst das Foto, das gerade zu sehen ist
+        liste.sort_by_key(|b| z.aktuell() != Some(&b.foto));
+        self.bestellen(liste);
     }
 
     fn bestellen(&mut self, mut liste: Vec<Belichten>) {
@@ -305,7 +313,10 @@ fn belichten(bestellungen: &Receiver<Vec<Belichten>>, fertig: &Sender<Belichtet>
             if naechste.is_some() {
                 break;
             }
-            let bild = als_bild(&belichtet(&b.bild.bild, &b.licht));
+            let foto = &b.bild.bild;
+            let groesse = [foto.width() as usize, foto.height() as usize];
+            let mut bild = ColorImage::filled(groesse, Color32::BLACK);
+            schreiben(foto, &b.licht, bild.as_raw_mut());
             if fertig.send((b.foto, b.licht, bild)).is_err() {
                 return;
             }

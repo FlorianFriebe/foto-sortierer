@@ -404,6 +404,15 @@ impl Default for TextStil {
 }
 
 impl TextStil {
+    /// Ohne eigene Wahl richtet sich der Text danach, wo er steht.
+    pub fn ausrichtung_bei(&self, x: f32) -> Ausrichtung {
+        self.ausrichtung.unwrap_or(match x {
+            x if x < 0.34 => Ausrichtung::Links,
+            x if x > 0.66 => Ausrichtung::Rechts,
+            _ => Ausrichtung::Mitte,
+        })
+    }
+
     pub(crate) fn begrenzen(&mut self) {
         self.groesse = self.groesse.clamp(50, 300);
         self.staerke = self.staerke.min(100);
