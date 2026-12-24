@@ -479,7 +479,7 @@ fn hilfslinien_drittel_und_raster() {
     }
 }
 
-/// Den Weg dorthin, den Knopf „Eigenes“, baut erst C29. Das Maß steht in zuschnitt-eigenes-hell.
+/// Den Knopf „Eigenes“ prüft c29.rs. Das Maß steht in zuschnitt-eigenes-hell.
 #[test]
 fn eigenes_format_liegt_wie_in_der_vorlage() {
     let mut p = offen();
