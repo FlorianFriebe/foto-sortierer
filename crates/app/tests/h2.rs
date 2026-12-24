@@ -83,6 +83,14 @@ fn nur_mit_der_tastatur_bis_zu_den_fertigen_bildern() {
     t.schuss("ablage");
     t.tab("los");
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
+    // Die Einführung bis zum Ende, Enter führt weiter
+    for schritt in 1..=4 {
+        t.ruhen();
+        assert!(t.sichtbar(&format!("{schritt} von 4")), "{:?}", t.texte());
+        assert_eq!(t.gewaehlt().as_deref(), Some("einf:weiter"));
+        t.taste(Key::Enter);
+    }
+    assert!(t.z().einstellungen.einfuehrung_gesehen);
     t.geladen();
     t.schuss("aussuchen");
     for i in 0..9 {
@@ -275,6 +283,7 @@ fn auf_der_ordnerseite_startet_enter_nichts_aus_versehen() {
     assert!(t.sichtbar(&format!("2 Ordner, {zahl} Fotos im Zeitraum")));
     t.klick("los");
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
+    t.einfuehrung_ueberspringen();
     t.schuss("nur-zeitraum");
     assert_eq!(t.z().zahlen(t.a()).gesamt, zahl);
 
