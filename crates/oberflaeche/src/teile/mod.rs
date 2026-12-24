@@ -4,7 +4,7 @@
 
 pub(crate) mod anzeige;
 mod entscheiden;
-mod feld;
+pub(crate) mod feld;
 pub(crate) mod fertig;
 mod karte;
 mod knopf;
@@ -46,7 +46,7 @@ use crate::{
     bewegung::{Uebergang, bewegt},
     farben::{Farben, rund},
     kennung::{self, Merkmal, kennung, melden},
-    schrift::{Schnitt, fotoschrift, grundlinie, schrift},
+    schrift::{Schnitt, fotoschrift, grundlinie, schmale_ziffern, schrift},
     symbole::{Symbol, Zeilen, symbol, zeilen},
 };
 
@@ -200,6 +200,7 @@ pub(crate) struct Schrift {
     sperrung: f32,
     /// Schrift vom Foto statt der des Programms
     art: Schriftart,
+    schmale_ziffern: bool,
 }
 
 impl Schrift {
@@ -211,6 +212,7 @@ impl Schrift {
             zeile: 1.45,
             sperrung: 0.0,
             art: Schriftart::Klar,
+            schmale_ziffern: false,
         }
     }
 
@@ -219,7 +221,7 @@ impl Schrift {
         Self { art, ..self }
     }
 
-    fn zeile_hoch(self, zeile: f32) -> Self {
+    pub(crate) fn zeile_hoch(self, zeile: f32) -> Self {
         Self { zeile, ..self }
     }
 
@@ -228,12 +230,23 @@ impl Schrift {
         Self { sperrung, ..self }
     }
 
+    /// Ziffern so breit, wie sie aussehen. Gibt es nur in [`Schnitt::Mittel`].
+    pub(crate) fn schmale_ziffern(self, schmal: bool) -> Self {
+        let schmale_ziffern = schmal && self.schnitt == Schnitt::Mittel;
+        Self {
+            schmale_ziffern,
+            ..self
+        }
+    }
+
     fn hoehe(self) -> f32 {
         self.groesse * self.zeile
     }
 
     fn format(self) -> TextFormat {
-        let schriftart = if self.art == Schriftart::Klar {
+        let schriftart = if self.schmale_ziffern {
+            schmale_ziffern(self.groesse)
+        } else if self.art == Schriftart::Klar {
             schrift(self.groesse, self.schnitt)
         } else {
             fotoschrift(self.groesse, self.art)

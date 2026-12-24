@@ -23,6 +23,7 @@ pub struct Teil<'a> {
     text: &'a str,
     name: &'a str,
     bild: Option<Bild>,
+    rechts_frei: f32,
 }
 
 impl<'a> Teil<'a> {
@@ -32,6 +33,7 @@ impl<'a> Teil<'a> {
             text,
             name: text,
             bild: None,
+            rechts_frei: 0.0,
         }
     }
 
@@ -42,6 +44,7 @@ impl<'a> Teil<'a> {
             text: "",
             name,
             bild: Some(bild),
+            rechts_frei: 0.0,
         }
     }
 
@@ -60,6 +63,14 @@ impl<'a> Teil<'a> {
     /// Kennung, wenn sie anders lautet als der Text.
     pub fn wert(self, wert: &'a str) -> Self {
         Self { wert, ..self }
+    }
+
+    /// Rückt den Inhalt nach links, damit rechts Platz für einen kleinen Pfeil bleibt.
+    pub(crate) fn rechts_frei(self, breite: f32) -> Self {
+        Self {
+            rechts_frei: breite,
+            ..self
+        }
     }
 
     fn breite(&self, ui: &Ui, innen: f32, symbol: f32, schnitt: Schnitt) -> f32 {
@@ -86,6 +97,7 @@ pub struct Umschaltung<'a> {
     innen: f32,
     symbol: f32,
     gleich: bool,
+    gemeldet: Option<&'static str>,
     sonst: Schnitt,
 }
 
@@ -102,6 +114,7 @@ impl<'a> Umschaltung<'a> {
             innen: if nur_bilder { 9.0 } else { 10.0 },
             symbol: 18.0,
             gleich: false,
+            gemeldet: None,
             sonst: Schnitt::Normal,
         }
     }
@@ -144,22 +157,37 @@ impl<'a> Umschaltung<'a> {
         self
     }
 
+    /// Wie die Leiste in der Vorlage heißt, wenn nicht nur „seg“.
+    pub fn gemeldet_als(mut self, name: &'static str) -> Self {
+        self.gemeldet = Some(name);
+        self
+    }
+
+    fn schnitt(&self, i: usize) -> Schnitt {
+        if i == self.gewaehlt {
+            Schnitt::Halbfett
+        } else {
+            self.sonst
+        }
+    }
+
+    fn breiten(&self, ui: &Ui) -> Vec<f32> {
+        let teile = self.teile.iter().enumerate();
+        teile
+            .map(|(i, t)| t.breite(ui, self.innen, self.symbol, self.schnitt(i)))
+            .collect()
+    }
+
+    /// So breit wird sie, wenn genug Platz ist.
+    pub(crate) fn bedarf(&self, ui: &Ui) -> f32 {
+        self.breiten(ui).iter().sum::<f32>() + 2.0 * RAND
+    }
+
     /// Gibt die Stelle zurück, die gerade neu gewählt wurde.
     pub fn zeige(self, ui: &mut Ui) -> Option<usize> {
         let farben = Aussehen::von(ui.ctx()).farben;
-        let schnitt = |i: usize| {
-            if i == self.gewaehlt {
-                Schnitt::Halbfett
-            } else {
-                self.sonst
-            }
-        };
-        let mut breiten: Vec<f32> = self
-            .teile
-            .iter()
-            .enumerate()
-            .map(|(i, t)| t.breite(ui, self.innen, self.symbol, schnitt(i)))
-            .collect();
+        let schnitt = |i: usize| self.schnitt(i);
+        let mut breiten = self.breiten(ui);
         let inhalt: f32 = breiten.iter().sum();
         let breite = self
             .breite
@@ -192,7 +220,8 @@ impl<'a> Umschaltung<'a> {
         flaeche(&maler, lage, 12.0, deckend, Tiefe::Vertieft, &farben);
         let nur_bilder = self.teile.iter().all(|t| t.text.is_empty());
         melden(ui.ctx(), || {
-            Merkmal::neu(if nur_bilder { "seg ico" } else { "seg" }, lage)
+            let sonst = if nur_bilder { "seg ico" } else { "seg" };
+            Merkmal::neu(self.gemeldet.unwrap_or(sonst), lage)
                 .grund(gemeldet)
                 .ecken(12.0)
         });
@@ -239,7 +268,7 @@ impl<'a> Umschaltung<'a> {
             let platz = (lage.width() - bild - luft - self.innen.min(6.0)).max(0.0);
             let satz = schrift.zeile(ui, t.text, platz);
             let gekuerzt = satz.elided;
-            let mut x = lage.center().x - (bild + luft + satz.size().x) / 2.0;
+            let mut x = lage.center().x - (bild + luft + satz.size().x + t.rechts_frei) / 2.0;
             if let Some(b) = t.bild {
                 let mitte = pos2(x + bild / 2.0, lage.center().y);
                 b.zeichnen(ui, &maler, mitte, self.symbol, farben.text);

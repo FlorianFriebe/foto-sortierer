@@ -4,6 +4,8 @@ use super::{Lauf, entfernen};
 use crate::auswahl::{Bearbeitung, Lage, Licht, LinienArt, begrenzt};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::einstellungen::{FORMATE, form_gueltig};
+use crate::verlauf::Schritt;
+use crate::zuschnitt::begradigt;
 use crate::zustand::Werkzeug;
 
 impl Lauf<'_> {
@@ -67,6 +69,16 @@ impl Lauf<'_> {
                     self.werkzeug(Some(Werkzeug::Zuschnitt));
                 }
                 self.z.horizont = an && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+                if self.z.horizont {
+                    // Im unbearbeiteten Foto läge die Linie anders als im fertigen Bild
+                    self.z.original = false;
+                    self.hinweis(Hinweis::HorizontZeichnen);
+                }
+            }
+            Befehl::HorizontGezogen(neigung) => {
+                if self.z.horizont && neigung.is_finite() {
+                    self.gerade_richten(|bisher| begradigt(bisher, neigung));
+                }
             }
             Befehl::HilfslinieSetzen(mut linie) => {
                 linie.drehung %= 4;
@@ -118,6 +130,32 @@ impl Lauf<'_> {
         self.bearbeiten(|b| {
             b.begradigen = (begrenzt(grad, -45.0, 45.0, b.begradigen) * 10.0).round() / 10.0;
         });
+    }
+
+    /// Dreht das aktuelle Foto gerade, in einem Schritt, der sich zurücknehmen lässt.
+    pub(super) fn gerade_richten(&mut self, neu: impl FnOnce(f32) -> f32) {
+        let Some((foto, a)) = self.aktuell().zip(self.z.aktiv()) else {
+            return;
+        };
+        let bisher = self.z.bearbeitung(a, &foto).begradigen;
+        let vorher = a.fotos.get(&foto).and_then(|f| f.bearbeitung.clone());
+        let phase = a.phase;
+        self.begradigen(neu(bisher));
+        self.z.horizont = false;
+        let nachher = self.z.aktiv().map(|a| self.z.bearbeitung(a, &foto));
+        let Some(nachher) = nachher.filter(|b| b.begradigen != bisher) else {
+            return self.hinweis(Hinweis::SchonGerade);
+        };
+        let zehntel = ((nachher.begradigen - bisher).abs() * 10.0).round() as u16;
+        self.auswahl(|a| {
+            a.verlauf.push(Schritt::Begradigt {
+                foto,
+                vorher,
+                nachher,
+                phase,
+            });
+        });
+        self.hinweis(Hinweis::Begradigt(zehntel));
     }
 
     pub(super) fn werte_zuruecksetzen(&mut self) {

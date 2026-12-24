@@ -10,11 +10,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bild::laden::Foto;
 use bild::rechnen::rechnen_aus;
-use bild::text::{Angaben, fuer_foto, inhalt};
+use bild::text::{Angaben, Satz, fuer_foto, inhalt};
 use chrono::NaiveDate;
 use eframe::egui::{ColorImage, Context};
 use image::RgbImage;
 use kern::auswahl::{Bearbeitung, FotoId, Hintergrund, Rahmen, TextEinst, TextStil};
+use kern::rahmen::form;
 use kern::zuschnitt::lage;
 use kern::zustand::Zustand;
 use oberflaeche::bilder::{Bilder, Fassung};
@@ -36,6 +37,8 @@ struct Grundlage {
     tag: NaiveDate,
     ort: String,
     notiz: String,
+    /// Breite durch Höhe der fertigen Datei
+    form: f32,
     /// Breite und Höhe der Auflage
     ziel: (u32, u32),
     /// Für die Unschärfe zählt auch das Bild darunter
@@ -48,6 +51,13 @@ struct Unter {
     bearbeitung: Bearbeitung,
     rahmen: Rahmen,
     groesse: (u32, u32),
+}
+
+/// Größe der Auflage, die längere Seite ist `seite`.
+fn ziel(verhaeltnis: f32, seite: f32) -> (u32, u32) {
+    let anteile = [verhaeltnis.min(1.0), 1.0 / verhaeltnis.max(1.0)];
+    let [breite, hoehe] = anteile.map(|anteil| ((seite * anteil).round() as u32).max(1));
+    (breite, hoehe)
 }
 
 impl Grundlage {
@@ -69,8 +79,6 @@ impl Grundlage {
         let bearbeitung = z.bearbeitung(auswahl, foto);
         let verhaeltnis = lage(groesse, &bearbeitung, &auswahl.rahmen).verhaeltnis;
         let seite = if gross.is_some() { GROSS } else { KLEIN } as f32;
-        let ziel = [verhaeltnis.min(1.0), 1.0 / verhaeltnis.max(1.0)];
-        let [breite, hoehe] = ziel.map(|anteil| ((seite * anteil).round() as u32).max(1));
         let stil = ordner.and_then(|o| o.stil.clone());
         let gilt = stil.as_ref().unwrap_or(&auswahl.text.stil);
         let unscharf = gilt.hintergrund == Hintergrund::Unschaerfe;
@@ -80,7 +88,13 @@ impl Grundlage {
             tag: info.zeit.date(),
             ort: ordner.map(|o| o.ort.clone()).unwrap_or_default(),
             notiz: bearbeitung.notiz.clone(),
-            ziel: (breite, hoehe),
+            form: form(
+                groesse,
+                &bearbeitung,
+                &auswahl.rahmen,
+                auswahl.volle_aufloesung,
+            ),
+            ziel: ziel(verhaeltnis, seite),
             unter: unscharf.then(|| {
                 Box::new(Unter {
                     bearbeitung,
@@ -104,10 +118,13 @@ impl Grundlage {
         }
     }
 
-    fn rechnen(&self, quelle: Option<&Quelle>) -> Option<ColorImage> {
-        let verhaeltnis = self.ziel.0 as f32 / self.ziel.1 as f32;
+    fn satz(&self) -> Option<Satz> {
         let (stil, angaben) = (self.stil.as_ref(), self.angaben());
-        let satz = fuer_foto(&self.einst, stil, self.platz, &angaben, verhaeltnis)?;
+        fuer_foto(&self.einst, stil, self.platz, &angaben, self.form)
+    }
+
+    fn rechnen(&self, quelle: Option<&Quelle>) -> Option<ColorImage> {
+        let satz = self.satz()?;
         let unter = match (self.unter.as_deref(), quelle) {
             (Some(u), Some(quelle)) => rechnen_aus(
                 quelle.bild(),
@@ -235,5 +252,74 @@ fn schreiben(bestellungen: &Receiver<Vec<Bestellung>>, fertig: &Sender<Fertig>, 
         if naechste.is_none() {
             naechste = bestellungen.recv().ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kern::auswahl::Umbruch;
+    use kern::rahmen::ausgabe;
+
+    const NOTIZ: &str = "Unser erster Tag auf der Insel. Wir sind früh los und haben am \
+        Hafen gefrühstückt, danach ging es mit den Fahrrädern zum Leuchtturm.";
+
+    /// Jede Breite, jeder Umbruch, verschiedene Rahmen und Fotos: Was die Vorschau zeigt, steht
+    /// Zeile für Zeile genauso in der Datei.
+    #[test]
+    fn vorschau_bricht_um_wie_die_datei() {
+        let mut anders = Vec::new();
+        for (breite, hoehe) in [
+            (1920, 1080),
+            (1280, 800),
+            (1024, 600),
+            (800, 480),
+            (2000, 1331),
+        ] {
+            let rahmen = Rahmen::neu("", breite, hoehe);
+            for groesse in [(6000, 4000), (4032, 3024), (1000, 667), (3024, 4032)] {
+                let bearbeitung = Bearbeitung::default();
+                let zuschnitt = lage(groesse, &bearbeitung, &rahmen);
+                let datei = ausgabe(&zuschnitt, groesse, &rahmen, false);
+                for umbruch in [
+                    Umbruch::AnWoertern,
+                    Umbruch::MitSilbentrennung,
+                    Umbruch::NurBeiEnter,
+                ] {
+                    for prozent in (15..=100).step_by(5) {
+                        let mut einst = TextEinst {
+                            an: true,
+                            notiz: true,
+                            ..TextEinst::default()
+                        };
+                        einst.stil.breite = prozent;
+                        einst.stil.umbruch = umbruch;
+                        for seite in [KLEIN, GROSS] {
+                            let grundlage = Grundlage {
+                                einst: einst.clone(),
+                                stil: None,
+                                platz: None,
+                                tag: NaiveDate::from_ymd_opt(2025, 9, 4).unwrap(),
+                                ort: "Allgäu".into(),
+                                notiz: NOTIZ.into(),
+                                form: form(groesse, &bearbeitung, &rahmen, false),
+                                ziel: ziel(zuschnitt.verhaeltnis, seite as f32),
+                                unter: None,
+                            };
+                            let zeilen =
+                                |satz: Satz| satz.zeilen().map(String::from).collect::<Vec<_>>();
+                            let vorschau = zeilen(grundlage.satz().unwrap());
+                            let verhaeltnis = datei.0 as f32 / datei.1 as f32;
+                            let angaben = grundlage.angaben();
+                            let fertig = fuer_foto(&einst, None, None, &angaben, verhaeltnis);
+                            if vorschau != zeilen(fertig.unwrap()) {
+                                anders.push((breite, hoehe, groesse, umbruch, prozent, seite));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(anders.is_empty(), "{} anders: {anders:?}", anders.len());
     }
 }

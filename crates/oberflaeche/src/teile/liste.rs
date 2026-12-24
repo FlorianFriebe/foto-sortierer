@@ -102,7 +102,15 @@ impl<'a> Auswahlliste<'a> {
     /// Nur das Feld. Was darunter aufklappt, zeichnet der Aufrufer selbst.
     pub(crate) fn feld(&self, ui: &mut Ui) -> Response {
         let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
-        feld(ui, self, gezeigt)
+        feld(
+            ui,
+            self.teil,
+            self.name,
+            gezeigt,
+            self.in_karte,
+            self.offen_dunkler,
+            self.art,
+        )
     }
 
     fn liste(&self, ui: &mut Ui) -> Option<usize> {
@@ -122,15 +130,16 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, liste: &Auswahlliste<'_>, gezeigt: &str) -> Response {
-    let Auswahlliste {
-        teil,
-        name,
-        in_karte,
-        offen_dunkler,
-        art,
-        ..
-    } = *liste;
+/// Das zugeklappte Feld. Öffnen muss es, wer es zeichnet.
+pub(crate) fn feld(
+    ui: &mut Ui,
+    teil: &str,
+    name: &str,
+    gezeigt: &str,
+    in_karte: bool,
+    offen_dunkler: bool,
+    art: Schriftart,
+) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
         (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)

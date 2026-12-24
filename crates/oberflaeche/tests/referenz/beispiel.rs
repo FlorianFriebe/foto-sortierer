@@ -206,7 +206,7 @@ pub fn texte_nachladen(ctx: &Context, z: &Zustand, bilder: &mut Bilder) -> bool 
         let (auswahl, info) = (z.aktiv().unwrap(), z.foto(&id).unwrap());
         let (groesse, wie) = ((info.breite, info.hoehe), z.bearbeitung(auswahl, &id));
         let verhaeltnis = kern::zuschnitt::lage(groesse, &wie, &auswahl.rahmen).verhaeltnis;
-        let Some((_, satz)) = auf_dem_foto(z, &id, verhaeltnis) else {
+        let Some((_, satz)) = auf_dem_foto(z, &id) else {
             continue;
         };
         let groesse = [1.0, 1.0 / verhaeltnis].map(|w: f32| (1024.0 * w).round() as u32);

@@ -20,6 +20,7 @@ use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
     self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, toene::Horcher,
 };
+use crate::vorerst;
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
 const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
@@ -246,6 +247,8 @@ impl eframe::App for Programm {
         let ctx = ui.ctx().clone();
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
+        let (befehle, hinweise) = vorerst::gebaut(befehle);
+        self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
         if let Some(antwort) = self.fenster.schliessen_antwort() {
             // „Noch einmal“ sichert beim nächsten Schließen wieder zuerst.
