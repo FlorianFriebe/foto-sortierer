@@ -90,7 +90,7 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
             ort,
             bereit,
         } => export::schreiben(&auswahl, &fotos, ort, bereit, w),
-        Auftrag::ExportAbbrechen => export::abbrechen(),
+        Auftrag::ExportAbbrechen => w.arbeiter.export_abbrechen(),
         Auftrag::Aussen(befehl) => aussen(*befehl, w),
         // Was sich am Bild ändert, merkt `foto::Anzeige` vor dem nächsten Zeichnen selbst
         Auftrag::Vorschau(_) => {}
