@@ -12,6 +12,7 @@ pub mod radmeldung;
 pub mod ton;
 pub mod update;
 pub mod verknuepfung;
+pub mod wach;
 pub mod wic;
 
 /// Beim Suchen nach Ordnern fragt Windows sonst nach einem Datenträger für leere Kartenleser.

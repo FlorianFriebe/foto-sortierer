@@ -15,6 +15,7 @@ use kern::zustand::{Zeit, Zustand};
 use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 use oberflaeche::schliessen::Antwort;
+use system::wach::Wach;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
@@ -41,6 +42,8 @@ pub struct Programm {
     /// Befehle aus anderen Fäden
     post: Receiver<Befehl>,
     beginn: Instant,
+    /// Der Bildschirm bleibt an, solange die Diashow läuft (S53).
+    wach: Wach,
     pruefen: bool,
     /// Die Auswahl für einen hineingezogenen Ordner beginnt, sobald er gelesen ist.
     gleich_starten: bool,
@@ -85,6 +88,7 @@ impl Programm {
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
             beginn,
+            wach: Wach::default(),
             pruefen: std::env::var_os(PRUEFEN).is_some(),
             gleich_starten,
             trotzdem: std::env::var_os(PRUEFEN).is_some(),
@@ -249,6 +253,7 @@ impl eframe::App for Programm {
         let (befehle, hinweise) = vorerst::gebaut(&self.zustand, befehle);
         self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
+        self.wach.halten(self.zustand.ansehen.diashow);
         if let Some(antwort) = self.fenster.schliessen_antwort() {
             // „Noch einmal“ sichert beim nächsten Schließen wieder zuerst.
             self.trotzdem = antwort == Antwort::TrotzdemSchliessen;
