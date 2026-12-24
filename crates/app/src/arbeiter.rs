@@ -408,6 +408,12 @@ impl Arbeiter {
         self.aehnlich.schon_behalten(z, foto)
     }
 
+    /// Entstehen im Zielordner dieser Auswahl noch Bilder? Was davon fertig ist, steht erst nach dem
+    /// nächsten [`Self::verarbeiten`] im Stand.
+    pub fn gleicht_ab(&self, id: &AuswahlId) -> bool {
+        self.post.gleicht_ab(id)
+    }
+
     /// Hat das Ablegen fertiger Bilder zuletzt nicht geklappt?
     pub fn gestoert(&self) -> bool {
         !self.gescheitert.is_empty()
