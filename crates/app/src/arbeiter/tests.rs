@@ -127,9 +127,12 @@ impl Werkstatt for Attrappe {
         })
     }
 
-    fn vorschlag(&self, _: &RgbImage, verhaeltnis: f32, _: bool) -> [f32; 2] {
-        // bei 4:3 anders als bei 16:9
-        [0.25, if verhaeltnis < 1.5 { 0.75 } else { 0.5 }]
+    fn vorschlag(&self, _: &RgbImage, verhaeltnis: f32, gesichter: bool) -> [f32; 2] {
+        // bei 4:3 anders als bei 16:9, ohne Schutz der Gesichter rechts statt links
+        [
+            if gesichter { 0.25 } else { 0.75 },
+            if verhaeltnis < 1.5 { 0.75 } else { 0.5 },
+        ]
     }
 
     fn horizont(&self, _: &RgbImage) -> Option<f32> {
@@ -765,6 +768,40 @@ fn fruehes_ja_bekommt_den_ausschnitt_fuer_seinen_rahmen() {
     let bearbeitung = a.fotos[&foto].bearbeitung.as_ref().unwrap();
     assert_eq!(bearbeitung.mitte, [0.25, 0.75]);
     assert_eq!(t.probe.ausgaben.load(Ordering::SeqCst), 1);
+}
+
+/// Umgestellt wird, während die Fotos noch laden. Was mit der alten Einstellung gerechnet wurde,
+/// gilt dann nicht mehr.
+#[test]
+fn umgestellte_vorschlaege_gelten_auch_mitten_im_laden() {
+    let mut t = Test::neu(&namen(6));
+    t.probe.ladezeit_ms.store(40, Ordering::SeqCst);
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    let stellen = |t: &mut Test, schlau, gesichter| {
+        let mut neu = t.z.einstellungen.clone();
+        neu.bedienung.schlauer_ausschnitt = schlau;
+        neu.bedienung.gesichter_schuetzen = gesichter;
+        t.los(Befehl::EinstellungenSetzen(Box::new(neu)));
+    };
+    let mitte = |t: &Test| t.z.foto(&foto).unwrap().mitte(&t.a().rahmen);
+    for (gesichter, links) in [(false, 0.75), (true, 0.25), (false, 0.75)] {
+        stellen(&mut t, true, gesichter);
+        assert_eq!(mitte(&t), None, "der alte Vorschlag gilt nicht mehr");
+        t.bis("neuer Vorschlag", |t| mitte(t).is_some());
+        assert_eq!(mitte(&t).unwrap()[0], links);
+    }
+    // Sofort hin und her: Am Ende zählt, was zuletzt eingestellt ist
+    for gesichter in [true, false, true] {
+        stellen(&mut t, true, gesichter);
+    }
+    t.bis("neuer Vorschlag", |t| mitte(t).is_some());
+    assert_eq!(mitte(&t).unwrap()[0], 0.25);
+    stellen(&mut t, true, false);
+    stellen(&mut t, false, false);
+    let beginn = Instant::now();
+    t.bis("Ruhe", |_| beginn.elapsed() > Duration::from_millis(400));
+    assert_eq!(mitte(&t), None, "abgeschaltet kommt keiner mehr");
 }
 
 #[test]
