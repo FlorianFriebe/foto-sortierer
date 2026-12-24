@@ -13,6 +13,7 @@ use kern::auswahl::Auswahl;
 use kern::befehl::{Auftrag, Befehl, Hinweis};
 use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
+use oberflaeche::ansicht::hilfe::{Geraet, geraet_setzen};
 use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 use oberflaeche::schliessen::{Anlass, Antwort};
@@ -66,6 +67,9 @@ impl Programm {
         let mut fenster = Fenster::neu(system::fenster::animiert());
         fenster.melden(geladen.meldungen.into_iter().map(Hinweis::Fehler).collect());
         oberflaeche::einrichten(ctx, Default::default());
+        if !system::touchpad::vorhanden() {
+            geraet_setzen(ctx, Geraet::Maus);
+        }
         let beginn = Instant::now();
         let (sender, post) = channel();
         let zustand = Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn));

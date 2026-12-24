@@ -11,7 +11,10 @@ use kern::{
     zustand::{Ansicht, Bereich, Werkzeug, Zustand},
 };
 
-use crate::ansicht::aussuchen::{karte, zuschnitt_flaeche};
+use crate::ansicht::{
+    aussuchen::{karte, zuschnitt_flaeche},
+    einfuehrung,
+};
 
 /// Was sich mit einer Taste auslösen lässt. Die Belegung lässt sich ändern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -766,6 +769,7 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         });
         tasten.collect()
     });
+    let einfuehrung = einfuehrung::offen(ctx, z);
     for (kuerzel, gehalten) in gedrueckt {
         // Enter und Leertaste drücken den gewählten Knopf, Esc schließt zuerst das Aufgeklappte
         let vergeben = match kuerzel.taste {
@@ -779,7 +783,7 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         let befehl =
             zuschnitt_flaeche::schritt(ctx, z, kuerzel).or_else(|| befehl(z, kuerzel, gehalten));
         // Hinter etwas Aufgeklapptem geschieht nichts, sonst entschiede ein Pfeil das Foto dahinter
-        let befehl = befehl.filter(|b| !vorher.aufgeklappt || ueberall(b));
+        let befehl = befehl.filter(|b| !(vorher.aufgeklappt || einfuehrung) || ueberall(b));
         if let Some(Befehl::ZoomMal(_) | Befehl::MitteSetzen(_)) = befehl {
             karte::folgen(ctx);
         }

@@ -178,6 +178,7 @@ fn zwoelf_fotos_passen_ins_kleine_fenster() {
     t.klick("los");
     t.klick("zort");
     t.klick("los");
+    t.einfuehrung_ueberspringen();
     t.geladen();
     t.bis("Serie", |t| t.sichtbar("12 fast gleiche Fotos"));
     t.taste(Key::S);
