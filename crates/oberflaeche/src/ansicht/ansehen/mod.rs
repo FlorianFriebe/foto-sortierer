@@ -543,6 +543,8 @@ fn unten(ui: &mut Ui, name: &str, mitte: f32, inhalt: impl FnOnce(&mut Ui)) {
     let ab_kennung = kennung::stelle(&ctx);
     let raum = lage(zuletzt).with_max_x(fenster.right() + fenster.width());
     let mut kind = ui.new_child(UiBuilder::new().max_rect(raum));
+    // Alles in der Leiste steht auf halber Höhe des größten Knopfs.
+    kind.spacing_mut().interact_size.y = HOEHE - 16.0;
     let leiste = Leiste::neu("bar unten").innen(8.0).abstand(8.0);
     let breite = leiste.zeige(&mut kind, inhalt).response.rect.width();
     if (breite - zuletzt).abs() > 0.01 {

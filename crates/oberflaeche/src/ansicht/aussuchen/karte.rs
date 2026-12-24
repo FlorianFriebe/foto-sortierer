@@ -25,7 +25,7 @@ use wechsel::Stand;
 
 use crate::{
     Aussehen,
-    ansicht::{Blatt, an},
+    ansicht::{Blatt, an, ansehen::BEARBEITEN},
     bewegung::{Bewegbar, Bewegung, Kurve, Takt, Uebergang},
     bilder::Fassung,
     eingabe::Leser,
