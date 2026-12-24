@@ -80,3 +80,23 @@ impl Horcher {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kern::einstellungen::Einstellungen;
+
+    use super::*;
+
+    /// Zu hören ist nur etwas, wenn der Schalter unter „Bedienung“ an ist, und das sofort.
+    #[test]
+    fn klingt_nur_wenn_eingeschaltet() {
+        let zeit = kern::zustand::Zeit {
+            ms: 0,
+            uhr: chrono::NaiveDateTime::default(),
+        };
+        let mut z = Zustand::neu(Einstellungen::default(), vec![], zeit);
+        assert!(!Horcher::neu(&z).an, "Vorgabe ist aus");
+        z.einstellungen.bedienung.ton = true;
+        assert!(Horcher::neu(&z).an);
+    }
+}
