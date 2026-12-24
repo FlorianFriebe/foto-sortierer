@@ -17,6 +17,14 @@ fn uhr() -> NaiveDateTime {
         .unwrap()
 }
 
+/// Ohne Zielordner beginnt kein Aussuchen.
+fn einstellungen() -> Einstellungen {
+    Einstellungen {
+        zielordner: "D:\\Bilderrahmen".into(),
+        ..Einstellungen::default()
+    }
+}
+
 struct Test {
     z: Zustand,
     ms: u64,
@@ -26,7 +34,7 @@ impl Test {
     fn neu() -> Self {
         let jetzt = Zeit { ms: 0, uhr: uhr() };
         Self {
-            z: Zustand::neu(Einstellungen::default(), Vec::new(), jetzt),
+            z: Zustand::neu(einstellungen(), Vec::new(), jetzt),
             ms: 0,
         }
     }

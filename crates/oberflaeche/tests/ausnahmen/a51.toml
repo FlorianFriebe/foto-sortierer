@@ -4,4 +4,5 @@
 # zustand = "text-notiz"   # oder "*" für alle
 # teil = "ja"
 # art = "lage"             # fehlt, ueberzaehlig, lage, farbe, ecken, text
+# text = "Notiz"           # freiwillig: nur das Teil mit genau diesem Wortlaut in der Vorlage
 # grund = "Warum es so richtig ist."

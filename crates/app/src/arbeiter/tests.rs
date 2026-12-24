@@ -295,12 +295,17 @@ impl Test {
 
     fn auswahl_starten(&mut self) {
         self.los(Befehl::NeueAuswahl);
-        let ziel = self.ziel().to_string_lossy().into_owned();
-        self.los(Befehl::ZielordnerSetzen(ziel));
+        self.ziel_waehlen();
         let fotos = self.ordner.path().join("fotos");
         self.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
         self.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
         self.los(Befehl::Starten);
+    }
+
+    /// Ohne Zielordner beginnt kein Aussuchen.
+    fn ziel_waehlen(&mut self) {
+        let ziel = self.ziel().to_string_lossy().into_owned();
+        self.los(Befehl::ZielordnerSetzen(ziel));
     }
 
     fn ziel(&self) -> PathBuf {
@@ -910,6 +915,7 @@ fn programmstart_liest_ordner_im_hintergrund_ohne_durch_netzlaufwerk_zu_blockier
     a_netz.ordner.push(kern::auswahl::OrdnerWahl::neu(netz));
     let mut a_lokal = Auswahl::neu(AuswahlId("lokal".into()), uhr());
     a_lokal.ordner.push(kern::auswahl::OrdnerWahl::neu(&lokal));
+    a_lokal.ablage.ort = t.ziel().to_string_lossy().into_owned();
     t.z.auswahlen = vec![a_netz, a_lokal];
     t.probe.netz_haengt.store(true, Ordering::SeqCst);
 

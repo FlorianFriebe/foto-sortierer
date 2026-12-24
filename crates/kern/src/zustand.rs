@@ -258,6 +258,8 @@ pub struct Zustand {
     pub bestand: BTreeMap<String, Vec<FotoInfo>>,
     /// Quellordner, die zuletzt nicht erreichbar waren, nach Pfad
     pub nicht_erreichbar: BTreeMap<String, OrdnerFehler>,
+    /// Auswahlen, deren Zielordner zuletzt voll, gesperrt oder nicht da war, mit dem Grund
+    pub ziel_gestoert: BTreeMap<AuswahlId, String>,
     /// gewählte Ordner, von denen noch nicht alle gelesen sind, in der Reihenfolge der Wahl
     pub angefordert: Vec<Anforderung>,
     pub ansicht: Ansicht,
@@ -288,6 +290,7 @@ impl Zustand {
             offen: None,
             bestand: BTreeMap::new(),
             nicht_erreichbar: BTreeMap::new(),
+            ziel_gestoert: BTreeMap::new(),
             angefordert: Vec::new(),
             ansicht: Ansicht::Start,
             werkzeug: None,
@@ -318,6 +321,17 @@ impl Zustand {
         }
         let id = self.offen.as_ref()?;
         self.auswahlen.iter_mut().find(|a| a.id == *id)
+    }
+
+    /// Die Auswahl, deren fertige Bilder gerade nicht in den Zielordner kommen, und warum. Auf der
+    /// Startseite irgendeine, sonst nur die, an der gearbeitet wird.
+    pub fn ziel_stoerung<'a>(&'a self) -> Option<(&'a Auswahl, &'a str)> {
+        let stoerung = |a: &'a Auswahl| Some((a, self.ziel_gestoert.get(&a.id)?.as_str()));
+        if self.ansicht == Ansicht::Start {
+            self.auswahlen.iter().find_map(stoerung)
+        } else {
+            self.aktiv().and_then(stoerung)
+        }
     }
 
     pub fn aktuell(&self) -> Option<&FotoId> {

@@ -618,6 +618,7 @@ impl Arbeiter {
                 Auftrag::Laden(foto) => laden.push(foto),
                 Auftrag::Abgleichen(id) => self.abgleichen(z, &id, false),
                 Auftrag::Nummerieren(id) => self.abgleichen(z, &id, true),
+                Auftrag::NochEinmalAblegen => self.noch_einmal(z),
                 Auftrag::StandSichern(id) => self.takt.geaendert(Was::Auswahl(id)),
                 Auftrag::StandSofortSichern(id) => {
                     self.takt.geaendert(Was::Auswahl(id));
@@ -1036,6 +1037,15 @@ impl Arbeiter {
             meldungen.extend(self.stoerung(format!("foto {}", foto.als_text()), text));
         }
         let schluessel = format!("ziel {}", id.0);
+        if let Some(a) = auswahl
+            && (ergebnis.fehler.is_some() || z.ziel_gestoert.contains_key(&id))
+        {
+            meldungen.push(Meldung::ZielGestoert {
+                auswahl: id.clone(),
+                ort: a.ablage.ort.clone(),
+                grund: ergebnis.fehler.as_ref().map(ToString::to_string),
+            });
+        }
         match ergebnis.fehler {
             Some(fehler) => {
                 self.kopie_gescheitert.remove(&id);

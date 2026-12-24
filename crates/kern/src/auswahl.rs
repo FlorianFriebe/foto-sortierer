@@ -711,6 +711,23 @@ fn zielmenge() -> u32 {
 }
 
 impl Auswahl {
+    /// Kommen Quer und Hochkant in eigene Ordner? Wer nur eines sammelt, braucht keine.
+    pub fn eigene_ordner(&self) -> bool {
+        self.ablage.getrennt && self.sammeln == Sammeln::Beides
+    }
+
+    /// Ist der Zielordner zugleich einer der Fotoordner? Dann lägen fertige Bilder zwischen den
+    /// Originalen.
+    pub fn ziel_ist_quelle(&self) -> bool {
+        let gleich = |pfad: &str| {
+            pfad.replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_lowercase()
+        };
+        let ort = gleich(&self.ablage.ort);
+        !ort.is_empty() && self.ordner.iter().any(|o| gleich(&o.pfad) == ort)
+    }
+
     pub fn neu(id: AuswahlId, jetzt: NaiveDateTime) -> Self {
         Self {
             fassung: FASSUNG,
