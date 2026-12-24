@@ -41,6 +41,16 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Hinweise am Foto: fast gleiche Fotos, leicht verwackelt, schon behalten, zu klein, kein Aufnahmedatum
 - Im Zielordner liegt immer nur, was gerade zur Auswahl gehört. Grenzt du sie ein, wandern die übrigen Bilder in `.papierkorb` und kommen von selbst zurück, wenn du die Fotos wieder dazunimmst
 - Liegt im Zielordner ein neuerer Stand derselben Auswahl, geht es mit ihm weiter. Passen beide nicht zusammen, gilt der auf diesem PC, und der andere bleibt als Sicherung erhalten
+- Zuschneiden: Ausschnitt ziehen, an den Ecken oder mit Rad, zwei Fingern und Tasten vergrößern. Doppeltippen öffnet und schließt
+- Neun Formate und eigene zum Merken, „Ganz“ mit Rand in Unschärfe, Fotofarbe, Schwarz oder Weiß, Begradigen bis 45°, sieben Hilfslinien
+- Horizont: eine Linie auf dem Foto zeichnen oder das Foto von allein gerade richten lassen
+- Anpassen: Helligkeit, Kontrast, Wärme und Sättigung, „Automatisch“, Vergleich mit „Vorher“. Auf ähnliche Fotos oder den ganzen Ordner übertragen geht mit einem Klick, auch zurück
+- Zurücksetzen bringt den vorgeschlagenen Ausschnitt wieder und lässt sich selbst zurücknehmen
+- Textleiste: Datum in vier Schreibweisen, Ort je Ordner, Notiz je Foto, Hintergrund mit Farbe, Stärke und Höhe
+- Text auf dem Foto frei ziehen, mit Einrasten und neun festen Plätzen. Breite, Ausrichtung und Umbruch stellst du selbst ein, die Datei bricht genauso um
+- Schriftart, Größe und Farbe, auch mit Farben aus dem Foto. Stile merken, umbenennen, ausgeben und einlesen, auch aus dem Bilderrahmen-Swiper, sieben sind dabei
+- Vollansicht mit V: nur das Foto, alle Gesten und Tasten gelten weiter
+- Ansehen: alle fertigen Bilder je Ordner, nach Quer oder Hochkant gefiltert. Nachbearbeiten, markieren, entfernen und in einen anderen Ordner exportieren, auch über das Menü einer Ordnerkachel
 - Nach dem letzten Foto öffnet ein Knopf den Ordner mit den fertigen Bildern. Was in der Testversion noch fehlt, sagt beim Anklicken Bescheid
 
 ### Entfallen

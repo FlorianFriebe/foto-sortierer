@@ -72,7 +72,11 @@ impl Merk {
         // Wer nur das Foto oder andere bearbeitet, entscheidet nichts. Dann fliegt auch nichts weg.
         let bearbeitet = matches!(
             z.aktiv().and_then(|a| a.verlauf.last()),
-            Some(Schritt::Begradigt { .. } | Schritt::Uebertragen { .. })
+            Some(
+                Schritt::Begradigt { .. }
+                    | Schritt::Zurueckgesetzt { .. }
+                    | Schritt::Uebertragen { .. }
+            )
         );
         if neu.schritte > alt.schritte && !bearbeitet {
             let entscheidung = alt.foto.as_ref().and_then(|f| z.aktiv()?.entscheidung(f));
