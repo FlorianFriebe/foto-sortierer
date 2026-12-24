@@ -9,7 +9,7 @@ use kern::{
 
 use crate::{
     Aussehen, NAME,
-    ansicht::{self, Blatt, aussuchen},
+    ansicht::{self, Blatt, aussuchen, ordner::karte},
     aufklapp,
     bewegung::{Takt, Uebergang, bewegt},
     bilder::Bilder,
@@ -36,6 +36,7 @@ const HOEHE: f32 = 44.0;
 pub struct Fenster {
     takt: Takt,
     meldungen: Meldungen,
+    zum_zielordner: bool,
     nachfrage: Nachfrage,
     pub fluege: Fluege,
 }
@@ -51,6 +52,7 @@ impl Fenster {
 
     /// Zeigt, was `kern` nach einem Befehl zu sagen hat.
     pub fn melden(&mut self, hinweise: Vec<Hinweis>) {
+        self.zum_zielordner |= hinweise.contains(&Hinweis::ZielordnerFehlt);
         self.meldungen.neu(hinweise);
     }
 
@@ -74,6 +76,9 @@ impl Fenster {
             .beginnen(&ctx, (z.ansicht, z.vergleich.is_some()))
         {
             aufklapp::alles_schliessen(&ctx);
+        }
+        if std::mem::take(&mut self.zum_zielordner) {
+            karte::zum_zielordner(&ctx);
         }
         let grund = Aussehen::von(&ctx).farben.grund;
         ui.painter().rect_filled(ctx.content_rect(), 0.0, grund);

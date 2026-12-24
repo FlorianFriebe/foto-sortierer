@@ -83,6 +83,7 @@ pub struct Umschaltung<'a> {
     innen: f32,
     symbol: f32,
     gleich: bool,
+    sonst: Schnitt,
 }
 
 impl<'a> Umschaltung<'a> {
@@ -98,7 +99,14 @@ impl<'a> Umschaltung<'a> {
             innen: if nur_bilder { 9.0 } else { 10.0 },
             symbol: 18.0,
             gleich: false,
+            sonst: Schnitt::Normal,
         }
+    }
+
+    /// Unter einer Beschriftung sind auch die nicht gewählten etwas kräftiger.
+    pub fn beschriftet(mut self) -> Self {
+        self.sonst = Schnitt::Mittel;
+        self
     }
 
     pub fn auf(mut self, auf: Untergrund) -> Self {
@@ -140,7 +148,7 @@ impl<'a> Umschaltung<'a> {
             if i == self.gewaehlt {
                 Schnitt::Halbfett
             } else {
-                Schnitt::Normal
+                self.sonst
             }
         };
         let mut breiten: Vec<f32> = self

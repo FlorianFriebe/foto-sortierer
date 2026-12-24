@@ -59,6 +59,8 @@ impl Probe {
         kennung::aufzeichnen(&ctx);
         let mut einstellungen = Einstellungen {
             einfuehrung_gesehen: true,
+            // Ohne Zielordner beginnt kein Aussuchen.
+            zielordner: "D:\\Bilderrahmen".into(),
             ..Default::default()
         };
         einstellungen.aussehen.uebergaenge = Uebergaenge::Aus;

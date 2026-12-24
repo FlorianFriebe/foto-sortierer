@@ -89,6 +89,8 @@ fn foto(ordner: &str, nr: u32) -> FotoInfo {
 
 fn auswahl(id: &str, name: &str, ordner: &str, geaendert: NaiveDateTime) -> Auswahl {
     let mut a = Auswahl::neu(AuswahlId(id.into()), geaendert);
+    // Ohne Zielordner geht es nicht weiter.
+    a.ablage.ort = "D:\\Bilderrahmen".into();
     a.name = name.into();
     a.ordner = vec![OrdnerWahl::neu(ordner)];
     a

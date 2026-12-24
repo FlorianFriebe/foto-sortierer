@@ -13,6 +13,7 @@ pub mod rahmen;
 pub mod uebergabe;
 pub mod umzug;
 pub mod verlauf;
+pub mod vorschau;
 pub mod zeitraum;
 pub mod zuschnitt;
 pub mod zustand;

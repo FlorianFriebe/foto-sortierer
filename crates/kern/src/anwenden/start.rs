@@ -33,6 +33,7 @@ impl Lauf<'_> {
         }
         self.z.entwurf = Some(neu);
         self.z.ansicht = Ansicht::Ordner;
+        self.zielordner_pruefen();
     }
 
     /// Macht aus dem Entwurf eine Auswahl wie jede andere. Ohne Ordner ist nichts vorbereitet, dann
@@ -96,7 +97,9 @@ impl Lauf<'_> {
                 return self.hinweis(Hinweis::KeineFotos);
             }
         }
-        self.foto_pruefen();
+        if !self.ohne_ziel() {
+            self.foto_pruefen();
+        }
     }
 
     /// Die offene Auswahl war noch nie beim Aussuchen, und alle ihre Fotos sind bekannt.
