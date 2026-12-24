@@ -11,7 +11,7 @@ use kern::einstellungen::Einstellungen;
 use kern::kontrolle::{
     Gesicht, Grund, alles_zugeschnitten, gruende, naechster_ordner, noch_zuzuschneiden,
 };
-use kern::zustand::{Ansicht, Filter, FotoInfo, Werkzeug, Zeit, Zustand};
+use kern::zustand::{Ansicht, Filter, FotoInfo, Vorschlag, Werkzeug, Zeit, Zustand};
 
 const MEER: &str = "D:\\Fotos\\Meer";
 const BERGE: &str = "D:\\Fotos\\Berge";
@@ -482,4 +482,43 @@ fn nachbearbeiten_im_zweiten_durchgang_und_alles_zurueck() {
     let a = t.z.aktiv().unwrap();
     assert_eq!((a.phase, t.z.werkzeug), (Phase::Aussuchen, None));
     assert_eq!((t.z.zahlen(a).ja, a.verlauf.len()), (3, 3));
+}
+
+/// Das Gesicht und damit der vorgeschlagene Ausschnitt kommen erst, wenn der Ausschnitt schon von
+/// Hand verschoben ist. Was jemand eingestellt hat, bleibt trotzdem stehen, vor und nach dem Ja.
+#[test]
+fn spaeter_vorschlag_nimmt_niemandem_den_eigenen_ausschnitt() {
+    let handgriffe = [
+        vec![Befehl::MitteSetzen([0.5, 1.0])],
+        vec![Befehl::ZoomSetzen(1.4)],
+        vec![Befehl::ZoomSetzen(1.4), Befehl::MitteSetzen([0.4, 0.9])],
+    ];
+    for handgriff in handgriffe {
+        for vor_dem_ja in [true, false] {
+            let mut t = Test::neu(vec![]);
+            t.z.einstellungen.bedienung.schlauer_ausschnitt = true;
+            t.los(Befehl::NeueAuswahl);
+            t.ordner(MEER, fotos(MEER, 2), true);
+            t.los(Befehl::Starten);
+            t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+            for befehl in handgriff.clone() {
+                t.los(befehl);
+            }
+            let id = t.z.aktuell().unwrap().clone();
+            let von_hand = t.z.bearbeitung(t.a(), &id);
+            if !vor_dem_ja {
+                t.entscheiden(&[true]);
+            }
+            let mut info = t.z.foto(&id).unwrap().clone();
+            info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.5, 0.1]));
+            t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
+            assert_eq!(t.z.bearbeitung(t.a(), &id), von_hand, "{handgriff:?}");
+            if vor_dem_ja {
+                t.entscheiden(&[true]);
+            }
+            t.neu_starten();
+            let stand = &t.z.auswahlen[0].fotos[&id];
+            assert_eq!(stand.bearbeitung.as_ref(), Some(&von_hand));
+        }
+    }
 }

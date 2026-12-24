@@ -4,20 +4,19 @@
 
 mod programm;
 
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
 
 use eframe::egui::{Event, Key, PointerButton, vec2};
-use image::{
-    RgbImage,
-    imageops::{FilterType, blur, replace, resize},
-};
+use image::imageops::blur;
 use kern::{
     auswahl::{Ablauf, Entscheidung, Phase},
     befehl::Befehl,
     kontrolle::Grund,
     zustand::{Ansicht, Filter, Werkzeug},
 };
-use programm::{FOTO, GROSS, Test, foto, gezeigter_teil, messfoto, motiv, nah, speichern};
+use programm::{
+    FOTO, GROSS, Test, foto, gezeigter_teil, messfoto, mit_gesicht, motiv, nah, speichern,
+};
 
 /// Beendet das Programm, öffnet es wieder und macht mit der Auswahl weiter, bei der das steht.
 fn neu_starten(t: &mut Test, zeile: &str) {
@@ -45,16 +44,6 @@ fn fertig(t: &mut Test, anzahl: usize) {
     t.bis("fertige Bilder", |t| {
         t.ziel().len() == anzahl && !t.p().arbeiter.gleicht_ab(&t.a().id)
     });
-}
-
-/// Das Porträt oben in einer Landschaft. Der schlaue Ausschnitt lässt das Gesicht ganz.
-fn mit_gesicht(nr: u32) -> RgbImage {
-    let portraet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fotos/gesicht.jpg");
-    let portraet = image::open(portraet).unwrap().into_rgb8();
-    let portraet = resize(&portraet, 1024, 1024, FilterType::Triangle);
-    let mut bild = motiv(2400, 1600, nr, 0.0);
-    replace(&mut bild, &portraet, 700, 0);
-    bild
 }
 
 /// Welche Bilder gerade einen Hinweis haben, und warum
