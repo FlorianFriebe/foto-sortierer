@@ -8,7 +8,7 @@
 
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -145,24 +145,40 @@ pub fn nah(ist: &[f32], soll: &[f32], grenze: f32) {
     assert!(passt && ist.len() == soll.len(), "{ist:?} statt {soll:?}");
 }
 
-/// Dateien eines Ordners samt Unterordnern, ohne die eigenen des Programms.
+/// Dateien eines Ordners samt Unterordnern, ohne die eigenen des Programms. Verschwindet beim Lesen
+/// eine, weil das Programm nebenher ablegt und umbenennt, wird alles noch einmal gelesen.
 pub fn dateien(ordner: &Path) -> BTreeMap<String, Vec<u8>> {
+    let beginn = Instant::now();
+    loop {
+        match in_einem_durchgang(ordner) {
+            Ok(alle) => return alle,
+            Err(fehler) => assert!(
+                fehler.kind() == io::ErrorKind::NotFound
+                    && beginn.elapsed() < Duration::from_secs(10),
+                "{}: {fehler}",
+                ordner.display()
+            ),
+        }
+    }
+}
+
+fn in_einem_durchgang(ordner: &Path) -> io::Result<BTreeMap<String, Vec<u8>>> {
     let mut alle = BTreeMap::new();
     let mut offen = vec![ordner.to_owned()];
     while let Some(ort) = offen.pop() {
         for eintrag in fs::read_dir(ort).into_iter().flatten() {
-            let pfad = eintrag.unwrap().path();
+            let pfad = eintrag?.path();
             if pfad.is_dir() {
                 offen.push(pfad);
                 continue;
             }
             let innen = pfad.strip_prefix(ordner).unwrap().to_string_lossy();
             if !innen.starts_with('.') {
-                alle.insert(innen.replace('\\', "/"), fs::read(&pfad).unwrap());
+                alle.insert(innen.replace('\\', "/"), fs::read(&pfad)?);
             }
         }
     }
-    alle
+    Ok(alle)
 }
 
 pub fn zeit(beginn: Instant) -> Zeit {
@@ -257,7 +273,7 @@ impl Programm {
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);
         let befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(&self.z, befehle);
+        let (befehle, hinweise) = vorerst::gebaut(befehle);
         self.hinweise.extend(hinweise.iter().cloned());
         self.fenster.melden(hinweise);
         for befehl in befehle {

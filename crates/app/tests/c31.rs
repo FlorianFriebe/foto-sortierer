@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 #![allow(clippy::disallowed_methods)] // legt Testdateien an
 
+mod programm;
+
 use std::{
     collections::BTreeMap,
     fs,
@@ -12,7 +14,7 @@ use std::{
 
 use ablage::{orte::Orte, stand::Ablage};
 use eframe::egui::{
-    Context, Event, Id, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, pos2, vec2,
+    Context, Event, Id, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, pos2, vec2,
 };
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
@@ -269,4 +271,70 @@ fn uebertragenes_licht_kommt_in_den_fertigen_bildern_an() {
     p.los(Befehl::Rueckgaengig);
     p.bis("wieder wie vorher", |_| dateien(&ziel) == vorher);
     assert_eq!(dateien(&fotos), originale);
+}
+
+/// Durch die Leiste und mit Tasten, wie im echten Programm: öffnen, regeln, vergleichen, Ja.
+#[test]
+fn licht_aus_der_leiste_kommt_in_die_datei_und_bleibt_bei_zurueck() {
+    let mut t = programm::Test::mit_messfotos("c31");
+    let originale = t.originale();
+    let bearbeitet = t.bearbeitung();
+    let ohne = t.ja_ergibt(None);
+    t.ja_zuruecknehmen(&bearbeitet);
+
+    t.klick("Anpassen");
+    assert_eq!(t.z().werkzeug, Some(Werkzeug::Anpassen));
+    t.regler("hell", Key::ArrowRight, 30);
+    t.regler("sat", Key::End, 1);
+    t.schuss("licht");
+    // „Vorher“ ist nur zum Ansehen, die Datei zeigt trotzdem die Bearbeitung.
+    t.klick("Vorher");
+    assert!(t.z().original);
+    t.schuss("vorher");
+    let bearbeitet = t.bearbeitung();
+    assert_eq!(
+        (bearbeitet.licht.hell, bearbeitet.licht.saettigung),
+        (30, 50)
+    );
+
+    t.neu_starten();
+    assert_eq!(t.bearbeitung(), bearbeitet);
+    let hell = t.ja_ergibt(Some(&ohne));
+    assert_eq!(hell.dimensions(), ohne.dimensions());
+    let mittel = |bild: &image::RgbImage| {
+        let summe: u64 = bild.as_raw().iter().map(|w| u64::from(*w)).sum();
+        summe / bild.as_raw().len() as u64
+    };
+    assert!(mittel(&hell) > mittel(&ohne) + 10);
+    // Mitten im roten Teil: mehr Sättigung zieht Rot und Grün weiter auseinander.
+    let abstand = |bild: &image::RgbImage| {
+        let (b, h) = bild.dimensions();
+        let image::Rgb([r, g, _]) = *bild.get_pixel(b * 3 / 5, h / 3);
+        i32::from(r) - i32::from(g)
+    };
+    assert!(abstand(&hell) > abstand(&ohne) + 10);
+
+    // Zurück nimmt nur das Ja zurück, auch nach einem Neustart.
+    t.neu_starten();
+    t.ja_zuruecknehmen(&bearbeitet);
+    // Auf den ganzen Ordner und mit einem Schritt wieder zurück, dieses Foto behält sein Licht.
+    t.taste(Key::L);
+    let alle_hell = |t: &programm::Test| {
+        let a = t.a();
+        let fotos = t.z().fotos(a);
+        fotos
+            .iter()
+            .filter(|f| t.z().bearbeitung(a, &f.id).licht == bearbeitet.licht)
+            .count()
+    };
+    assert_eq!(alle_hell(&t), 1);
+    t.klick("Auf ganzen Ordner");
+    assert_eq!(alle_hell(&t), 3);
+    t.klick("undo");
+    assert_eq!(alle_hell(&t), 1);
+    assert_eq!(t.bearbeitung(), bearbeitet);
+    // Zurückgesetzt entsteht wieder genau die Datei vom Anfang.
+    t.klick("zurueck");
+    assert_eq!(t.ja_ergibt(Some(&hell)), ohne);
+    assert_eq!(t.originale(), originale);
 }
