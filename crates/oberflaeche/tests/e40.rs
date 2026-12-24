@@ -611,15 +611,14 @@ fn nur_mit_der_tastatur() {
     assert_eq!(t.p.auswahl().entscheidung(&foto), None::<Entscheidung>);
 }
 
-/// Was E43 und E44 bauen, ist angekündigt und verspricht nichts.
+/// Was E44 baut, ist angekündigt und verspricht nichts.
 #[test]
-fn die_uebrigen_bereiche_sagen_dass_sie_noch_kommen() {
+fn der_uebrige_bereich_sagt_dass_er_noch_kommt() {
     let mut t = Test::neu("aussuchen");
-    for bereich in [Bereich::NeueAuswahlen, Bereich::Ueber] {
-        t.seite(bereich);
-        assert!(t.steht_da("Kommt noch"), "{bereich:?}");
-    }
+    t.seite(Bereich::Ueber);
+    assert!(t.steht_da("Kommt noch"));
     for bereich in [
+        Bereich::NeueAuswahlen,
         Bereich::Aussehen,
         Bereich::Bedienung,
         Bereich::SoGehts,
