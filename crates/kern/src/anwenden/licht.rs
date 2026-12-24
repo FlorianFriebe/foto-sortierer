@@ -9,7 +9,14 @@ impl Lauf<'_> {
     pub(super) fn befehl_licht(&mut self, befehl: Befehl) {
         match befehl {
             Befehl::AutomatischUmschalten => {
-                self.bearbeiten(|b| b.licht.automatisch = !b.licht.automatisch);
+                let mut an = None;
+                self.bearbeiten(|b| {
+                    b.licht.automatisch = !b.licht.automatisch;
+                    an = Some(b.licht.automatisch);
+                });
+                if let Some(an) = an {
+                    self.hinweis(Hinweis::Automatisch(an));
+                }
             }
             Befehl::LichtSetzen(mut licht) => {
                 licht.begrenzen();

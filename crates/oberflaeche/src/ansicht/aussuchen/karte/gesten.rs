@@ -24,7 +24,7 @@ use crate::{
 /// Ab hier leuchtet der Farbschein ganz.
 const SCHEIN_VOLL: f32 = 170.0;
 /// Danach gilt eine Änderung an Zoom oder Lage nicht mehr als Teil derselben Bewegung (Sekunden).
-const NACHWIRKEN: f64 = 0.15;
+pub(super) const NACHWIRKEN: f64 = 0.15;
 
 impl Merk {
     /// Führt aus, was Zeiger, Finger und Touchpad seit dem letzten Bild getan haben. Gibt zurück,
@@ -95,7 +95,7 @@ impl Merk {
         let ms = ctx.input(|i| i.time) * 1000.0;
         let mut gesten = self.gesten.eingabe(Eingabe::Zeit, ms, &umfeld);
         for ereignis in ctx.input(|i| i.events.clone()) {
-            let griff = |ort| offen && zuschnitt_flaeche::griff(ausschnitt, ort);
+            let griff = |ort| offen && !z.original && zuschnitt_flaeche::griff(ausschnitt, ort);
             let Some(eingabe) = self.leser.lesen(&ereignis, bereich, griff) else {
                 continue;
             };
@@ -112,12 +112,18 @@ impl Merk {
         }
 
         let mut gerollt = 0.0;
+        let (mut zuschnitt, mut zoom) = (*zuschnitt, bearbeitung.zoom);
         for geste in gesten {
+            // Folgt im selben Bild noch ein Schieben, rechnet es schon mit dem neuen Zoom
+            if let Geste::ZoomAuf(neu) = geste {
+                zuschnitt = zuschnitt.gezoomt(neu / zoom);
+                zoom = neu;
+            }
             self.ausfuehren(
                 ctx,
                 geste,
                 blatt,
-                zuschnitt,
+                &zuschnitt,
                 foto.size(),
                 bearbeitung.mitte,
                 &mut gerollt,

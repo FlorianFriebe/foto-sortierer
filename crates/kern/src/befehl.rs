@@ -161,6 +161,8 @@ pub enum Befehl {
     HorizontFinden,
     /// Linie ziehen an oder aus (S36)
     HorizontZeichnen(bool),
+    /// Die Linie ist gezogen: ihre Neigung in Grad, −45 bis 45 (S36)
+    HorizontGezogen(f32),
     /// (S37)
     AutomatischUmschalten,
     /// (S38, N16)
@@ -416,7 +418,14 @@ pub enum Hinweis {
         ordner: String,
     },
     KeineAehnlichen,
+    /// „Automatisch“ mit der Taste ein- oder ausgeschaltet (S37)
+    Automatisch(bool),
     KeinHorizont,
+    /// Was beim Zeichnen zu tun ist
+    HorizontZeichnen,
+    /// Um so viele Zehntelgrad ist das Foto jetzt gedreht
+    Begradigt(u16),
+    SchonGerade,
     Gemerkt(String),
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
