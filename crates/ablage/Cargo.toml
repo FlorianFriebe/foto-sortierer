@@ -17,6 +17,7 @@ chrono = { workspace = true, features = ["clock"] }
 image.workspace = true
 jpeg-encoder.workspace = true
 kern.workspace = true
+ron.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

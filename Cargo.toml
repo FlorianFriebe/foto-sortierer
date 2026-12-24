@@ -30,6 +30,7 @@ kamadak-exif = "0.6"
 moxcms = "0.8"
 parley = "0.14"
 rayon = "1"
+ron = { version = "0.12", default-features = false, features = ["std"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
