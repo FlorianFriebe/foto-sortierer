@@ -546,24 +546,111 @@ fn kaputtes_foto_wartet_nicht_ewig_auf_seine_masse() {
     t.bis("Speichern", |t| t.fertige().len() == 1);
 }
 
-/// Ohne Maße entsteht kein Bild. Das steht einmal da, und niemand liest das Foto immer wieder.
-#[test]
-fn ein_ja_zu_einem_unlesbaren_foto_bleibt_nicht_still() {
-    let mut t = Test::neu(&["a kaputt.jpg".into(), "b.jpg".into()]);
-    t.probe.kopf_scheitert.store(true, Ordering::SeqCst);
-    t.auswahl_starten();
-    t.bis("Ausgewertet", |t| !t.arbeiter().ausgewertet.is_empty());
-    t.los(Befehl::Entscheiden(Entscheidung::Ja));
-    t.los(Befehl::Entscheiden(Entscheidung::Ja));
-    t.bis("das andere Bild", |t| t.fertige().len() == 1);
-    t.beenden(Duration::from_secs(20));
+/// So oft wurde „a kaputt“ gelesen.
+fn a_gelesen(t: &Test) -> usize {
+    let geladen = t.probe.geladen.lock().unwrap();
+    geladen.iter().filter(|n| *n == "a kaputt").count()
+}
+
+/// So oft steht da, dass „a kaputt“ sich nicht ablegen ließ.
+fn a_gemeldet(t: &Test) -> usize {
     let grund = Ladefehler::Beschaedigt;
     let text = format!("a kaputt ließ sich nicht ablegen: {grund}");
     let hinweis = Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(text));
-    assert_eq!(t.rest.iter().filter(|a| **a == hinweis).count(), 1);
-    let geladen = t.probe.geladen.lock().unwrap();
-    let gelesen = geladen.iter().filter(|n| *n == "a kaputt").count();
-    assert!(gelesen <= 5, "{gelesen} Mal gelesen");
+    t.rest.iter().filter(|a| **a == hinweis).count()
+}
+
+/// „a kaputt“ ist zu sehen und dafür einmal gelesen, dahinter kommen heile Fotos.
+fn a_kaputt_gezeigt(heile: usize) -> Test {
+    let mut fotos = namen(heile);
+    // Zuerst angelegt, also auch zuerst zu sehen
+    fotos.insert(0, "a kaputt.jpg".into());
+    let mut t = Test::neu(&fotos);
+    t.probe.kopf_scheitert.store(true, Ordering::SeqCst);
+    // So lange ist der Ordner nicht ausgewertet
+    t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    assert_eq!(t.z.foto(&foto).unwrap().name, "a kaputt");
+    t.bis("Gezeigt", |t| t.arbeiter().foto(&foto).is_some());
+    assert_eq!(a_gelesen(&t), 1);
+    t
+}
+
+fn auswerten_lassen(t: &mut Test) {
+    t.probe.laufwerk_haengt.store(false, Ordering::SeqCst);
+    t.bis("Ausgewertet", |t| !t.arbeiter().ausgewertet.is_empty());
+}
+
+/// Ohne Maße entsteht kein Bild. Das steht einmal da, und niemand liest das Foto immer wieder:
+/// einmal zum Zeigen, einmal für sein Bild und einmal je neuer Auswertung des Ordners. Wie viel
+/// danach entschieden wird, ist egal.
+#[test]
+fn ein_ja_zu_einem_unlesbaren_foto_bleibt_nicht_still() {
+    let mut t = a_kaputt_gezeigt(6);
+    auswerten_lassen(&mut t);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 2, "zum Zeigen und für das Bild");
+
+    for fertig in 1..=4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.bis("die anderen Bilder", |t| t.fertige().len() == fertig);
+    }
+    assert_eq!(a_gelesen(&t), 2, "weitere Entscheidungen lesen es nicht");
+
+    let ordner = t.z.bestand.keys().next().unwrap().clone();
+    let jetzt = t.jetzt().ms;
+    let arbeiter = t.arbeiter.as_mut().unwrap();
+    arbeiter.verteilen(&t.z, vec![Auftrag::Auswerten(ordner)], jetzt);
+    // Bis das Ergebnis verarbeitet ist, läse das nächste Ja noch einmal
+    t.bis("neuer Versuch", |t| {
+        a_gelesen(t) == 3 && !t.arbeiter().unlesbar.is_empty()
+    });
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("das nächste Bild", |t| t.fertige().len() == 5);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.beenden(Duration::from_secs(20));
+    assert_eq!(t.fertige().len(), 6);
+    assert_eq!(a_gelesen(&t), 3);
+    assert_eq!(a_gemeldet(&t), 1);
+}
+
+/// Ob die Angaben noch kommen, ist beim Lesen offen. Gemeldet wird erst, wenn sie fehlen.
+#[test]
+fn unlesbares_foto_wird_nach_dem_auswerten_gemeldet() {
+    let mut t = a_kaputt_gezeigt(4);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("für das Bild gelesen", |t| {
+        !t.arbeiter().unlesbar.is_empty()
+    });
+    for _ in 0..3 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.bis("Lesen", |t| !t.arbeiter().schlange.fertige_warten());
+        t.abholen();
+    }
+    assert_eq!((a_gelesen(&t), a_gemeldet(&t)), (2, 0));
+    auswerten_lassen(&mut t);
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 3);
+}
+
+/// Wer das Ja zurücknimmt, bevor das Foto gelesen ist, erfährt beim nächsten Ja trotzdem davon.
+#[test]
+fn unlesbares_foto_wird_auch_beim_zweiten_ja_gemeldet() {
+    let mut t = a_kaputt_gezeigt(1);
+    auswerten_lassen(&mut t);
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Lesen beginnt", |t| a_gelesen(t) == 2);
+    t.los(Befehl::Rueckgaengig);
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.bis("gelesen", |t| !t.arbeiter().schlange.fertige_warten());
+    t.abholen();
+    assert_eq!(a_gemeldet(&t), 0, "niemand will es behalten");
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 3);
 }
 
 #[test]

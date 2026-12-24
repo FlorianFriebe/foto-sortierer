@@ -159,7 +159,8 @@ pub struct Arbeiter {
     neueste: Neueste,
     /// Auswahlen mit einem Ja, für das noch die Maße des Fotos fehlen
     unvollstaendig: BTreeSet<AuswahlId>,
-    /// Fotos, die sich zuletzt nicht laden ließen und deren Maße fehlen
+    /// Behaltene Fotos, die sich zuletzt nicht laden ließen und deren Maße fehlen. Für ihr Bild
+    /// werden sie erst wieder gelesen, wenn ihr Ordner neu ausgewertet ist.
     unlesbar: HashSet<FotoId>,
     /// Auswahlen, deren Zielordner zuletzt nicht erreichbar war
     gescheitert: BTreeSet<AuswahlId>,
@@ -438,6 +439,7 @@ impl Arbeiter {
     /// „Noch einmal“ nach einer Störung im Zielordner.
     pub fn noch_einmal(&mut self, z: &Zustand) {
         self.stoerungen.clear();
+        self.unlesbar.clear();
         for id in std::mem::take(&mut self.gescheitert) {
             self.abgleichen(z, &id, false);
         }
@@ -673,7 +675,7 @@ impl Arbeiter {
         // Dasselbe Foto kann in mehreren Ordnern liegen, von denen erst einer ausgewertet ist.
         let mut kopien = z.bestand.values().flatten().filter(|f| f.id == *foto);
         let bekannt = kopien.all(|f| f.breite > 0);
-        // Ohne neue Angaben nur einmal, sonst liefe das im Kreis.
+        // Ohne neue Angaben nur einmal, dann zählt niemand mehr auf dieses Foto.
         if self.unlesbar.insert(foto.clone()) || bekannt {
             self.wartende_abgleichen(z, foto);
         }
@@ -684,6 +686,10 @@ impl Arbeiter {
             .auswahlen
             .iter()
             .any(|a| !a.ablage.ort.is_empty() && a.entscheidung(foto) == Some(Entscheidung::Ja));
+        if !gewollt {
+            // Kommt das Ja wieder, soll auch die Meldung kommen.
+            self.unlesbar.remove(foto);
+        }
         if bekannt || !ausgewertet || !gewollt {
             return Vec::new();
         }
@@ -866,9 +872,12 @@ impl Arbeiter {
                 // nicht lesen, fehlt auch die Aufnahmezeit für den Namen. Und nach einem frühen Ja
                 // entsteht das Bild erst mit dem Vorschlag für diesen Rahmen, sonst zweimal.
                 self.unvollstaendig.insert(id.clone());
-                // Durchgezählt wird erst mit diesem Bild, sonst käme es ans Ende. Nur auf ein
-                // unlesbares Foto wartet niemand.
-                warten |= !self.unlesbar.contains(&info.id);
+                if info.breite == 0 && self.unlesbar.contains(&info.id) {
+                    // Sonst läse jeder Abgleich, also jedes weitere Ja, die Datei noch einmal.
+                    continue;
+                }
+                // Durchgezählt wird erst mit diesem Bild, sonst käme es ans Ende.
+                warten = true;
                 let arbeit = Arbeit::Masse {
                     info: info.clone(),
                     rahmen: ohne_vorschlag.then(|| a.rahmen.clone()),
@@ -995,6 +1004,10 @@ impl Arbeiter {
                 merkmale,
             } => {
                 self.ausgewertet.insert(ordner.clone(), mit_angaben);
+                // Vielleicht ist der Datenträger wieder da. Wenn nicht, ist es jetzt zu melden.
+                for info in z.bestand.get(&ordner).into_iter().flatten() {
+                    self.unlesbar.remove(&info.id);
+                }
                 self.aehnlich
                     .ordner_bereit(z, &ordner, merkmale, &self.schlange);
                 // Holt nach, was ein früheres Ende offen ließ, und sieht, was gelöscht wurde.
