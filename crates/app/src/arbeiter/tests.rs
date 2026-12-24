@@ -1279,3 +1279,48 @@ fn durchzaehlen_wartet_auf_die_aufnahmezeiten() {
     });
     assert_eq!(fotos(&t), ["bild0000", "bild0001"]);
 }
+
+/// Wer schneller Ja sagt, als die Fotos laden, bekommt denselben Ausschnitt wie sonst, und jedes
+/// Bild entsteht nur einmal.
+#[test]
+fn ja_vor_dem_laden_behaelt_den_schlauen_ausschnitt() {
+    let mut t = Test::neu(&namen(12));
+    t.probe.ladezeit_ms.store(100, Ordering::SeqCst);
+    t.auswahl_starten();
+    t.bis("Maße", |t| t.z.fotos(t.a()).iter().all(|f| f.breite > 0));
+    for _ in 0..12 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.bis("fertige Bilder", |t| {
+        t.a().fotos.len() == 12 && t.a().fotos.values().all(|f| f.datei.is_some())
+    });
+    let mitten = |t: &Test| -> Vec<_> {
+        let staende = t.a().fotos.values();
+        staende
+            .map(|f| f.bearbeitung.as_ref().unwrap().mitte)
+            .collect()
+    };
+    assert_eq!(mitten(&t), [[0.25, 0.5]; 12]);
+    assert_eq!(t.probe.ausgaben.load(Ordering::SeqCst), 12);
+}
+
+/// Auch wer das Programm mitten im Aussuchen schließt, bekommt die Nummern nach der Aufnahmezeit.
+#[test]
+fn schliessen_beim_aussuchen_zaehlt_durch() {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let mut ablage = t.a().ablage.clone();
+    ablage.name.teile = vec![Baustein::Nummer];
+    t.los(Befehl::AblageSetzen(ablage));
+    t.bis("Ausgewertet", |t| !t.arbeiter().ausgewertet.is_empty());
+    let ids: Vec<_> = t.z.fotos(t.a()).iter().map(|f| f.id.clone()).collect();
+    for nr in [1, 2, 0] {
+        t.los(Befehl::FotoZeigen(ids[nr].clone()));
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.bis("Bild", |t| t.a().fotos[&ids[nr]].datei.is_some());
+    }
+    t.beenden(Duration::from_secs(20));
+    let fertige = t.fertige();
+    let inhalt: Vec<_> = fertige.iter().map(|(_, i)| &i[..8]).collect();
+    assert_eq!(inhalt, ["bild0000", "bild0001", "bild0002"]);
+}

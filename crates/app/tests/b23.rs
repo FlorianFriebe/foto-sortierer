@@ -19,7 +19,7 @@ use foto_sortierer_app::{
 };
 use image::{Rgb, RgbImage};
 use kern::{
-    auswahl::{Auswahl, Entscheidung},
+    auswahl::{Auswahl, Entscheidung, ZeitraumArt},
     befehl::{Auftrag, Befehl, Hinweis, Meldung},
     einstellungen::Uebergaenge,
     vorschau::vorschau,
@@ -453,4 +453,43 @@ fn unbrauchbares_ziel_faellt_gleich_bei_der_wahl_auf() {
     t.klick("gtab:auswahl");
     t.bis("Meldung", |t| t.lage(NOCHMAL).is_some());
     assert!(t.lage("znoch").is_none() && t.lage("toast bar").is_some());
+}
+
+/// Zähler, Vorschau und Zielordner zeigen dasselbe, auch wenn der Zeitraum später enger wird. Die
+/// Entscheidung bleibt, und das Bild kommt im aktuellen Rahmen zurück.
+#[test]
+fn engerer_zeitraum_gilt_auch_im_zielordner() {
+    let mut t = Test::neu();
+    t.vorbereiten();
+    let originale = dateien(&t.fotos());
+    t.klick("los");
+    t.entscheiden("IMG_1", Key::ArrowRight);
+    t.entscheiden("IMG_2", Key::ArrowRight);
+    let fertig = |t: &Test, namen_soll: &[&str], masse| {
+        let da = dateien(&t.ziel());
+        namen(&da) == namen_soll && da.values().all(|(b, _)| gelesen(b).0 == masse)
+    };
+    let beide = ["Quer/2025-07-12_IMG_1.jpg", "Quer/2025-07-13_IMG_2.jpg"];
+    t.bis("zwei fertige Bilder", |t| fertig(t, &beide, (1920, 1080)));
+
+    t.klick("go:ordner");
+    let mut zeitraum = t.a().zeitraum;
+    zeitraum.art = ZeitraumArt::Eigener;
+    zeitraum.von = chrono::NaiveDate::from_ymd_opt(2025, 7, 13);
+    zeitraum.bis = None;
+    t.befehl(Befehl::ZeitraumSetzen(zeitraum));
+    t.klick("gtab:bild");
+    t.klick("prf:4");
+    let rahmen = (t.a().rahmen.breite, t.a().rahmen.hoehe);
+    assert_ne!(rahmen, (1920, 1080));
+    t.bis("nur noch eines", |t| fertig(t, &beide[1..], rahmen));
+    assert_eq!(t.z.zahlen(t.a()).ja, 1);
+    assert_eq!(vorschau(&t.z, t.a()).quer, ["2025-07-13_IMG_2.jpg"]);
+    assert_eq!(t.ja(), 2, "die Entscheidung bleibt");
+
+    zeitraum.art = ZeitraumArt::Alle;
+    t.befehl(Befehl::ZeitraumSetzen(zeitraum));
+    t.bis("wieder beide", |t| fertig(t, &beide, rahmen));
+    assert_eq!(t.z.zahlen(t.a()).ja, 2);
+    assert_eq!(dateien(&t.fotos()), originale);
 }
