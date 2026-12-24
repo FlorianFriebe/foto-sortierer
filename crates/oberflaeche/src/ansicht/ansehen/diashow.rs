@@ -25,6 +25,9 @@ use crate::{
     teile::{Knopf, Schrift, Werkzeugknopf},
 };
 
+/// Worauf die Bilder laufen, umzustellen nur hier. `false`: wie im Prototyp auf dem normalen Grund
+/// mit Rand, genau wie ein großes Bild. `true`: das ganze Fenster auf Schwarz.
+const AUF_SCHWARZ: bool = false;
 /// So lange bleibt die Leiste, nachdem sich die Maus zuletzt bewegt hat (Sekunden).
 const LEISTE_BLEIBT: f64 = 2.5;
 /// Das Datum liegt so weit im Bild.
@@ -71,15 +74,21 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     darunter_sperren(ui, ganz);
 
     let foto = merk.foto.clone().unwrap_or(ziel);
-    let art = Art {
-        feld: ganz,
-        grund: Color32::BLACK,
-        schrift: Color32::from_white_alpha(200),
-        ecken: 0.0,
-        schatten: false,
+    let mut art = Art {
         uebergang: dia.uebergang,
         vorwaerts: merk.vorwaerts,
+        ..Art::neu(&ctx, z, ganz)
     };
+    if AUF_SCHWARZ {
+        art = Art {
+            feld: ganz,
+            grund: Color32::BLACK,
+            schrift: Color32::from_white_alpha(200),
+            ecken: 0.0,
+            schatten: false,
+            ..art
+        };
+    }
     melden(&ctx, || Merkmal::neu("diashow", ganz).grund(art.grund));
     let mut buehne = Buehne::holen(&ctx);
     let lage = buehne.zeigen(ui, blatt, &foto, &art);

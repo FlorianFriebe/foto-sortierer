@@ -15,7 +15,7 @@ use kern::{
     einstellungen::{DiaUebergang, Diashow},
     zustand::{Ansicht, Werkzeug},
 };
-use oberflaeche::bilder::Fassung;
+use oberflaeche::{bilder::Fassung, kennung};
 use programm::{
     GROESSE, MITTE,
     uebersicht::{FREI, KLEIN, OHNE, Test},
@@ -282,7 +282,7 @@ fn kleinstes_fenster_zeigt_beide_leisten_ganz() {
         t.fenster = KLEIN;
         let mut teile = vec!["zu", "gblatt:-1", "gblatt:1"];
         if diashow {
-            teile.extend(["dia:halt", "dia:stelle"]);
+            teile.extend(["dia:halt", "dia:stelle", "mini"]);
         } else {
             t.tun(Befehl::Diashow(false));
             t.tun(Befehl::GrossZeigen(t.gezeigte()[0].clone()));
@@ -301,6 +301,28 @@ fn kleinstes_fenster_zeigt_beide_leisten_ganz() {
         let leiste = t.lage("bar unten");
         assert!((leiste.center().x - 490.0).abs() < 1.0, "{leiste}");
     }
+}
+
+/// Wie im Prototyp: Die Diashow zeigt ein Bild auf demselben Grund und mit demselben Rand wie die
+/// große Ansicht. Umzustellen mit `AUF_SCHWARZ` in `ansehen/diashow.rs`.
+#[test]
+fn diashow_sieht_aus_wie_ein_grosses_bild() {
+    let aussehen = |t: &Test, flaeche: &str| {
+        let teile = kennung::aufgezeichnet(&t.p.ctx);
+        let teil = |name| teile.iter().find(|m| m.teil == name).unwrap();
+        let (flaeche, bild) = (teil(flaeche), teil("mini"));
+        (flaeche.lage, flaeche.grund, bild.lage, bild.ecken)
+    };
+    let mut t = Test::diashow(4, |_| {});
+    t.vergehen(1.0);
+    let diashow = aussehen(&t, "diashow");
+    assert!(diashow.1.is_some_and(|grund| grund != Color32::BLACK));
+    assert_eq!(diashow.0, GROESSE);
+    assert!(diashow.0.shrink(20.0).contains_rect(diashow.2));
+    t.tun(Befehl::Diashow(false));
+    t.tun(Befehl::GrossZeigen(t.gezeigte()[0].clone()));
+    t.vergehen(1.0);
+    assert_eq!(aussehen(&t, "gross"), diashow);
 }
 
 #[test]

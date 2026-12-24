@@ -55,19 +55,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     }
     darunter_sperren(ui, ganz);
     melden(&ctx, || Merkmal::neu("gross", ganz).grund(farben.grund));
-    let art = Art {
-        feld: Rect::from_min_max(ganz.min + Vec2::splat(RAND), ganz.max - vec2(RAND, UNTEN)),
-        grund: farben.grund,
-        schrift: farben.text,
-        ecken: if fertig::ecken(blatt.z) > 0.0 {
-            ECKEN
-        } else {
-            0.0
-        },
-        schatten: true,
-        uebergang: DiaUebergang::Ueberblenden,
-        vorwaerts: true,
-    };
+    let art = Art::neu(&ctx, blatt.z, ganz);
     let lage = buehne.zeigen(ui, blatt, &foto, &art);
     buehne.ablegen(&ctx);
     // Von hier fliegt es auf die Bühne, auch wenn eine Taste das Werkzeug öffnet
@@ -216,6 +204,23 @@ pub(super) struct Art {
     pub uebergang: DiaUebergang,
     /// Beim Schieben kommt das neue Bild von rechts.
     pub vorwaerts: bool,
+}
+
+impl Art {
+    /// Wie im Prototyp, auch in der Diashow: auf dem normalen Grund, mit Rand und Schatten.
+    pub fn neu(ctx: &Context, z: &Zustand, ganz: Rect) -> Self {
+        let farben = Aussehen::von(ctx).farben;
+        let rund = fertig::ecken(z) > 0.0;
+        Self {
+            feld: Rect::from_min_max(ganz.min + Vec2::splat(RAND), ganz.max - vec2(RAND, UNTEN)),
+            grund: farben.grund,
+            schrift: farben.text,
+            ecken: if rund { ECKEN } else { 0.0 },
+            schatten: true,
+            uebergang: DiaUebergang::Ueberblenden,
+            vorwaerts: true,
+        }
+    }
 }
 
 #[derive(Clone)]
