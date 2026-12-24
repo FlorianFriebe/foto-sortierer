@@ -90,6 +90,9 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         an(ui, karte.ausschnitt, blatt, hilfslinien::zeichnen);
         an(ui, karte.foto, blatt, horizont::zeichnen);
     }
+    if blatt.z.werkzeug == Some(Werkzeug::Text) {
+        an(ui, flaechen.foto, blatt, text::platz::ziehen);
+    }
     if blatt.z.vollansicht {
         voll::zeichnen(ui, blatt);
     } else {

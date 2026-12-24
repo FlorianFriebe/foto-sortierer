@@ -73,6 +73,13 @@ fn stil(z: &Zustand) -> Option<&TextStil> {
     Some(eigener.unwrap_or(&z.aktiv()?.text.stil))
 }
 
+/// Wo der Text auf dem Foto steht, das gerade dran ist. Ein eigener Platz geht vor.
+fn textplatz(z: &Zustand) -> Option<[f32; 2]> {
+    let (auswahl, foto) = z.aktiv().zip(z.aktuell())?;
+    let eigener = z.bearbeitung(auswahl, foto).textplatz;
+    Some(eigener.unwrap_or(auswahl.text.platz))
+}
+
 /// Name über einer Spalte.
 fn ueberschrift(ui: &Ui, text: &str) {
     let farben = Aussehen::von(ui.ctx()).farben;
@@ -108,10 +115,7 @@ fn farbwahl(
     spalte: Rect,
     farbe: Farbe,
 ) -> Option<Farbe> {
-    let z = blatt.z;
-    let (auswahl, foto) = z.aktiv().zip(z.aktuell())?;
-    let platz = z.bearbeitung(auswahl, foto).textplatz;
-    let rechts = platz.unwrap_or(auswahl.text.platz)[0] > 0.6;
+    let rechts = textplatz(blatt.z)?[0] > 0.6;
     Aufklappfeld::neu(knopf)
         .breite(276.0)
         .innen(16.0)
@@ -137,6 +141,30 @@ pub fn auf_dem_foto(z: &Zustand, foto: &FotoId, verhaeltnis: f32) -> Option<(Str
     let platz = bearbeitung.textplatz;
     let satz = bild::text::fuer_foto(einst, eigener, platz, &angaben, verhaeltnis)?;
     Some((wortlaut, satz))
+}
+
+/// Der Text auf einem Foto, wenn dieser Stil und dieser Platz gälten.
+fn gesetzt(
+    z: &Zustand,
+    foto: &FotoId,
+    verhaeltnis: f32,
+    stil: &TextStil,
+    platz: [f32; 2],
+) -> Option<Satz> {
+    let (auswahl, info) = z.aktiv().zip(z.foto(foto))?;
+    let bearbeitung = z.bearbeitung(auswahl, foto);
+    let angaben = Angaben {
+        datum: Some(info.zeit.date()),
+        ort: ordner(z, foto).map_or("", |o| &o.ort),
+        notiz: &bearbeitung.notiz,
+    };
+    bild::text::fuer_foto(
+        &auswahl.text,
+        Some(stil),
+        Some(platz),
+        &angaben,
+        verhaeltnis,
+    )
 }
 
 /// Meldet den Text auf einem Foto für den Vergleich mit der Vorlage. `lage` ist das gezeichnete

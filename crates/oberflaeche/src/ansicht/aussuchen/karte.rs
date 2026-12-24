@@ -23,7 +23,7 @@ use kern::{
 };
 use wechsel::Stand;
 
-use super::text::aufdruck_melden;
+use super::text::{aufdruck_melden, platz::vorn_merken};
 use crate::{
     Aussehen,
     ansicht::{Blatt, an},
@@ -517,6 +517,7 @@ impl Merk {
         }
         if let Some(foto) = z.aktuell().filter(|_| bild.hat_text()) {
             aufdruck_melden(ctx, z, foto, lage, lage.size());
+            vorn_merken(ctx, lage, drehung);
         }
     }
 
