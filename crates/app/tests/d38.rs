@@ -28,7 +28,7 @@ use kern::{
     auswahl::{Auswahl, Baustein},
     befehl::{Auftrag, Befehl, Hinweis},
     einstellungen::Uebergaenge,
-    zustand::{Ansicht, Werkzeug, Zeit, Zustand},
+    zustand::{self, Ansicht, Zeit, Zustand},
 };
 use oberflaeche::{bilder::Bilder, kennung, rahmen::Fenster};
 
@@ -559,7 +559,7 @@ fn vom_aussuchen_bis_nach_dem_neustart() {
     }
     t.links("nach:0");
     assert_eq!(t.z.ansicht, Ansicht::Aussuchen);
-    assert_eq!(t.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    assert_eq!(t.z.werkzeug, Some(zustand::Werkzeug::Zuschnitt));
     t.links("go:ansehen");
     assert_eq!(t.z.ansicht, Ansicht::Ansehen);
 
