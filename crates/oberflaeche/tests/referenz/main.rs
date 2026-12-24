@@ -136,10 +136,12 @@ impl Programm {
                 _ => Thema::Hell,
             };
             zustand.einstellungen.aussehen.uebergaenge = Uebergaenge::Aus;
+            let mut bilder = Bilder::default();
+            bilder.schaerfstes_setzen(Some(beispiel::schaerfstes()));
             Self {
                 fenster: Fenster::neu(false),
                 zustand,
-                bilder: Bilder::default(),
+                bilder,
             }
         });
         for befehl in p.fenster.zeichnen(ui, &p.zustand, &p.bilder) {

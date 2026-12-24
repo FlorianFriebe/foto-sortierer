@@ -420,8 +420,12 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
             if let Some(schritt) = schritt {
                 return Some(Befehl::GrossBlaettern(schritt));
             }
+            let leertaste = kuerzel == Kuerzel::nur(Key::Space) && !gehalten;
             if z.ansehen.diashow {
-                return None;
+                return leertaste.then_some(Befehl::DiashowAnhalten(!z.ansehen.angehalten));
+            }
+            if leertaste {
+                return Some(Befehl::Diashow(true));
             }
             match aktion? {
                 Aktion::Zuschnitt => Some(Befehl::Nachbearbeiten(foto, Werkzeug::Zuschnitt)),

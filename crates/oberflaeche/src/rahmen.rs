@@ -85,12 +85,20 @@ impl Fenster {
         ui.painter().rect_filled(ctx.content_rect(), 0.0, grund);
 
         let mut blatt = Blatt::neu(z, bilder, &mut self.fluege);
-        ansicht::inhalt(ui, &mut blatt);
+        let mut seite = ui.new_child(UiBuilder::new());
+        if ansicht::verdeckt(z) {
+            // Mit Tab geht es nur durch das, was zu sehen ist
+            seite.visuals_mut().disabled_alpha = 1.0;
+            seite.disable();
+        }
+        ansicht::inhalt(&mut seite, &mut blatt);
         // Die Kopfzeile liegt über dem Inhalt
         match z.ansicht {
-            Ansicht::Start => kopf_start(ui, &mut blatt),
-            Ansicht::Aussuchen => kopf(ui, &mut blatt, kopf_links, kopf_rechts),
-            Ansicht::Ordner | Ansicht::Ansehen => kopf(ui, &mut blatt, |_, _| {}, |_, _| {}),
+            Ansicht::Start => kopf_start(&mut seite, &mut blatt),
+            Ansicht::Aussuchen => kopf(&mut seite, &mut blatt, kopf_links, kopf_rechts),
+            Ansicht::Ordner | Ansicht::Ansehen => {
+                kopf(&mut seite, &mut blatt, |_, _| {}, |_, _| {});
+            }
         }
         ansicht::darueber(ui, &mut blatt);
         let mut befehle = blatt.fertig();

@@ -67,7 +67,9 @@ def phosphor(quelle, schnitt, namen):
     sparen(schrift, list(namen.values()), [])
     # In der Quelle steht der linke Rand überall auf 0, egui rückt die Symbole dadurch nach links
     for name, (breite, _) in schrift["hmtx"].metrics.items():
-        schrift["hmtx"][name] = (breite, getattr(schrift["glyf"][name], "xMin", 0))
+        umriss = schrift["glyf"][name]
+        umriss.recalcBounds(schrift["glyf"])  # auch xMin steht in der Quelle auf 0
+        schrift["hmtx"][name] = (breite, getattr(umriss, "xMin", 0))
     schrift.save(ZIEL / f"Phosphor-{schnitt}.ttf")
 
 
@@ -78,7 +80,7 @@ def main():
         inter(quelle_inter, schnitt)
     ziffern(quelle_inter, "Medium")
     text = (WURZEL / "src/symbole.rs").read_text(encoding="utf-8")
-    namen = {n: int(c, 16) for c, n in re.findall(r"'\\u\{(\w+)\}', // ([a-z-]+)", text)}
+    namen = {n: int(c, 16) for c, n in re.findall(r"'\\u\{(\w+)\}',\s*// ([a-z-]+)", text)}
     assert namen, "keine Symbole gefunden"
     for schnitt in ("Bold", "Fill"):
         phosphor(quelle_phosphor, schnitt, namen)

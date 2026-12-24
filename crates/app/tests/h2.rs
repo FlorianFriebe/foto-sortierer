@@ -178,10 +178,10 @@ fn tasten_und_rad_wirken_nur_wo_man_es_erwartet() {
     assert_eq!(t.ja(), 2, "danach entscheidet der Pfeil wieder");
 }
 
-/// Knöpfe und Tasten für spätere Pakete sagen Bescheid, statt eine leere Fläche zu öffnen.
+/// Knopf und Taste öffnen den Vergleich. Ihn und die Einstellungen anzusehen, ändert nichts.
 #[test]
-fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
-    let mut t = Test::neu("fehlt", GROSS);
+fn vergleich_und_einstellungen_ansehen_aendert_nichts() {
+    let mut t = Test::neu("ansehen-ohne-wahl", GROSS);
     t.mit_maus_starten();
     for _ in 0..2 {
         t.klick("ja");
@@ -190,7 +190,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
     t.bis("Serie", |t| t.sichtbar("Vergleichen"));
     t.ruhen();
     let vorher = t.stand();
-    let was = "Vergleichen";
     // Die Meldung liegt kurz über dem Hinweis zur Serie, wie im Prototyp.
     // Solange die Maus darauf steht, bleibt sie.
     t.h.event(Event::PointerMoved(FOTO));
@@ -199,13 +198,17 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
             .iter()
             .any(|x| x.ends_with("im fertigen Programm."))
     });
-    t.klick(was);
-    assert!(t.vorerst(was), "{was}: {:?}", t.p().hinweise.last());
-    t.schuss(was);
-    t.hinweise_leeren();
+    t.klick("Vergleichen");
+    assert!(t.z().vergleich.is_some());
+    t.schuss("vergleichen");
+    t.taste(Key::Escape);
+    assert!(t.z().vergleich.is_none());
     t.taste(Key::S);
-    assert!(t.vorerst(was), "Taste S");
-    t.hinweise_leeren();
+    assert!(t.z().vergleich.is_some(), "Taste S");
+    // Im Vergleich ohne Wahl entscheiden weder Enter noch die Pfeile
+    t.taste(Key::Enter);
+    t.taste(Key::ArrowRight);
+    t.taste(Key::Escape);
     let z = t.z();
     assert!(z.werkzeug.is_none() && z.vergleich.is_none() && !z.vollansicht);
     assert!(t.stand() == vorher, "am Foto hat sich etwas geändert");

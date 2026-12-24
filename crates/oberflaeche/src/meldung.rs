@@ -134,6 +134,11 @@ impl From<Hinweis> for Inhalt {
                 "Hier gibt es noch keine Fotos.".into(),
                 false,
             ),
+            Hinweis::DiashowLeer => (
+                Bild::Symbol(Symbol::Bild),
+                "Für die Diashow ist kein passendes Bild dabei.".into(),
+                false,
+            ),
             Hinweis::ZielordnerFehlt => (
                 Bild::Symbol(Symbol::OrdnerOffen),
                 "Wähl zuerst, wohin die fertigen Bilder sollen.".into(),

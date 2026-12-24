@@ -1,5 +1,7 @@
 //! Ein Bild auf der Seite mit „Bearbeiten“ und „Nicht mehr behalten“.
 
+use std::time::Duration;
+
 use egui::{
     Color32, Id, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, emath::TSTransform,
     pos2, vec2,
@@ -10,7 +12,7 @@ use kern::{
     zustand::{FotoInfo, Werkzeug},
 };
 
-use super::{BEARBEITEN, markieren};
+use super::{BEARBEITEN, gross::HALTEN, markieren};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -42,6 +44,8 @@ pub(super) struct Gezeichnet<'a> {
     pub lage: Rect,
     /// Es kommt gerade erst vom Stapel.
     pub fliegt: bool,
+    /// Ein Bild ist kurz groß zu sehen.
+    pub kurz: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -51,6 +55,8 @@ pub(super) struct Antwort {
     /// … und kam eben erst dorthin.
     pub neu: bool,
     pub entfernt: bool,
+    /// Die rechte Maustaste ist schon lang genug unten.
+    pub gehalten: bool,
 }
 
 /// Zeichnet ein Bild, das nach dem Filtern neu dazukommt, wie beim Öffnen der Ansicht.
@@ -134,8 +140,11 @@ impl Gezeichnet<'_> {
         if entfernt {
             blatt.befehl(Befehl::BildEntfernen(foto.clone()));
         }
-        markieren::menue(ui, blatt, &bild, Some(foto));
+        if !self.kurz {
+            markieren::menue(ui, blatt, &bild, Some(foto));
+        }
         let antwort = Antwort {
+            gehalten: !self.kurz && gehalten(ui, &bild),
             fokus: alle.iter().any(|a| a.has_focus()),
             neu: alle.iter().any(|a| a.gained_focus()),
             entfernt,
@@ -219,6 +228,19 @@ impl Gezeichnet<'_> {
             }
         });
     }
+}
+
+fn gehalten(ui: &Ui, bild: &Response) -> bool {
+    if !bild.is_pointer_button_down_on() || !ui.input(|i| i.pointer.secondary_down()) {
+        return false;
+    }
+    let seit = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t));
+    let rest = HALTEN - seit.unwrap_or(0.0);
+    if rest > 0.0 {
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(rest));
+    }
+    rest <= 0.0
 }
 
 fn knopf_malen(

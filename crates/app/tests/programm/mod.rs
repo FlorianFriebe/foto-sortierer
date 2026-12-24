@@ -23,7 +23,6 @@ use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
     auftraege::{farben, foto::Anzeige, gleiches::Gleiches},
-    vorerst,
 };
 use image::{Rgb, RgbImage};
 use kern::{
@@ -290,9 +289,6 @@ impl Programm {
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);
         let befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(befehle);
-        self.hinweise.extend(hinweise.iter().cloned());
-        self.fenster.melden(hinweise);
         for befehl in befehle {
             self.befehl(befehl);
         }
@@ -664,10 +660,6 @@ impl Test {
 
     pub fn originale(&self) -> BTreeMap<String, Vec<u8>> {
         dateien(&self.ordner.path().join("Fotos"))
-    }
-
-    pub fn vorerst(&self, was: &'static str) -> bool {
-        self.p().hinweise.last() == Some(&Hinweis::NochNichtGebaut(was))
     }
 
     /// Zähler, Ordnerliste, Leiste und Abschluss rechnen alle mit denselben Fotos.

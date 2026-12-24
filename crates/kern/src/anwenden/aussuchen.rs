@@ -43,6 +43,13 @@ impl Lauf<'_> {
     /// Lädt ein Foto für die große Vorschau auf der Vorschauleiste (S20), ohne `aktuell` zu
     /// ändern. `None` stellt das normale Vorausladen um das aktuelle Foto wieder her.
     fn vorschau_foto_zeigen(&mut self, foto: Option<FotoId>) {
+        if self.z.ansicht == Ansicht::Ansehen {
+            // Seine Nachbarn liegen dort ohnehin bereit.
+            let foto = foto.filter(|f| self.gezeigte().contains(f));
+            foto.into_iter()
+                .for_each(|f| self.auftrag(Auftrag::Laden(f)));
+            return;
+        }
         if self.z.ansicht != Ansicht::Aussuchen {
             return;
         }

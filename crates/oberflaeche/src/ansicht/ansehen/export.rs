@@ -3,7 +3,7 @@
 use egui::{Align, Id, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use kern::{befehl::Befehl, zustand::Ansicht};
 
-use super::unten;
+use super::{LEISTE, unten};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -33,7 +33,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     if blatt.z.ansicht == Ansicht::Ordner {
         mitte -= 206.0;
     }
-    unten(ui, "export", mitte, |ui| {
+    unten(ui, "export", mitte, LEISTE, |ui| {
         let schrift = Schrift::neu(GRUND, Schnitt::Mittel, farben.text);
         // Immer Platz für die größte Zahl, sonst wackelt die Leiste beim Zählen.
         let breite = schrift.breite(ui, &zahlen(gesamt));
