@@ -138,6 +138,8 @@ impl Lauf<'_> {
                 fehler,
             } => self.export_fertig(bilder, fehlend, abgebrochen, fehler),
             Meldung::StilAusgegeben(name) => self.hinweis(Hinweis::StilAusgegeben(name)),
+            Meldung::VorgaengerGefunden(fund) => self.vorgaenger_gefunden(fund),
+            Meldung::VorgaengerGelesen(alles) => self.vorgaenger_eintragen(*alles),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }
     }

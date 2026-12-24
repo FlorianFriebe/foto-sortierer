@@ -13,6 +13,7 @@ use crate::auswahl::{
 };
 use crate::einstellungen::Einstellungen;
 use crate::kontrolle::Grund;
+use crate::uebernahme::Vorgaenger;
 
 /// Zeitpunkt eines Befehls. `kern` hat keine eigene Uhr.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +220,8 @@ pub enum StartSchritt {
         war_offen: bool,
     },
     OrdnerErsetzt(Box<Ersetzung>),
+    /// Die Karte zum Bilderrahmen-Swiper
+    VorgaengerAusgeblendet(Box<Vorgaenger>),
 }
 
 /// Ein Quellordner wurde durch einen anderen ersetzt, dazu was zum Zurücknehmen nötig ist.
@@ -298,6 +301,8 @@ pub struct Zustand {
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
     pub export: Option<Export>,
+    /// Karte „Aus dem Bilderrahmen-Swiper übernehmen“ (N10)
+    pub vorgaenger: Option<Vorgaenger>,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
     /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
@@ -328,6 +333,7 @@ impl Zustand {
             vergleich: None,
             ansehen: Ansehen::default(),
             export: None,
+            vorgaenger: None,
             einstellungen_offen: None,
             jetzt,
             lauf: format!("{:016x}", zufall()),

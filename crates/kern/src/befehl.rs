@@ -9,6 +9,7 @@ use crate::auswahl::{
 };
 use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
 use crate::kontrolle::Grund;
+use crate::uebernahme::{Fund, Uebernahme};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -43,6 +44,8 @@ pub enum Befehl {
     AnsichtOeffnen(Ansicht),
     /// Stand des Bilderrahmen-Swipers (N10)
     VorgaengerUebernehmen,
+    /// Die Karte dafür nicht mehr zeigen
+    VorgaengerAusblenden,
 
     // ---- Ordner ----
     /// Windows-Dialog zum Aussuchen eines Ordners (S1)
@@ -350,6 +353,10 @@ pub enum Meldung {
     },
     /// Ein Stil liegt jetzt als Datei da
     StilAusgegeben(String),
+    /// Der Bilderrahmen-Swiper hat hier etwas gespeichert
+    VorgaengerGefunden(Fund),
+    /// Gelesen und übersetzt, einzutragen in den eigenen Stand
+    VorgaengerGelesen(Box<Uebernahme>),
     Fehler(String),
 }
 
@@ -497,6 +504,16 @@ pub enum Hinweis {
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
     FormUngueltig,
+    /// Aus dem Bilderrahmen-Swiper übernommen
+    Uebernommen {
+        /// neue Auswahlen
+        auswahlen: usize,
+        /// entschiedene Fotos darin und in schon vorhandenen
+        fotos: usize,
+        /// Auf der Karte steht, was fehlt
+        rest: bool,
+    },
+    VorgaengerAusgeblendet,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.
     NochNichtGebaut(&'static str),

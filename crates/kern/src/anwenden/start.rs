@@ -197,6 +197,7 @@ impl Lauf<'_> {
                 }
                 self.hinweis(Hinweis::WiederDa(1));
             }
+            StartSchritt::VorgaengerAusgeblendet(karte) => self.vorgaenger_zeigen(*karte),
             StartSchritt::OrdnerErsetzt(ersetzung) => self.ersetzen_zuruecknehmen(*ersetzung),
         }
     }

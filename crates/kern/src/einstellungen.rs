@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::auswahl::{
     FASSUNG, Farbe, Hintergrund, Mehr, Rahmen, Rand, Schriftart, TextStil, Vorgaben, begrenzt,
 };
+use crate::uebernahme::Merker;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Thema {
@@ -269,6 +270,9 @@ pub struct Einstellungen {
     pub rand: Rand,
     pub einfuehrung_gesehen: bool,
     pub fenster: Fenstergroesse,
+    /// Übernahme aus dem Bilderrahmen-Swiper (N10)
+    #[serde(skip_serializing_if = "Merker::ist_leer")]
+    pub vorgaenger: Merker,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -290,6 +294,7 @@ impl Default for Einstellungen {
             rand: Rand::default(),
             einfuehrung_gesehen: false,
             fenster: Fenstergroesse::default(),
+            vorgaenger: Merker::default(),
             mehr: Mehr::new(),
         }
     }
