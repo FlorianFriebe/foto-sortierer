@@ -4,12 +4,12 @@
 
 pub(crate) mod anzeige;
 mod entscheiden;
-mod feld;
+pub(crate) mod feld;
 pub(crate) mod fertig;
 mod karte;
 mod knopf;
 mod leiste;
-mod liste;
+pub(crate) mod liste;
 pub mod menue;
 mod regler;
 mod umschaltung;

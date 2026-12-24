@@ -100,7 +100,8 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> Response {
+/// Das zugeklappte Feld. Öffnen muss es, wer es zeichnet.
+pub(crate) fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
         (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)
@@ -156,7 +157,8 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     mit_hinweis(antwort, gekuerzt, gezeigt, None)
 }
 
-fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
+/// Eine Zeile der aufgeklappten Liste, auch für Listen mit mehr darin.
+pub(crate) fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let breite = ui.available_width();
     let (vorn, neben) = if an {
