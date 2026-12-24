@@ -176,7 +176,11 @@ fn pruefe_zustand(
             break;
         }
     }
-    let ist = aufgezeichnet(&fenster.ctx);
+    let mut ist = aufgezeichnet(&fenster.ctx);
+    // Was ganz neben dem Fenster liegt, etwa das Ende einer Reihe zum Rollen, führt die Vorlage
+    // nicht. Läge ein Teil versehentlich dort, fehlte es im Fenster
+    let sichtbar = Rect::from_min_size(egui::Pos2::ZERO, soll.fenster);
+    ist.retain(|m| m.lage.intersects(sichtbar));
     let felder: Vec<(Rect, bool)> = soll
         .teile
         .iter()
