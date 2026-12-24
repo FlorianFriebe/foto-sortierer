@@ -10,10 +10,11 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::mpsc::{Receiver, channel},
     time::{Duration, Instant},
 };
 
-use ablage::{orte::Orte, stand::Ablage};
+use ablage::{orte::Orte, stand::Ablage, uebernahme::Quelle};
 use bild::schreiben::{Packen, packen};
 use eframe::egui::{
     Context, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
@@ -22,7 +23,9 @@ use eframe::egui::{
 use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
-    auftraege::{farben, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle},
+    auftraege::{
+        self, Rueckweg, farben, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle, uebernahme,
+    },
 };
 use image::{Rgb, RgbImage};
 use kern::{
@@ -212,6 +215,7 @@ pub struct Programm {
     kontrolle: Kontrolle,
     pub z: Zustand,
     pub arbeiter: Arbeiter,
+    ctx: Context,
     beginn: Instant,
     /// Antworten auf die beiden Dialoge
     fotos: Vec<PathBuf>,
@@ -220,6 +224,22 @@ pub struct Programm {
     pub hinweise: Vec<Hinweis>,
     /// Ordner, die im Explorer aufgingen
     pub geoeffnet: Vec<String>,
+    rueckweg: Rueckweg,
+    post: Receiver<Befehl>,
+    vorgaenger: Option<Quelle>,
+}
+
+/// Wo der Bilderrahmen-Swiper im Test speichert. Fehlt der Ordner, gab es ihn hier nie.
+pub fn vorgaenger(wurzel: &Path) -> Option<Quelle> {
+    let ort = wurzel.join("Vorgaenger");
+    let da = ort.is_dir();
+    da.then(|| {
+        Quelle::in_ordnern(
+            &ort.join("Roaming"),
+            &ort.join("Local"),
+            &ort.join("Person"),
+        )
+    })
 }
 
 impl Programm {
@@ -237,6 +257,14 @@ impl Programm {
         let arbeiter =
             Arbeiter::starten(&orte, ablage, Echt, move || wecken.request_repaint()).unwrap();
         arbeiter.start_ordner_lesen(&z);
+        let (sender, post) = channel();
+        let rueckweg = Rueckweg::neu(sender, ctx.clone());
+        let vorgaenger = vorgaenger(wurzel);
+        if let Some(quelle) = &vorgaenger
+            && !z.einstellungen.vorgaenger.fertig
+        {
+            uebernahme::suchen(quelle, &rueckweg);
+        }
         Self {
             fenster: Fenster::neu(true),
             bilder: Bilder::default(),
@@ -245,12 +273,16 @@ impl Programm {
             kontrolle: Kontrolle::default(),
             z,
             arbeiter,
+            ctx: ctx.clone(),
             beginn,
             fotos,
             ziel: wurzel.join("Bilderrahmen"),
             befehle: vec![],
             hinweise: vec![],
             geoeffnet: vec![],
+            rueckweg,
+            post,
+            vorgaenger,
         }
     }
 
@@ -273,6 +305,18 @@ impl Programm {
                 }
                 Auftrag::Hinweis(hinweis) => hinweise.push(hinweis),
                 Auftrag::OrdnerOeffnen(ort) => self.geoeffnet.push(ort),
+                Auftrag::Aussen(ref befehl) if **befehl == Befehl::VorgaengerUebernehmen => {
+                    let mut werkzeug = auftraege::Werkzeug {
+                        ctx: &self.ctx,
+                        z: &self.z,
+                        arbeiter: &mut self.arbeiter,
+                        bilder: &mut self.bilder,
+                        rueckweg: &self.rueckweg,
+                        hinweise: &mut hinweise,
+                        vorgaenger: self.vorgaenger.as_ref(),
+                    };
+                    auftraege::ausfuehren(auftrag, &mut werkzeug);
+                }
                 _ => {}
             }
         }
@@ -284,6 +328,10 @@ impl Programm {
         let ctx = ui.ctx().clone();
         let auftraege = self.arbeiter.verarbeiten(&mut self.z, zeit(self.beginn));
         self.erledigen(auftraege);
+        let post: Vec<_> = self.post.try_iter().collect();
+        for befehl in post {
+            self.befehl(befehl);
+        }
         self.anzeige
             .vorbereiten(&ctx, &self.z, &self.arbeiter, &mut self.bilder);
         farben::vorbereiten(&self.z, &self.arbeiter, &mut self.bilder);

@@ -234,6 +234,7 @@ impl Test {
                         bilder: &mut self.bilder,
                         rueckweg: &self.rueckweg,
                         hinweise: &mut self.hinweise,
+                        vorgaenger: None,
                     };
                     export::schreiben(&auswahl, &fotos, ort, bereit, &w);
                 }
