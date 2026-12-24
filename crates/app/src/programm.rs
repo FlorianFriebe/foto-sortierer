@@ -379,10 +379,7 @@ mod tests {
     /// Drei fertige Bilder werden kopiert, eins ist schon da. Dort steht der Export, bis eine
     /// Nachricht an den letzten Rückgabewert kommt.
     #[allow(clippy::unwrap_used)]
-    fn mitten_im_export(
-        ordner: &Path,
-        ctx: &Context,
-    ) -> (Programm, Orte, std::sync::mpsc::Sender<()>) {
+    fn mitten_im_export(ordner: &Path, ctx: &Context) -> (Programm, std::sync::mpsc::Sender<()>) {
         use kern::auswahl::{AuswahlId, FotoId, FotoStand};
         use std::io::Write;
         use std::sync::Mutex;
@@ -412,7 +409,7 @@ mod tests {
             };
             a.fotos.insert(FotoId::neu(&name, 1, 1), stand);
         }
-        let orte = Orte::in_ordner(&ordner.join("Programm"));
+        let orte = Orte::in_ordner(ordner.join("Programm"));
         Ablage::laden(orte.clone()).0.auswahl_sichern(&a).unwrap();
         let mut p = Programm::starten(&orte, Ablage::laden(orte.clone()), ctx).unwrap();
 
@@ -441,7 +438,7 @@ mod tests {
             assert!(beginn.elapsed() < Duration::from_secs(20));
             p.abholen(ctx);
         }
-        (p, orte, auf)
+        (p, auf)
     }
 
     #[allow(clippy::unwrap_used)]
@@ -456,7 +453,7 @@ mod tests {
     fn schliessen_fragt_waehrend_des_exports_nach() {
         let ordner = tempfile::tempdir().unwrap();
         let ctx = Context::default();
-        let (mut p, _, auf) = mitten_im_export(ordner.path(), &ctx);
+        let (mut p, auf) = mitten_im_export(ordner.path(), &ctx);
         assert!(schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
         auf.send(()).unwrap();
         let beginn = Instant::now();
@@ -474,7 +471,7 @@ mod tests {
     fn ende_wartet_auf_das_bild_in_arbeit() {
         let ordner = tempfile::tempdir().unwrap();
         let ctx = Context::default();
-        let (mut p, _, auf) = mitten_im_export(ordner.path(), &ctx);
+        let (mut p, auf) = mitten_im_export(ordner.path(), &ctx);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(700));
             auf.send(())
