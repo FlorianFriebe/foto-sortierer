@@ -224,6 +224,16 @@ impl Arbeiter {
     ) -> io::Result<Self> {
         let kerne = std::thread::available_parallelism().map_or(2, usize::from);
         let anzahl = kerne.saturating_sub(1).clamp(2, 6);
+        Self::mit_faeden(anzahl, orte, ablage, werkstatt, wecken)
+    }
+
+    fn mit_faeden(
+        anzahl: usize,
+        orte: &Orte,
+        ablage: Ablage,
+        werkstatt: impl Werkstatt,
+        wecken: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let (sender, ergebnisse) = channel();
         let bote = Bote {
             sender,

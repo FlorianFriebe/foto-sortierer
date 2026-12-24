@@ -250,8 +250,15 @@ impl Test {
         let orte = Orte::in_ordner(ordner.path().join("programm"));
         let (ablage, geladen) = Ablage::laden(orte.clone());
         let probe = Arc::new(Probe::default());
-        let mut arbeiter =
-            Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        let attrappe = Attrappe(probe.clone());
+        // `FAEDEN=3` stellt einen Rechner mit vier Kernen nach
+        let mut arbeiter = match std::env::var("FAEDEN") {
+            Ok(anzahl) => {
+                Arbeiter::mit_faeden(anzahl.parse().unwrap(), &orte, ablage, attrappe, || {})
+            }
+            Err(_) => Arbeiter::starten(&orte, ablage, attrappe, || {}),
+        }
+        .unwrap();
         arbeiter.nachsichern(geladen.ungesichert);
         let post = arbeiter.post.clone();
         let jetzt = Zeit { ms: 0, uhr: uhr() };
@@ -299,12 +306,17 @@ impl Test {
     }
 
     fn auswahl_starten(&mut self) {
+        self.auswahl_vorbereiten();
+        self.los(Befehl::Starten);
+    }
+
+    /// Der Ordner ist gelesen, das Aussuchen hat noch nicht begonnen.
+    fn auswahl_vorbereiten(&mut self) {
         self.los(Befehl::NeueAuswahl);
         self.ziel_waehlen();
         let fotos = self.ordner.path().join("fotos");
         self.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
         self.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
-        self.los(Befehl::Starten);
     }
 
     /// Ohne Zielordner beginnt kein Aussuchen.
