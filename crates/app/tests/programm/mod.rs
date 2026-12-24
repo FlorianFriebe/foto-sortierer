@@ -448,6 +448,15 @@ impl Test {
         self.ruhen();
     }
 
+    /// Schreibt in das Feld, das gerade gewählt ist.
+    pub fn tippen(&mut self, text: &str) {
+        for zeichen in text.chars() {
+            self.h.event(Event::Text(zeichen.into()));
+            self.h.step();
+        }
+        self.ruhen();
+    }
+
     pub fn taste(&mut self, key: Key) {
         self.taste_mit(key, Modifiers::NONE);
     }
@@ -477,7 +486,7 @@ impl Test {
     }
 
     #[track_caller]
-    fn tab_bis(&mut self, teil: &str) {
+    pub fn tab_bis(&mut self, teil: &str) {
         let mut weg = vec![];
         for _ in 0..90 {
             self.h.key_press(Key::Tab);

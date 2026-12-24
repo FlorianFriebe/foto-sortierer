@@ -219,10 +219,13 @@ pub fn zoom_an_ecke(zoom: f32, vorher: f32, jetzt: f32) -> f32 {
 /// Neigung der gezogenen Linie in Grad, −45 bis 45. Steile Linien zählen als senkrecht.
 /// `None` bei weniger als 24 Punkten Länge.
 pub fn neigung(von: [f32; 2], bis: [f32; 2]) -> Option<f32> {
+    let lang_genug = (bis[0] - von[0]).hypot(bis[1] - von[1]) >= LINIE_MINDESTENS;
+    lang_genug.then(|| winkel(von, bis))
+}
+
+/// Dasselbe schon während des Ziehens, für jede Länge.
+pub fn winkel(von: [f32; 2], bis: [f32; 2]) -> f32 {
     let (dx, dy) = (bis[0] - von[0], bis[1] - von[1]);
-    if dx.hypot(dy) < LINIE_MINDESTENS {
-        return None;
-    }
     let mut grad = dy.atan2(dx).to_degrees();
     while grad > 45.0 {
         grad -= 90.0;
@@ -230,7 +233,7 @@ pub fn neigung(von: [f32; 2], bis: [f32; 2]) -> Option<f32> {
     while grad < -45.0 {
         grad += 90.0;
     }
-    Some(grad)
+    grad
 }
 
 /// Neuer Wert für „Begradigen“, nachdem eine Linie mit dieser Neigung gezogen wurde.

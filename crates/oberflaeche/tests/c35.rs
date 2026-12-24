@@ -282,6 +282,34 @@ fn entscheiden_zuschneiden_rueckgaengig_und_esc() {
     assert!(!p.z.vollansicht, "dann die Vollansicht");
 }
 
+/// Auch der Horizont geht ohne Leiste. Esc beendet erst das Zeichnen, dann Werkzeug und Vollansicht.
+#[test]
+fn horizont_zeichnen_ohne_leiste() {
+    let mut p = voll();
+    druecken(&mut p, Key::X);
+    p.ruhen();
+    assert_eq!(p.zeiger, CursorIcon::Crosshair);
+    p.bild(16.0, vec![knopf(MITTE, true)]);
+    for i in 1..=10 {
+        regen(&mut p, MITTE + vec2(30.0, 2.0) * i as f32);
+    }
+    p.bild(16.0, vec![knopf(MITTE + vec2(300.0, 20.0), false)]);
+    p.ruhen();
+    let b = p.z.bearbeitung(p.auswahl(), &p.aktuell());
+    assert!((b.begradigen + 3.8).abs() < 0.11, "{}", b.begradigen);
+    druecken(&mut p, Key::X);
+    let offen = |p: &Programm| (p.z.horizont, p.z.werkzeug.is_some(), p.z.vollansicht);
+    for soll in [
+        (true, true, true),
+        (false, true, true),
+        (false, false, true),
+        (false, false, false),
+    ] {
+        assert_eq!(offen(&p), soll);
+        druecken(&mut p, Key::Escape);
+    }
+}
+
 fn rad(um: Vec2) -> Event {
     Event::MouseWheel {
         unit: MouseWheelUnit::Point,

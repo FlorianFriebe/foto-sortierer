@@ -667,7 +667,7 @@ fn rand(ui: &mut Ui, lage: Rect, blatt: &mut Blatt<'_>, b: &Bearbeitung) {
     let gewaehlt = gewaehlt.unwrap_or_default();
     let links = lage.left() + name + LUFT;
     let mut platz = bei(ui, lage, links, lage.right() - links, 36.0);
-    let feld = liste::feld(&mut platz, "rand", "Rand", arten[gewaehlt].2, false);
+    let feld = liste::feld(&mut platz, "rand", "Rand", arten[gewaehlt].2, false, false);
     Aufklappfeld::neu(&feld)
         .breite(250.0)
         .innen(8.0)

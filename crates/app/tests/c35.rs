@@ -95,13 +95,19 @@ fn in_der_vollansicht_entscheiden_zuschneiden_und_zuruecknehmen() {
     assert_eq!(t.originale(), originale);
 }
 
-/// Der kleine Knopf erscheint mit der Maus und führt zurück.
+/// Text bringt seine Leiste mit. Der kleine Knopf erscheint mit der Maus und führt zurück.
 #[test]
-fn der_kleine_knopf_fuehrt_zurueck() {
+fn text_mit_leiste_und_der_kleine_knopf_fuehrt_zurueck() {
     let mut t = Test::mit_messfotos("c35-knopf");
     t.taste(Key::V);
     stille(&mut t);
     assert!(t.ort("voll").is_none());
+    t.taste(Key::T);
+    assert!(t.ort("bar unten dock hoch").is_some() && t.ort("bar nav").is_none());
+    t.schuss("text");
+    t.taste(Key::Escape);
+    stille(&mut t);
+    nur_das_foto(&t);
     t.h.event(Event::PointerMoved(FOTO + vec2(20.0, 0.0)));
     t.ruhen();
     t.schuss_jetzt("knopf");

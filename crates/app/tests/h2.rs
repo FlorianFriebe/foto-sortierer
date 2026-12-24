@@ -192,7 +192,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
     let vorher = t.stand();
     for (knopf, taste, was) in [
         ("Anpassen", Key::L, "Anpassen"),
-        ("Text", Key::T, "Text"),
         ("Vergleichen", Key::S, "Vergleichen"),
     ] {
         // Die Meldung liegt kurz über dem Hinweis zur Serie, wie im Prototyp.
@@ -213,9 +212,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
         let z = t.z();
         assert!(z.werkzeug.is_none() && z.vergleich.is_none() && !z.vollansicht);
     }
-    t.taste(Key::X);
-    assert!(t.vorerst("Horizont zeichnen"));
-    assert!(t.z().werkzeug.is_none());
     assert!(t.stand() == vorher, "am Foto hat sich etwas geändert");
     t.klick("einst");
     t.schuss("einstellungen");
