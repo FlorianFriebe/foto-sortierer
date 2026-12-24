@@ -7,6 +7,7 @@ use egui::{
 use kern::{
     auswahl::AuswahlId,
     befehl::{Befehl, Hinweis},
+    einstellungen::Einstellungen,
     verlauf::Schritt,
     zustand::{Ansicht, StartSchritt, Zustand},
 };
@@ -19,6 +20,7 @@ use crate::{
     kennung::{Merkmal, melden},
     schrift::{GRUND, Schnitt},
     symbole::Symbol,
+    tasten::Aktion,
     teile::{Bild, Schrift, Stand, fokusring, gefaerbt, taster_mit, vergroessert},
 };
 
@@ -58,8 +60,9 @@ fn exportiert(bilder: usize, fehlend: usize, abgebrochen: bool) -> String {
     }
 }
 
-impl From<Hinweis> for Inhalt {
-    fn from(hinweis: Hinweis) -> Self {
+impl Inhalt {
+    /// Nennt eine Meldung eine Taste, dann die eingestellte.
+    fn neu(hinweis: Hinweis, einstellungen: &Einstellungen) -> Self {
         let haken = Bild::Voll(Symbol::Haken);
         let ordner = Bild::Symbol(Symbol::OrdnerOffen);
         let kopie = Bild::Voll(Symbol::Kopie);
@@ -156,7 +159,10 @@ impl From<Hinweis> for Inhalt {
             ),
             Hinweis::Vollansicht => (
                 Bild::Symbol(Symbol::Vollansicht),
-                "Nur dein Foto. Esc oder V bringt dich zurück.".into(),
+                match Aktion::Vollansicht.im_satz(einstellungen) {
+                    Some(taste) => format!("Nur dein Foto. Esc oder {taste} bringt dich zurück."),
+                    None => "Nur dein Foto. Esc bringt dich zurück.".into(),
+                },
                 false,
             ),
             Hinweis::ZielErreicht(ziel) => (
@@ -237,7 +243,12 @@ impl From<Hinweis> for Inhalt {
             ),
             Hinweis::KeinHorizont => (
                 Bild::Symbol(Symbol::Linie),
-                "Kein Horizont gefunden. Mit X zeichnest du ihn selbst.".into(),
+                match Aktion::HorizontZeichnen.im_satz(einstellungen) {
+                    Some(taste) => {
+                        format!("Kein Horizont gefunden. Mit {taste} zeichnest du ihn selbst.")
+                    }
+                    None => "Kein Horizont gefunden. Du kannst ihn selbst zeichnen.".into(),
+                },
                 false,
             ),
             Hinweis::HorizontZeichnen => (
@@ -398,7 +409,7 @@ impl Quelle {
 
 #[derive(Clone, Debug)]
 struct Wartend {
-    inhalt: Inhalt,
+    hinweis: Hinweis,
     quelle: Option<Quelle>,
 }
 
@@ -431,7 +442,7 @@ impl Meldungen {
                 .into_iter()
                 .map(|h| Wartend {
                     quelle: Quelle::von(&h),
-                    inhalt: Inhalt::from(h),
+                    hinweis: h,
                 })
                 .collect();
         }
@@ -453,7 +464,7 @@ impl Meldungen {
             let naechste = self.wartend.remove(0);
             let schritte = naechste.quelle.map_or(0, |q| q.schritte(z));
             self.gezeigt = Some(Gezeigt {
-                inhalt: naechste.inhalt,
+                inhalt: Inhalt::neu(naechste.hinweis, &z.einstellungen),
                 quelle: naechste.quelle,
                 auswahl: z.aktiv().map(|a| a.id.clone()),
                 beginn: jetzt,
@@ -668,22 +679,26 @@ fn zeichnen(
 mod tests {
     use super::*;
 
+    fn inhalt(hinweis: Hinweis) -> Inhalt {
+        Inhalt::neu(hinweis, &Einstellungen::default())
+    }
+
     /// Wortlaut und Symbol wie `rfweg` im Prototyp.
     #[test]
     fn entfernter_rahmen_wird_gemeldet() {
-        let inhalt = Inhalt::from(Hinweis::RahmenEntfernt("Flur".into()));
+        let ist = inhalt(Hinweis::RahmenEntfernt("Flur".into()));
         let erwartet = Inhalt {
             bild: Bild::Symbol(Symbol::Rahmen),
             text: "„Flur“ ist entfernt.".into(),
             ruecknehmbar: false,
         };
-        assert_eq!(inhalt, erwartet);
+        assert_eq!(ist, erwartet);
     }
 
     #[test]
     fn export_sagt_was_angekommen_ist() {
         let text = |bilder, fehlend, abgebrochen| {
-            Inhalt::from(Hinweis::Exportiert {
+            inhalt(Hinweis::Exportiert {
                 bilder,
                 fehlend,
                 abgebrochen,
@@ -706,7 +721,7 @@ mod tests {
             bilder: 2,
         };
         assert_eq!(
-            Inhalt::from(voll).text,
+            inhalt(voll).text,
             "In E: ist kein Platz mehr. 2 Bilder sind schon kopiert."
         );
     }
