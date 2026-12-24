@@ -122,7 +122,7 @@ pub(super) fn werteingabe(
     (antwort, getippt)
 }
 
-fn alles_markieren(ui: &Ui, feld: Id, text: &str) {
+pub(crate) fn alles_markieren(ui: &Ui, feld: Id, text: &str) {
     let mut stand = TextEdit::load_state(ui.ctx(), feld).unwrap_or_default();
     let ende = CCursor::new(text.chars().count());
     stand
