@@ -192,6 +192,7 @@ dependencies = [
  "bild",
  "chrono",
  "eframe",
+ "egui_kittest",
  "image",
  "kern",
  "oberflaeche",
