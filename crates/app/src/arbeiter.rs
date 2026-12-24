@@ -29,7 +29,7 @@ use bild::aufnahme::Kopf;
 use bild::auswerten::Urteil;
 use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
-use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
+use kern::auswahl::{Auswahl, AuswahlId, Baustein, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::umzug::Zielkennungen;
 use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
@@ -466,6 +466,15 @@ impl Arbeiter {
     ) -> Vec<Auftrag> {
         let beginn = Instant::now();
         let mut rest = self.entwurf_sichern(z, &uhr);
+        // Auch wer das Fenster mitten im Aussuchen schließt, verlässt es. Danach folgen die Nummern
+        // der Aufnahmezeit.
+        if z.ansicht == Ansicht::Aussuchen
+            && let Some(a) = z.aktiv()
+            && a.ablage.name.teile.contains(&Baustein::Nummer)
+        {
+            let id = a.id.clone();
+            self.abgleichen(z, &id, true);
+        }
         self.schlange.beenden();
         self.post.eilen();
         let mut versuche = Versuche::default();

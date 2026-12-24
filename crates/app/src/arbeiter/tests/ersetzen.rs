@@ -47,7 +47,7 @@ impl Test {
         self.ort(name).to_string_lossy().into_owned()
     }
 
-    /// Entscheidet die nächsten Fotos und wartet, bis jedes Ja im Zielordner liegt.
+    /// Entscheidet die nächsten Fotos und wartet, bis im Zielordner genau jedes Ja der Auswahl liegt.
     #[track_caller]
     fn entscheiden(&mut self, ja: &[bool]) {
         self.bis("Angaben", |t| t.z.fotos(t.a()).iter().all(|f| f.breite > 0));
@@ -60,8 +60,11 @@ impl Test {
             self.los(Befehl::Entscheiden(e));
         }
         self.bis("fertige Bilder", |t| {
-            let mut staende = t.a().fotos.values();
-            staende.all(|f| f.entscheidung != Some(Entscheidung::Ja) || f.datei.is_some())
+            let raus = t.z.ausgeschlossen(t.a());
+            let mut staende = t.a().fotos.iter();
+            staende.all(|(id, f)| {
+                f.entscheidung != Some(Entscheidung::Ja) || f.datei.is_some() != raus.contains(id)
+            })
         });
     }
 
@@ -187,7 +190,7 @@ fn eigene_entscheidungen_im_neuen_ordner_bleiben() {
     let andere = t.a().clone();
     let t = t.neustart();
     fs::rename(&alt, t.ort("weg")).unwrap();
-    let bilder = dateien(&t.ziel());
+    let bilder = dateien(&t.ziel().join("Quer"));
     let mut t = t.neustart();
 
     assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 2));
@@ -207,11 +210,12 @@ fn eigene_entscheidungen_im_neuen_ordner_bleiben() {
     assert_eq!(t.entschieden("fotos"), alte);
     assert_eq!(t.entschieden("neu"), liste(&neue));
     assert_eq!(t.z.auswahlen[1].fotos, andere.fotos);
-    let jpg = |bilder: Dateien| -> Dateien {
-        let foto = |p: &PathBuf| p.extension().is_some_and(|e| e == "jpg");
-        bilder.into_iter().filter(|(p, _)| foto(p)).collect()
-    };
-    assert_eq!(jpg(dateien(&t.ziel())), jpg(bilder));
+    let mut da = dateien(&t.ziel().join("Quer"));
+    for (name, bild) in &bilder {
+        assert_eq!(da.remove(name).as_ref(), Some(bild), "{}", name.display());
+    }
+    // Dazu nur das Ja aus dem neuen Ordner. Ohne ihn in der Liste lag dessen Bild im Papierkorb.
+    assert_eq!(da.len(), 1);
 
     // Hin und zurück ändert an keinem einzigen Foto etwas.
     fs::rename(t.ort("neu"), t.ort("noch einmal")).unwrap();
