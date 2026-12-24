@@ -5,6 +5,7 @@ pub mod auswerten;
 mod farben;
 pub mod fingerabdruck;
 mod groesse;
+pub mod hauptfarben;
 pub mod laden;
 pub mod licht;
 mod rand;

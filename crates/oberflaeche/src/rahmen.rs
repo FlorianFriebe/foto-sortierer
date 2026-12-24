@@ -16,12 +16,12 @@ use crate::{
     farben::Farben,
     flug::Fluege,
     meldung::Meldungen,
-    schliessen::{Antwort, Nachfrage},
+    schliessen::{Anlass, Antwort, Nachfrage},
     schrift::Schnitt,
     schritte,
     symbole::Symbol,
     tasten,
-    teile::{Art, Knopf, Schrift},
+    teile::{Art, Knopf, Schrift, beim_foto_loslassen},
 };
 
 /// Schmaler entfallen kleine Zusätze.
@@ -56,9 +56,9 @@ impl Fenster {
         self.meldungen.neu(hinweise);
     }
 
-    /// Fragt nach, weil sich der letzte Stand nicht sichern ließ. `grund` ist ein ganzer Satz.
-    pub fn schliessen_nachfragen(&mut self, grund: String) {
-        self.nachfrage.stellen(grund);
+    /// Fragt nach, bevor das Fenster zugeht.
+    pub fn schliessen_nachfragen(&mut self, anlass: Anlass) {
+        self.nachfrage.stellen(anlass);
     }
 
     /// Antwort auf [`Self::schliessen_nachfragen`], jede nur einmal.
@@ -71,6 +71,7 @@ impl Fenster {
         let ctx = ui.ctx().clone();
         self.aussehen(&ctx, z);
         tasten::vorbereiten(&ctx);
+        beim_foto_loslassen(&ctx, z.aktuell());
         if self
             .fluege
             .beginnen(&ctx, (z.ansicht, z.vergleich.is_some()))
@@ -95,6 +96,9 @@ impl Fenster {
         let mut befehle = blatt.fertig();
         self.fluege.zeichnen(&ctx);
         self.meldungen.zeigen(&ctx, z, &mut befehle);
+        if z.export.is_none() {
+            self.nachfrage.export_fertig();
+        }
         if self.nachfrage.offen() {
             // Dahinter ändert sich nichts, auch nicht mit Tasten.
             befehle.clear();

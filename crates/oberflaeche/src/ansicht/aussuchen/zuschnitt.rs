@@ -5,7 +5,7 @@ use egui::{
     pos2, scroll_area::ScrollBarVisibility, style::ScrollAnimation, vec2,
 };
 use kern::{
-    auswahl::{Bearbeitung, FotoId, Hilfslinie, Lage, LinienArt, Rand},
+    auswahl::{Bearbeitung, FotoId, Hilfslinie, Lage, LinienArt, Rand, Schriftart},
     befehl::Befehl,
     einstellungen::{Einstellungen, FORMATE},
     rahmen::verhaeltnis_text,
@@ -619,7 +619,7 @@ fn weitere_linien(
                     text: linienname(art),
                     erklaerung: None,
                 };
-                let zeile = liste::zeile(ui, &eintrag, art == b.hilfslinie.art);
+                let zeile = liste::zeile(ui, &eintrag, art == b.hilfslinie.art, Schriftart::Klar);
                 if zeile.clicked() && art != b.hilfslinie.art {
                     linie_setzen(blatt, b, art);
                 }
@@ -667,7 +667,15 @@ fn rand(ui: &mut Ui, lage: Rect, blatt: &mut Blatt<'_>, b: &Bearbeitung) {
     let gewaehlt = gewaehlt.unwrap_or_default();
     let links = lage.left() + name + LUFT;
     let mut platz = bei(ui, lage, links, lage.right() - links, 36.0);
-    let feld = liste::feld(&mut platz, "rand", "Rand", arten[gewaehlt].2, false, false);
+    let feld = liste::feld(
+        &mut platz,
+        "rand",
+        "Rand",
+        arten[gewaehlt].2,
+        false,
+        false,
+        Schriftart::Klar,
+    );
     Aufklappfeld::neu(&feld)
         .breite(250.0)
         .innen(8.0)
@@ -681,7 +689,7 @@ fn rand(ui: &mut Ui, lage: Rect, blatt: &mut Blatt<'_>, b: &Bearbeitung) {
                     text,
                     erklaerung: None,
                 };
-                let zeile = liste::zeile(ui, &eintrag, nr == gewaehlt);
+                let zeile = liste::zeile(ui, &eintrag, nr == gewaehlt, Schriftart::Klar);
                 if zeile.clicked() && nr != gewaehlt {
                     blatt.befehl(Befehl::RandSetzen(art));
                 }

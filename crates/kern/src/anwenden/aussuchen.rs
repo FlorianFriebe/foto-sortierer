@@ -31,6 +31,9 @@ impl Lauf<'_> {
             Befehl::Vollansicht(an)
                 if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
             {
+                if an && !self.z.vollansicht {
+                    self.hinweis(Hinweis::Vollansicht);
+                }
                 self.z.vollansicht = an;
             }
             _ => {}
@@ -88,7 +91,10 @@ impl Lauf<'_> {
         let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
-            stand.bearbeitung.get_or_insert(vorschlag);
+            stand.bearbeitung = Some(match stand.bearbeitung.take() {
+                Some(b) => b.mit_vorschlag(&vorschlag),
+                None => vorschlag,
+            });
         }
     }
 

@@ -1,7 +1,7 @@
 //! Text auf dem Foto.
 
-use super::{Lauf, entfernen};
-use crate::auswahl::{Auswahl, TextTeil, begrenzt};
+use super::Lauf;
+use crate::auswahl::{Auswahl, TextStil, TextTeil, begrenzt};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::einstellungen::{BenannterStil, TextplatzFuer};
 use crate::zustand::Werkzeug;
@@ -38,46 +38,66 @@ impl Lauf<'_> {
                 }
                 self.bearbeiten(|b| b.notiz = notiz);
             }
-            Befehl::StilSetzen(mut stil) => {
-                stil.begrenzen();
-                let ordner = self
-                    .aktuell()
-                    .and_then(|f| self.z.ordner_von(&f).map(str::to_owned));
-                self.text(|a| {
-                    // hat der Ordner einen eigenen Stil, wird dieser geändert
-                    let eigener = a
-                        .ordner
-                        .iter_mut()
-                        .find(|o| Some(&o.pfad) == ordner.as_ref() && o.stil.is_some());
-                    match eigener {
-                        Some(o) => o.stil = Some(stil),
-                        None => a.text.stil = stil,
-                    }
-                });
+            Befehl::StilSetzen(stil) => self.stil_setzen(stil),
+            Befehl::StilAnwenden(stil) => {
+                if self.z.aktiv().is_some() {
+                    self.stil_setzen(stil.stil);
+                    self.hinweis(Hinweis::StilUebernommen(stil.name));
+                }
             }
             Befehl::StilMerken(name) => self.stil_merken(name),
-            Befehl::StilEntfernen(nr) => {
-                if entfernen(&mut self.z.einstellungen.stile, nr) {
+            Befehl::StilUmbenennen(nr, name) => {
+                let name = name.trim().to_owned();
+                let stile = &mut self.z.einstellungen.stile;
+                // Gäbe es den Namen zweimal, wüsste niemand, welcher gemeint ist
+                let name = freier_name(stile, &name, Some(nr));
+                let Some(stil) = stile.get_mut(nr).filter(|s| s.name != name) else {
+                    return;
+                };
+                if !name.is_empty() {
+                    stil.name.clone_from(&name);
                     self.einstellungen();
+                    self.hinweis(Hinweis::StilUmbenannt(name));
+                }
+            }
+            Befehl::StilEntfernen(nr) => {
+                if nr < self.z.einstellungen.stile.len() {
+                    let stil = self.z.einstellungen.stile.remove(nr);
+                    self.einstellungen();
+                    self.hinweis(Hinweis::StilEntfernt(stil.name));
                 }
             }
             Befehl::StilFuerOrdner(mut stil) => {
                 if let Some(stil) = &mut stil {
                     stil.begrenzen();
                 }
-                let Some(foto) = self.aktuell() else {
+                let Some(pfad) = self.ordner_hier() else {
                     return;
                 };
-                let ordner = self.z.ordner_von(&foto).map(str::to_owned);
+                let eigener = stil.is_some();
+                let mut name = None;
                 self.text(|a| {
-                    if let Some(o) = a
-                        .ordner
-                        .iter_mut()
-                        .find(|o| Some(&o.pfad) == ordner.as_ref())
-                    {
+                    if let Some(o) = a.ordner.iter_mut().find(|o| o.pfad == pfad) {
+                        name = Some(o.name().to_owned());
                         o.stil = stil;
                     }
                 });
+                if let Some(ordner) = name {
+                    self.hinweis(Hinweis::OrdnerStil { ordner, eigener });
+                }
+            }
+            Befehl::StilEingelesen(mut stil) => {
+                stil.stil.begrenzen();
+                let stile = &mut self.z.einstellungen.stile;
+                // Ein vorhandener Stil geht dabei nie verloren
+                stil.name = match stil.name.trim() {
+                    "" => naechster_name(stile),
+                    name => freier_name(stile, name, None),
+                };
+                let name = stil.name.clone();
+                stile.push(*stil);
+                self.einstellungen();
+                self.hinweis(Hinweis::Gemerkt(name));
             }
             Befehl::StilAusgeben(_) | Befehl::StilEinlesen => self.aussen(befehl),
             Befehl::TextplatzSetzen(platz) => self.textplatz(platz),
@@ -141,10 +161,30 @@ impl Lauf<'_> {
         }
     }
 
+    /// Ordner des Fotos, das gerade dran ist.
+    fn ordner_hier(&self) -> Option<String> {
+        let foto = self.aktuell()?;
+        self.z.ordner_von(&foto).map(str::to_owned)
+    }
+
+    fn stil_setzen(&mut self, mut stil: TextStil) {
+        stil.begrenzen();
+        let ordner = self.ordner_hier();
+        self.text(|a| {
+            // hat der Ordner einen eigenen Stil, wird dieser geändert
+            let eigener = a
+                .ordner
+                .iter_mut()
+                .find(|o| Some(&o.pfad) == ordner.as_ref() && o.stil.is_some());
+            match eigener {
+                Some(o) => o.stil = Some(stil),
+                None => a.text.stil = stil,
+            }
+        });
+    }
+
     pub(super) fn stil_merken(&mut self, name: String) {
-        let ordner = self
-            .aktuell()
-            .and_then(|f| self.z.ordner_von(&f).map(str::to_owned));
+        let ordner = self.ordner_hier();
         let Some(a) = self.z.aktiv() else {
             return;
         };
@@ -156,7 +196,7 @@ impl Lauf<'_> {
             .unwrap_or_else(|| a.text.stil.clone());
         let stile = &mut self.z.einstellungen.stile;
         let name = match name.trim() {
-            "" => format!("Mein Stil {}", stile.len() + 1),
+            "" => naechster_name(stile),
             name => name.to_owned(),
         };
         stile.retain(|s| s.name != name);
@@ -167,4 +207,31 @@ impl Lauf<'_> {
         self.einstellungen();
         self.hinweis(Hinweis::Gemerkt(name));
     }
+}
+
+/// Name für einen Stil, dem niemand einen gegeben hat. Keiner wird dadurch ersetzt.
+fn naechster_name(stile: &[BenannterStil]) -> String {
+    let mut nr = stile.len() + 1;
+    loop {
+        let name = format!("Mein Stil {nr}");
+        if stile.iter().all(|s| s.name != name) {
+            return name;
+        }
+        nr += 1;
+    }
+}
+
+/// `name`, mit einer Zahl dahinter, wenn ihn schon ein anderer Stil als der mit der Nummer `selbst` hat.
+fn freier_name(stile: &[BenannterStil], name: &str, selbst: Option<usize>) -> String {
+    let vergeben = |name: &str| {
+        let mut andere = stile.iter().enumerate();
+        andere.any(|(nr, s)| Some(nr) != selbst && s.name == name)
+    };
+    let mut frei = name.to_owned();
+    let mut nr = 2;
+    while vergeben(&frei) {
+        frei = format!("{name} {nr}");
+        nr += 1;
+    }
+    frei
 }

@@ -186,6 +186,15 @@ impl Lauf<'_> {
         if neu == vorher {
             return;
         }
+        // Licht, Notiz und Linien legen den Ausschnitt nicht fest, sonst bliebe vielleicht der
+        // Platzhalter stehen, bis der Vorschlag da ist.
+        let stand = auswahl.fotos.get(foto);
+        if stand.and_then(|s| s.zugeschnitten_als()).is_none()
+            && neu.drehung == vorher.drehung
+            && neu.zuschnitt() == vorher.zuschnitt()
+        {
+            neu.zuschnitt_offen_lassen();
+        }
         let eintragen = |a: &mut Auswahl| {
             a.fotos.entry(foto.clone()).or_default().bearbeitung = Some(neu);
         };
@@ -463,11 +472,14 @@ impl Lauf<'_> {
             | Befehl::DatumsformatSetzen(..)
             | Befehl::NotizSetzen(..)
             | Befehl::StilSetzen(..)
+            | Befehl::StilAnwenden(..)
             | Befehl::StilMerken(..)
+            | Befehl::StilUmbenennen(..)
             | Befehl::StilEntfernen(..)
             | Befehl::StilFuerOrdner(..)
             | Befehl::StilAusgeben(..)
             | Befehl::StilEinlesen
+            | Befehl::StilEingelesen(..)
             | Befehl::TextplatzSetzen(..)
             | Befehl::FarbeMerken(..) => self.befehl_text(befehl),
             Befehl::FilterSetzen(..)
@@ -481,6 +493,8 @@ impl Lauf<'_> {
             | Befehl::BildEntfernen(..)
             | Befehl::BilderEntfernen
             | Befehl::Exportieren
+            | Befehl::ExportierenNach { .. }
+            | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)
             | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
             Befehl::EinstellungenOeffnen(..)

@@ -9,9 +9,13 @@ pub mod stile;
 pub mod textbox;
 
 use bild::text::{Angaben, Satz};
-use egui::{Align, Color32, Context, Rect, Response, Ui, UiBuilder, Vec2, pos2, vec2};
+use egui::{
+    Align, Color32, Context, EventFilter, Id, Key, Modifiers, Rect, Response, ScrollArea, Ui,
+    UiBuilder, Vec2, pos2, vec2,
+};
 use kern::{
     auswahl::{Farbe, FotoId, OrdnerWahl, TextStil},
+    befehl::Befehl,
     rahmen::form,
     zustand::Zustand,
 };
@@ -107,6 +111,117 @@ fn hier<R>(ui: &mut Ui, lage: Rect, gilt: bool, inhalt: impl FnOnce(&mut Ui) -> 
     inhalt(&mut kind)
 }
 
+/// Liste in einem Aufklappfeld, die höchstens so hoch wird. Ein schmaler Balken zeigt, dass
+/// darunter noch etwas kommt.
+fn rollliste<R>(ui: &mut Ui, hoehe: f32, inhalt: impl FnOnce(&mut Ui) -> R) -> R {
+    let rollen = |ui: &mut Ui| {
+        let balken = &mut ui.spacing_mut().scroll;
+        balken.floating_width = 4.0;
+        balken.dormant_handle_opacity = 0.35;
+        let liste = ScrollArea::vertical().max_height(hoehe);
+        liste.show(ui, inhalt).inner
+    };
+    ui.scope(rollen).inner
+}
+
+/// Rollt eine [`rollliste`] zu der Zeile, auf der die Tastatur neu steht.
+fn mitrollen(ui: &Ui, zeilen: &[Response]) {
+    let merker = Id::unique("mitrollen");
+    let bild = ui.ctx().cumulative_pass_nr();
+    let vorher: Option<(u64, Id)> = ui.data(|d| d.get_temp(merker));
+    let vorher = vorher.filter(|(zuletzt, _)| zuletzt + 1 >= bild);
+    let Some(zeile) = zeilen.iter().find(|z| z.has_focus()) else {
+        return;
+    };
+    if vorher.is_none_or(|(_, id)| id != zeile.id) {
+        zeile.scroll_to_me(None);
+    }
+    ui.data_mut(|d| d.insert_temp(merker, (bild, zeile.id)));
+}
+
+/// Was die Pfeiltasten in einer [`Gruppe`] tun.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pfeile {
+    /// das macht das Bauteil selbst
+    Eigene,
+    /// von Zeile zu Zeile
+    Hoch,
+    /// die Reihe entlang
+    Quer,
+}
+
+/// Teile eines Aufklappfelds, die mit Tab zusammen nur einen Halt haben.
+struct Gruppe {
+    teile: Vec<Response>,
+    /// Hier landet Tab.
+    einstieg: usize,
+    pfeile: Pfeile,
+}
+
+impl Gruppe {
+    fn einzeln(teil: Response) -> Self {
+        Self {
+            teile: vec![teil],
+            einstieg: 0,
+            pfeile: Pfeile::Eigene,
+        }
+    }
+}
+
+/// Tasten in einem Aufklappfeld: Tab geht im Kreis von Gruppe zu Gruppe, die Pfeile wandern darin.
+/// Beim Öffnen liegt die Tastatur auf der ersten.
+fn wandern(ui: &Ui, gruppen: &[Gruppe]) {
+    // Beim Zugehen nimmt das Feld nichts mehr an
+    if !ui.is_enabled() {
+        return;
+    }
+    let gruppen: Vec<&Gruppe> = gruppen.iter().filter(|g| !g.teile.is_empty()).collect();
+    let waehlen = |teil: Option<&Response>| {
+        if let Some(teil) = teil {
+            teil.request_focus();
+            ui.ctx().request_repaint();
+        }
+    };
+    let hier = gruppen.iter().enumerate().find_map(|(g, gruppe)| {
+        let stelle = gruppe.teile.iter().position(Response::has_focus)?;
+        Some((g, *gruppe, stelle))
+    });
+    let Some((g, gruppe, stelle)) = hier else {
+        return waehlen(gruppen.first().and_then(|g| g.teile.get(g.einstieg)));
+    };
+    let eigene = EventFilter {
+        tab: true,
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(gruppe.teile[stelle].id, eigene));
+    let druecke = |m, taste| ui.input_mut(|e| e.consume_key(m, taste));
+    // Umschalt+Tab zuerst: Ohne Zusatztaste gefragt, zählte es auch als Tab
+    for (zusatz, weiter) in [(Modifiers::SHIFT, gruppen.len() - 1), (Modifiers::NONE, 1)] {
+        if druecke(zusatz, Key::Tab) {
+            let ziel = gruppen[(g + weiter) % gruppen.len()];
+            return waehlen(ziel.teile.get(ziel.einstieg));
+        }
+    }
+    let (vor, zurueck) = match gruppe.pfeile {
+        Pfeile::Eigene => return,
+        Pfeile::Hoch => (Key::ArrowDown, Key::ArrowUp),
+        Pfeile::Quer => (Key::ArrowRight, Key::ArrowLeft),
+    };
+    let letzte = gruppe.teile.len() - 1;
+    for (taste, ziel) in [
+        (vor, (stelle + 1).min(letzte)),
+        (zurueck, stelle.saturating_sub(1)),
+        (Key::Home, 0),
+        (Key::End, letzte),
+    ] {
+        if druecke(Modifiers::NONE, taste) && ziel != stelle {
+            return waehlen(gruppe.teile.get(ziel));
+        }
+    }
+}
+
 /// Farbauswahl zu einem Knopf. Sie liegt am Rand des Fensters und weicht dem Text auf dem Foto aus.
 /// `spalte` ist die Fläche der Spalte, in der der Knopf steht.
 fn farbwahl(
@@ -114,16 +229,30 @@ fn farbwahl(
     blatt: &mut Blatt<'_>,
     knopf: &Response,
     spalte: Rect,
+    titel: &str,
     farbe: Farbe,
 ) -> Option<Farbe> {
     let rechts = textplatz(blatt.z)?[0] > 0.6;
-    Aufklappfeld::neu(knopf)
+    let neu = Aufklappfeld::neu(knopf)
         .breite(276.0)
         .innen(16.0)
         .abstand(12.0)
         .am_rand(rechts, spalte.top() - OBEN - RAND)
-        .zeige(ui, |ui| farbe::waehlen(ui, blatt, farbe))
-        .flatten()
+        .zeige(ui, |ui| farbe::waehlen(ui, blatt, titel, farbe))
+        .flatten();
+    // Was am Ende eingestellt ist, steht beim nächsten Mal unter „Zuletzt“
+    let merker = knopf.id.with("farbe");
+    let vorher: Option<(Farbe, Farbe)> = ui.data(|d| d.get_temp(merker));
+    if Aufklappfeld::ist_offen(knopf) {
+        let beginn = vorher.map_or(farbe, |(beginn, _)| beginn);
+        ui.data_mut(|d| d.insert_temp(merker, (beginn, neu.unwrap_or(farbe))));
+    } else if let Some((beginn, zuletzt)) = vorher {
+        ui.data_mut(|d| d.remove::<(Farbe, Farbe)>(merker));
+        if zuletzt != beginn {
+            blatt.befehl(Befehl::FarbeMerken(zuletzt));
+        }
+    }
+    neu
 }
 
 /// Form des fertigen Bildes, wie in der Datei gerundet.

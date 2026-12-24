@@ -69,7 +69,7 @@ pub struct Farben {
     kante_oben: Color32,
     kante_unten: Color32,
     schatten_nah: Color32,
-    schatten_weit: Color32,
+    pub(crate) schatten_weit: Color32,
 }
 
 impl Farben {

@@ -31,6 +31,10 @@ pub enum Schritt {
     /// Bearbeitung auf andere Fotos übertragen
     Uebertragen {
         vorher: Vec<(FotoId, Option<Bearbeitung>)>,
+        /// Was übertragen wurde. Bei [`Bearbeitung::zuschnitt_offen`] war es nur das Licht. Fehlt in
+        /// älteren Ständen.
+        #[serde(default)]
+        werte: Option<Box<Bearbeitung>>,
     },
     /// Horizont gerade gerichtet, gezeichnet oder von allein
     Begradigt {
@@ -51,7 +55,7 @@ impl Schritt {
             Self::Entfernt { vorher } | Self::OrdnerZurueck { vorher, .. } => {
                 vorher.iter_mut().for_each(|v| tun(&mut v.foto));
             }
-            Self::Uebertragen { vorher } => vorher.iter_mut().for_each(|(foto, _)| tun(foto)),
+            Self::Uebertragen { vorher, .. } => vorher.iter_mut().for_each(|(foto, _)| tun(foto)),
         }
     }
 }
@@ -85,6 +89,47 @@ fn herstellen(auswahl: &mut Auswahl, vorher: Vorher) {
     auswahl.aufraeumen(&vorher.foto);
 }
 
+/// Setzt zurück, was seit dem Übertragen unverändert ist. Notizen und alles, was danach noch
+/// eingestellt wurde, bleiben. Der Ausschnitt zählt als Ganzes.
+fn ohne_uebertragenes(
+    mut b: Bearbeitung,
+    alt: Option<Bearbeitung>,
+    werte: Option<&Bearbeitung>,
+) -> Option<Bearbeitung> {
+    let unberuehrt = Bearbeitung {
+        zuschnitt_offen: true,
+        ..Bearbeitung::default()
+    };
+    let war_leer = alt.is_none();
+    let alt = alt.unwrap_or_else(|| unberuehrt.clone());
+    let werte = werte.cloned().unwrap_or_else(|| b.clone());
+    if b.licht.automatisch == werte.licht.automatisch {
+        b.licht.automatisch = alt.licht.automatisch;
+    }
+    for (jetzt, uebertragen, vorher) in [
+        (&mut b.licht.hell, werte.licht.hell, alt.licht.hell),
+        (
+            &mut b.licht.kontrast,
+            werte.licht.kontrast,
+            alt.licht.kontrast,
+        ),
+        (&mut b.licht.waerme, werte.licht.waerme, alt.licht.waerme),
+        (
+            &mut b.licht.saettigung,
+            werte.licht.saettigung,
+            alt.licht.saettigung,
+        ),
+    ] {
+        if *jetzt == uebertragen {
+            *jetzt = vorher;
+        }
+    }
+    if !werte.zuschnitt_offen && !b.zuschnitt_offen && b.zuschnitt() == werte.zuschnitt() {
+        b.zuschnitt_von(&alt);
+    }
+    (!war_leer || b != unberuehrt).then_some(b)
+}
+
 /// Nimmt einen Schritt zurück. Liefert das Foto, das danach zu zeigen ist.
 fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
     match schritt {
@@ -107,9 +152,13 @@ fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
             }
             erstes
         }
-        Schritt::Uebertragen { vorher } => {
-            for (foto, bearbeitung) in vorher {
-                auswahl.fotos.entry(foto.clone()).or_default().bearbeitung = bearbeitung;
+        Schritt::Uebertragen { vorher, werte } => {
+            for (foto, alt) in vorher {
+                let stand = auswahl.fotos.entry(foto.clone()).or_default();
+                stand.bearbeitung = match stand.bearbeitung.take() {
+                    Some(jetzt) => ohne_uebertragenes(jetzt, alt, werte.as_deref()),
+                    None => alt,
+                };
                 auswahl.aufraeumen(&foto);
             }
             None

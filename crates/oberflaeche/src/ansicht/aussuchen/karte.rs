@@ -28,7 +28,7 @@ use wechsel::Stand;
 use super::text::{aufdruck_melden, platz::vorn_merken};
 use crate::{
     Aussehen,
-    ansicht::{Blatt, an},
+    ansicht::{Blatt, an, ansehen::BEARBEITEN},
     bewegung::{Bewegbar, Bewegung, Kurve, Takt, Uebergang},
     bilder::Fassung,
     eingabe::Leser,
@@ -231,6 +231,7 @@ struct Merk {
     gegriffen: [f32; 2],
     stand: Option<Stand>,
     fenster: Rect,
+    vollansicht: bool,
     /// so weit ist das Foto zur Seite gezogen
     weg: Bewegung<f32>,
     /// Weg bei der letzten Entscheidung, bevor er wieder bei null beginnt
@@ -255,6 +256,7 @@ impl Default for Merk {
             gegriffen: [0.5; 2],
             stand: None,
             fenster: Rect::NOTHING,
+            vollansicht: false,
             weg: Bewegung::bei(0.0),
             abflug: None,
             schein: Schein::AUS,
@@ -383,9 +385,11 @@ impl Merk {
 
         // Beim Ziehen am Regler, am Ausschnitt oder am Fenster folgt das Foto sofort
         let fenster = std::mem::replace(&mut self.fenster, ctx.content_rect());
+        // Doppeltippen öffnet die Vollansicht schon beim Drücken. Auch dann wächst es.
+        let waechst = std::mem::replace(&mut self.vollansicht, z.vollansicht) != z.vollansicht;
         let sofort = fenster != self.fenster
             || jetzt < self.folgen_bis
-            || ctx.input(|i| i.pointer.any_down());
+            || (!waechst && ctx.input(|i| i.pointer.any_down()));
         let ziel = Self::ziel(z, &zuschnitt, flaeche, true);
         let stelle = self.stelle(foto, ziel, &ctx, sofort);
 
@@ -429,7 +433,10 @@ impl Merk {
             },
             ecken: fertig::ecken(z),
         });
-        if let (Some((von, neigung)), Some(bild)) = (self.zurueck.take(), fertiges) {
+        // Zum Bearbeiten kommt es aus der Übersicht aller Bilder
+        let aus_uebersicht = blatt.fluege.vorher(BEARBEITEN).map(|von| (von, 0.0));
+        let zurueck = aus_uebersicht.or(self.zurueck.take());
+        if let (Some((von, neigung)), Some(bild)) = (zurueck, fertiges) {
             let ende = |drehung, ecken| Ende {
                 drehung,
                 deckkraft: 1.0,

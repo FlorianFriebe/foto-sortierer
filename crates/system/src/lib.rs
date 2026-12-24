@@ -10,6 +10,7 @@ pub mod oeffnen;
 pub mod platz;
 pub mod radmeldung;
 pub mod ton;
+pub mod umbenennen;
 pub mod update;
 pub mod verknuepfung;
 pub mod wic;

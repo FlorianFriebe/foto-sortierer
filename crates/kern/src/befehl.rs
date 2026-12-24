@@ -6,7 +6,7 @@ use crate::auswahl::{
     AblageEinst, Ablauf, Auswahl, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie,
     Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
-use crate::einstellungen::{Einstellungen, Fenstergroesse};
+use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -186,13 +186,18 @@ pub enum Befehl {
     NotizSetzen(String),
     /// Schrift, Hintergrund, Textbox (S42, N21, N22)
     StilSetzen(TextStil),
+    /// wie `StilSetzen`, dazu eine Meldung mit dem Namen
+    StilAnwenden(Box<BenannterStil>),
     StilMerken(String),
+    StilUmbenennen(usize, String),
     /// Nummer in den gemerkten Stilen
     StilEntfernen(usize),
     /// eigener Stil für den Ordner des Fotos, `None` nimmt wieder den der Auswahl
     StilFuerOrdner(Option<TextStil>),
     StilAusgeben(usize),
     StilEinlesen,
+    /// aus einer Datei, kommt zu den gemerkten dazu
+    StilEingelesen(Box<BenannterStil>),
     /// (N20)
     TextplatzSetzen([f32; 2]),
     /// (N23)
@@ -218,6 +223,14 @@ pub enum Befehl {
     BilderEntfernen,
     /// Markierte, sonst alle Gezeigten (S52)
     Exportieren,
+    /// Der Ordner dafür ist gewählt. Kopiert werden die fertigen Bilder dieser Fotos.
+    ExportierenNach {
+        auswahl: AuswahlId,
+        fotos: Vec<FotoId>,
+        ort: PathBuf,
+    },
+    /// Was schon kopiert ist, bleibt.
+    ExportAbbrechen,
     /// (S53)
     Diashow(bool),
     /// (S54)
@@ -317,6 +330,22 @@ pub enum Meldung {
         abweichend: bool,
     },
     BilderMitHinweis(Vec<FotoId>),
+    /// Der Zielordner war noch in Arbeit. `bereit`: Jetzt liegt dort, was entschieden ist.
+    ExportWartet {
+        bereit: bool,
+    },
+    /// So viele Bilder sind durch
+    ExportLaeuft(usize),
+    ExportFertig {
+        bilder: usize,
+        /// im Zielordner nicht zu finden, etwa weil sie dort noch nicht fertig sind
+        fehlend: usize,
+        abgebrochen: bool,
+        /// Hier ging es nicht weiter
+        fehler: Option<String>,
+    },
+    /// Ein Stil liegt jetzt als Datei da
+    StilAusgegeben(String),
     Fehler(String),
 }
 
@@ -368,7 +397,16 @@ pub enum Auftrag {
     /// Aufnahmedaten, Ähnlichkeit, Vorschläge
     Auswerten(String),
     HorizontSuchen(FotoId),
+    /// Windows-Dialog für den Ordner, in den diese Bilder sollen
     Exportieren(Vec<FotoId>),
+    /// Fertige Bilder kopieren. `bereit`: Im Zielordner ist nichts mehr in Arbeit.
+    ExportSchreiben {
+        auswahl: AuswahlId,
+        fotos: Vec<FotoId>,
+        ort: PathBuf,
+        bereit: bool,
+    },
+    ExportAbbrechen,
     /// im Explorer zeigen
     OrdnerOeffnen(String),
     Vollbild(bool),
@@ -402,9 +440,13 @@ pub enum Hinweis {
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Kein behaltenes Bild dabei
+    NichtsZuExportieren,
     /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
     ZielordnerFehlt,
     FotoNichtDa,
+    /// Die Vollansicht ist offen: wie es zurückgeht
+    Vollansicht,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
     NichtsRueckgaengig,
@@ -412,6 +454,16 @@ pub enum Hinweis {
     WiederOffen(usize),
     VonVorn(String),
     Entfernt(usize),
+    Exportiert {
+        bilder: usize,
+        fehlend: usize,
+        abgebrochen: bool,
+    },
+    ExportGescheitert {
+        grund: String,
+        /// So viele sind trotzdem angekommen
+        bilder: usize,
+    },
     Uebertragen(usize),
     LichtFuerOrdner {
         fotos: usize,
@@ -427,6 +479,15 @@ pub enum Hinweis {
     Begradigt(u16),
     SchonGerade,
     Gemerkt(String),
+    StilUebernommen(String),
+    StilUmbenannt(String),
+    StilEntfernt(String),
+    StilAusgegeben(String),
+    /// Der Ordner hat jetzt einen eigenen Stil oder wieder den der Auswahl
+    OrdnerStil {
+        ordner: String,
+        eigener: bool,
+    },
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
     FormUngueltig,

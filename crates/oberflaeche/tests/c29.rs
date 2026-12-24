@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use image::{RgbImage, imageops};
 use kern::{
     anwenden::anwenden,
-    auswahl::{Bearbeitung, Hilfslinie, Lage, LinienArt, Rand},
+    auswahl::{Bearbeitung, Entscheidung, Hilfslinie, Lage, LinienArt, Rand},
     befehl::{Auftrag, Befehl, Hinweis},
     einstellungen::Uebergaenge,
     zustand::{Werkzeug, Zustand},
@@ -454,8 +454,9 @@ fn regler_und_zuruecksetzen() {
     let z = t.lage("z");
     t.druecken(z.center(), PointerButton::Primary);
     assert!((t.b().zoom - 4.5).abs() < 0.06, "{}", t.b().zoom);
-    // Danach mit den Pfeiltasten in Zehnteln
+    // Mit Tab gewählt geht es mit den Pfeiltasten in Zehnteln
     let vorher = t.b().zoom;
+    t.tab_bis("z");
     t.taste(Key::ArrowRight);
     assert!((t.b().zoom - vorher - 0.1).abs() < 1e-3);
 
@@ -490,6 +491,20 @@ fn regler_und_zuruecksetzen() {
             (None, 1.0, 0.0, 0)
         );
     }
+}
+
+/// Nach dem Ziehen gelten → und ← auch im Zuschnitt für das Foto.
+#[test]
+fn nach_dem_ziehen_am_zoom_heisst_rechts_ja() {
+    let mut t = offen();
+    let foto = t.p.aktuell();
+    t.druecken(t.lage("z").center(), PointerButton::Primary);
+    let zoom = t.b().zoom;
+    t.taste(Key::ArrowRight);
+    let a = t.p.auswahl();
+    assert_eq!(a.entscheidung(&foto), Some(Entscheidung::Ja));
+    assert_eq!(t.p.z.bearbeitung(a, &foto).zoom, zoom);
+    assert_ne!(t.p.aktuell(), foto);
 }
 
 #[test]

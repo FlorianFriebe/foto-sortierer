@@ -587,6 +587,11 @@ pub struct Bearbeitung {
     pub notiz: String,
     /// eigener Platz des Textes, `None` nimmt den der Auswahl
     pub textplatz: Option<[f32; 2]>,
+    /// Am Zuschnitt ist noch nichts geändert, etwa nach „Auf ganzen Ordner“. Lage, Mitte und Rand
+    /// kommen dann weiter aus dem Vorschlag für das Foto, siehe
+    /// [`Zustand::bearbeitung`](crate::zustand::Zustand::bearbeitung).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub zuschnitt_offen: bool,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -605,12 +610,55 @@ impl Default for Bearbeitung {
             hilfslinie: Hilfslinie::default(),
             notiz: String::new(),
             textplatz: None,
+            zuschnitt_offen: false,
             mehr: Mehr::new(),
         }
     }
 }
 
 impl Bearbeitung {
+    /// Alles, was den Ausschnitt bestimmt, ohne die Drehung.
+    pub(crate) fn zuschnitt(&self) -> (f32, Lage, Option<[f32; 2]>, f32, [f32; 2], Rand) {
+        (
+            self.begradigen,
+            self.lage,
+            self.form,
+            self.zoom,
+            self.mitte,
+            self.rand,
+        )
+    }
+
+    /// Übernimmt den Zuschnitt eines anderen Fotos. Danach gilt er, nicht mehr der Vorschlag.
+    pub(crate) fn zuschnitt_von(&mut self, andere: &Self) {
+        (
+            self.begradigen,
+            self.lage,
+            self.form,
+            self.zoom,
+            self.mitte,
+            self.rand,
+        ) = andere.zuschnitt();
+        self.zuschnitt_offen = andere.zuschnitt_offen;
+    }
+
+    /// Lässt den Ausschnitt beim Vorschlag. Was hier dazu steht, ist nur noch Platzhalter.
+    pub(crate) fn zuschnitt_offen_lassen(&mut self) {
+        let leer = Self {
+            zuschnitt_offen: true,
+            ..Self::default()
+        };
+        self.zuschnitt_von(&leer);
+    }
+
+    /// Setzt ein, womit das Foto beginnt, solange am Zuschnitt nichts geändert ist.
+    pub(crate) fn mit_vorschlag(mut self, vorschlag: &Self) -> Self {
+        if std::mem::take(&mut self.zuschnitt_offen) {
+            (self.lage, self.mitte, self.rand) = (vorschlag.lage, vorschlag.mitte, vorschlag.rand);
+        }
+        self
+    }
+
     pub(crate) fn begrenzen(&mut self) {
         self.drehung %= 4;
         self.begradigen = begrenzt(self.begradigen, -45.0, 45.0, 0.0);
@@ -647,6 +695,13 @@ pub struct FotoStand {
     pub im_ziel: Option<FotoId>,
     #[serde(flatten)]
     pub mehr: Mehr,
+}
+
+impl FotoStand {
+    /// Die Bearbeitung, wenn ihr Zuschnitt feststeht. Sonst gilt dafür noch der Vorschlag.
+    pub fn zugeschnitten_als(&self) -> Option<&Bearbeitung> {
+        self.bearbeitung.as_ref().filter(|b| !b.zuschnitt_offen)
+    }
 }
 
 /// Was von einer Auswahl als Vorlage oder für „Wie zuletzt beginnen“ übernommen wird.

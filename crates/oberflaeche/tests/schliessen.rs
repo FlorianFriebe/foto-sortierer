@@ -4,7 +4,10 @@
 mod programm;
 
 use egui::{Id, Key, Modifiers, Pos2, pos2};
-use oberflaeche::{kennung::aufgezeichnet, schliessen::Antwort};
+use oberflaeche::{
+    kennung::aufgezeichnet,
+    schliessen::{Anlass, Antwort},
+};
 use programm::{Programm, knopf, taste};
 
 const GRUND: &str = "Der Stand lässt sich nicht sichern: Zugriff verweigert";
@@ -12,7 +15,7 @@ const GRUND: &str = "Der Stand lässt sich nicht sichern: Zugriff verweigert";
 fn gefragt() -> Programm {
     let mut p = Programm::neu("aussuchen");
     p.ruhen();
-    p.fenster.schliessen_nachfragen(GRUND.into());
+    p.fenster.schliessen_nachfragen(Anlass::Stand(GRUND.into()));
     p.bild(16.0, vec![]);
     p.bild(16.0, vec![]);
     p
@@ -55,7 +58,7 @@ fn nachfrage_nennt_grund_und_beide_wege() {
         assert_eq!(p.fenster.schliessen_antwort(), None, "nur einmal");
         p.bild(16.0, vec![]);
         assert!(p.lage(teil).is_none());
-        p.fenster.schliessen_nachfragen(GRUND.into());
+        p.fenster.schliessen_nachfragen(Anlass::Stand(GRUND.into()));
         p.bild(16.0, vec![]);
         p.bild(16.0, vec![]);
     }
@@ -92,4 +95,55 @@ fn eingabetaste_versucht_es_noch_einmal_und_esc_bleibt() {
     assert_eq!(p.fenster.schliessen_antwort(), None);
     p.bild(16.0, vec![]);
     assert!(p.lage("schliessen").is_none());
+}
+
+/// Gegenprüfung zu #116: Dieselbe Nachfrage, solange noch Bilder kopiert werden.
+#[test]
+fn laufender_export_fragt_nach_und_nur_solange_er_laeuft() {
+    let export = |p: &Programm| kern::zustand::Export {
+        auswahl: p.z.aktiv().unwrap().id.clone(),
+        fotos: vec![p.aktuell(); 3],
+        ort: "D:\\Rahmen".into(),
+        fertig: 1,
+        wartet: false,
+        bricht_ab: false,
+    };
+    let fragen = |p: &mut Programm| {
+        p.fenster.schliessen_nachfragen(Anlass::Export);
+        p.bild(16.0, vec![]);
+        p.bild(16.0, vec![]);
+    };
+    let mut p = Programm::neu("aussuchen");
+    p.ruhen();
+    p.z.export = Some(export(&p));
+    fragen(&mut p);
+    let texte = format!("{:?}", aufgezeichnet(&p.ctx));
+    for text in [
+        "Der Export läuft noch",
+        "Weiter exportieren",
+        "Trotzdem schließen",
+    ] {
+        assert!(texte.contains(text), "{text}");
+    }
+    // Die Eingabetaste nimmt den Weg, bei dem nichts fehlt.
+    druecken(&mut p, Key::Enter);
+    assert_eq!(
+        p.fenster.schliessen_antwort(),
+        Some(Antwort::WeiterExportieren)
+    );
+    fragen(&mut p);
+    let ort = p.lage("schliessen:trotzdem").unwrap().center();
+    klick(&mut p, ort);
+    assert_eq!(
+        p.fenster.schliessen_antwort(),
+        Some(Antwort::ExportAbbrechen)
+    );
+    // Inzwischen ist alles kopiert.
+    fragen(&mut p);
+    assert!(p.lage("schliessen").is_some());
+    p.z.export = None;
+    p.bild(16.0, vec![]);
+    p.bild(16.0, vec![]);
+    assert!(p.lage("schliessen").is_none());
+    assert_eq!(p.fenster.schliessen_antwort(), None);
 }

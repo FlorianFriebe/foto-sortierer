@@ -1,7 +1,7 @@
 //! Licht und Übertragen auf andere Fotos.
 
 use super::Lauf;
-use crate::auswahl::{Bearbeitung, FotoId, OrdnerWahl};
+use crate::auswahl::{FotoId, OrdnerWahl};
 use crate::befehl::{Befehl, Hinweis};
 use crate::verlauf::Schritt;
 
@@ -31,19 +31,33 @@ impl Lauf<'_> {
         }
     }
 
-    /// Ändert andere Fotos in einem Schritt, der sich zurücknehmen lässt.
-    pub(super) fn uebertragen(&mut self, fotos: &[FotoId], aendern: impl Fn(&mut Bearbeitung)) {
+    /// Überträgt Licht auf andere Fotos, mit `zuschnitt` auch den Ausschnitt, in einem Schritt, der
+    /// sich zurücknehmen lässt. Wo noch der Vorschlag für das Foto gilt, bleibt es dabei, solange
+    /// auch am Ausschnitt von `von` nichts geändert ist.
+    fn uebertragen(&mut self, fotos: &[FotoId], von: &FotoId, zuschnitt: bool) {
         let Some(a) = self.z.aktiv() else {
             return;
         };
+        let offen = |foto| {
+            let stand = a.fotos.get(foto);
+            stand.and_then(|s| s.zugeschnitten_als()).is_none()
+        };
+        let mut werte = self.z.bearbeitung(a, von);
         let neu: Vec<_> = fotos
             .iter()
             .map(|foto| {
                 let mut b = self.z.bearbeitung(a, foto);
-                aendern(&mut b);
+                b.licht = werte.licht;
+                let bleibt_offen = offen(foto) && (!zuschnitt || offen(von));
+                if bleibt_offen {
+                    b.zuschnitt_offen_lassen();
+                } else if zuschnitt {
+                    b.zuschnitt_von(&werte);
+                }
                 (foto.clone(), b)
             })
             .collect();
+        werte.zuschnitt_offen = !zuschnitt;
         self.auswahl_und_bilder(|a| {
             let vorher = neu
                 .into_iter()
@@ -52,7 +66,10 @@ impl Lauf<'_> {
                     (foto, stand.bearbeitung.replace(b))
                 })
                 .collect();
-            a.verlauf.push(Schritt::Uebertragen { vorher });
+            a.verlauf.push(Schritt::Uebertragen {
+                vorher,
+                werte: Some(Box::new(werte)),
+            });
         });
     }
 
@@ -65,15 +82,7 @@ impl Lauf<'_> {
         if fotos.is_empty() {
             return self.hinweis(Hinweis::KeineAehnlichen);
         }
-        let von = self.z.bearbeitung(a, &foto);
-        self.uebertragen(&fotos, |b| {
-            b.licht = von.licht;
-            b.zoom = von.zoom;
-            b.mitte = von.mitte;
-            b.begradigen = von.begradigen;
-            b.form = von.form;
-            b.lage = von.lage;
-        });
+        self.uebertragen(&fotos, &foto, true);
         self.hinweis(Hinweis::Uebertragen(fotos.len()));
     }
 
@@ -92,9 +101,8 @@ impl Lauf<'_> {
             .map(|f| f.id.clone())
             .filter(|id| *id != foto && im_ordner.contains(id))
             .collect();
-        let licht = self.z.bearbeitung(a, &foto).licht;
         if !fotos.is_empty() {
-            self.uebertragen(&fotos, |b| b.licht = licht);
+            self.uebertragen(&fotos, &foto, false);
         }
         self.hinweis(Hinweis::LichtFuerOrdner {
             fotos: fotos.len(),
