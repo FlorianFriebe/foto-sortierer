@@ -4,6 +4,7 @@
 //! und meldet sich mit einem [`Befehl`] zurück.
 
 pub mod export;
+pub mod farben;
 pub mod foto;
 pub mod gleiches;
 pub mod ordner;
