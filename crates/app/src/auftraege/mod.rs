@@ -6,6 +6,7 @@
 pub mod export;
 pub mod foto;
 pub mod gleiches;
+pub mod kontrolle;
 pub mod ordner;
 pub mod programm;
 pub mod start;

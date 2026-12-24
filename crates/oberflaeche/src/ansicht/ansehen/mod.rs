@@ -19,6 +19,7 @@ use egui::{
 use kern::{
     auswahl::{Auswahl, AuswahlId, FotoId},
     befehl::Befehl,
+    kontrolle::mit_hinweis,
     zustand::{Ansicht, Filter},
 };
 
@@ -147,7 +148,7 @@ impl Merk {
                 fluege.erscheinen(&mut oben, 0, |ui| kopf(ui, blatt, auswahl, platz));
                 *blatt.fluege = fluege;
                 if seite.bilder.is_empty() {
-                    leer(ui, platz);
+                    leer(ui, platz, blatt.z.ansehen.filter);
                 }
                 for zeile in &seite.ordner {
                     let ort = Rect::from_min_size(
@@ -447,7 +448,16 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     let bis = rechts.min_rect().left() - KOPF_LUECKE;
 
     let anzahl = blatt.z.zahlen(auswahl).ja;
-    let (titel, dazu) = match auswahl.ziel {
+    let kontrolle = blatt.z.ansehen.filter == Filter::MitHinweis;
+    let ziel = auswahl.ziel.filter(|_| !kontrolle);
+    let (titel, dazu) = match ziel {
+        _ if kontrolle => {
+            let titel = match mit_hinweis(blatt.z, auswahl) {
+                1 => "1 Bild mit Hinweis".to_owned(),
+                n => format!("{n} Bilder mit Hinweis"),
+            };
+            (titel, "Der Grund steht am Bild".to_owned())
+        }
         Some(ziel) => {
             let fehlen = (ziel as usize).saturating_sub(anzahl);
             let dazu = if fehlen > 0 {
@@ -475,7 +485,7 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     antwort.widget_info(|| WidgetInfo::labeled(Role::Heading, true, format!("{titel}, {dazu}")));
     crate::teile::mit_hinweis(antwort, gekuerzt, &dazu, None);
 
-    if let Some(ziel) = auswahl.ziel {
+    if let Some(ziel) = ziel {
         let balken = Rect::from_min_max(
             pos2(platz.left() + breite + KOPF_LUECKE, platz.center().y - 6.0),
             pos2(bis, platz.center().y + 6.0),
@@ -486,15 +496,23 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     }
 }
 
-fn leer(ui: &Ui, kopf: Rect) {
+fn leer(ui: &Ui, kopf: Rect, filter: Filter) {
     let farben = Aussehen::von(ui.ctx()).farben;
     let maler = ui.painter();
     let mut y = kopf.bottom() + 18.0 + 90.0;
     let mitte = pos2(kopf.center().x, y + 28.0);
     Bild::Symbol(Symbol::Bilder).zeichnen(ui, maler, mitte, 56.0, farben.leise);
     y += 56.0 + 8.0;
-    let titel = "Hier ist noch nichts";
-    let satz = "Behalte beim Aussuchen ein Foto, dann erscheint es hier.";
+    let (titel, satz) = match filter {
+        Filter::MitHinweis => (
+            "Alles in Ordnung",
+            "Kein Bild hat mehr einen Hinweis. „Alle“ zeigt wieder alle.",
+        ),
+        _ => (
+            "Hier ist noch nichts",
+            "Behalte beim Aussuchen ein Foto, dann erscheint es hier.",
+        ),
+    };
     let zeilen = [
         (titel, Schnitt::Halbfett, farben.text),
         (satz, Schnitt::Normal, farben.leise),

@@ -22,7 +22,7 @@ use eframe::egui::{
 use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
-    auftraege::{foto::Anzeige, gleiches::Gleiches},
+    auftraege::{foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle},
     vorerst,
 };
 use image::{Rgb, RgbImage};
@@ -210,6 +210,7 @@ pub struct Programm {
     bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
+    kontrolle: Kontrolle,
     pub z: Zustand,
     pub arbeiter: Arbeiter,
     beginn: Instant,
@@ -242,6 +243,7 @@ impl Programm {
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone()).unwrap(),
             gleiches: Gleiches::default(),
+            kontrolle: Kontrolle::default(),
             z,
             arbeiter,
             beginn,
@@ -288,6 +290,10 @@ impl Programm {
         let suchen = |foto: &_| self.arbeiter.schon_behalten(&self.z, foto);
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);
+        let hinweise = (self.kontrolle).vorbereiten(&ctx, &self.z, &mut self.arbeiter);
+        if let Some(befehl) = hinweise {
+            self.befehl(befehl);
+        }
         let befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
         let (befehle, hinweise) = vorerst::gebaut(befehle);
         self.hinweise.extend(hinweise.iter().cloned());

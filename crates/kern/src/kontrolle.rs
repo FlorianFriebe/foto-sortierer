@@ -85,6 +85,16 @@ pub fn noch_zuzuschneiden(z: &Zustand, auswahl: &Auswahl) -> usize {
     fotos.len()
 }
 
+/// So viele fertige Bilder haben einen Hinweis.
+pub fn mit_hinweis(z: &Zustand, auswahl: &Auswahl) -> usize {
+    let mut fotos = z.fotos(auswahl);
+    fotos.retain(|f| {
+        auswahl.entscheidung(&f.id) == Some(Entscheidung::Ja)
+            && z.ansehen.mit_hinweis.contains_key(&f.id)
+    });
+    fotos.len()
+}
+
 /// Ist beim Ablauf „Nacheinander“ auch der zweite Durchgang geschafft?
 pub fn alles_zugeschnitten(z: &Zustand, auswahl: &Auswahl) -> bool {
     auswahl.ablauf == Ablauf::Nacheinander

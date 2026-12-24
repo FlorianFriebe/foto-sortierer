@@ -18,7 +18,7 @@ use oberflaeche::schliessen::{Anlass, Antwort};
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
-    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, toene::Horcher,
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle, toene::Horcher,
 };
 use crate::vorerst;
 
@@ -35,6 +35,7 @@ pub struct Programm {
     bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
+    kontrolle: Kontrolle,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
@@ -83,6 +84,7 @@ impl Programm {
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
             gleiches: Gleiches::default(),
+            kontrolle: Kontrolle::default(),
             arbeiter: Some(arbeiter),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
@@ -191,12 +193,14 @@ impl Programm {
         if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
-        if let Some(arbeiter) = &self.arbeiter {
+        if let Some(arbeiter) = &mut self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
             let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
             self.gleiches
                 .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
+            let hinweise = self.kontrolle.vorbereiten(ctx, &self.zustand, arbeiter);
+            self.ausfuehren(ctx, hinweise);
         }
     }
 }
