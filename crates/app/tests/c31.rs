@@ -101,7 +101,7 @@ impl Probe {
         let mut aus = self.ctx.run_ui(eingabe, |ui| {
             befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
         });
-        self.neu = aus.textures_delta.set.iter().map(|(id, _)| *id).collect();
+        self.neu = aus.textures_delta.set.keys().copied().collect();
         aus.textures_delta.clear();
         for befehl in befehle {
             self.los(befehl);
