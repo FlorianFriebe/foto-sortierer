@@ -213,7 +213,7 @@ impl Schrift {
         }
     }
 
-    fn zeile_hoch(self, zeile: f32) -> Self {
+    pub(crate) fn zeile_hoch(self, zeile: f32) -> Self {
         Self { zeile, ..self }
     }
 

@@ -191,7 +191,7 @@ fn alte_liste_ergibt_kein_doppel() {
                 jetzt: t.jetzt,
                 gleichzeitig: 2,
             };
-            let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+            let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
             assert!(e.fehler.is_none());
             assert_eq!(e.misslungen.len(), if fall == "misslingt" { 8 } else { 0 });
             t.melden(&e);

@@ -226,6 +226,44 @@ fn zwei_rechner_verlieren_keine_entscheidung() {
     assert_eq!(sicherungen(&Test::in_ordner(t.ordner)).len(), 1);
 }
 
+/// Rechts findet den neueren Stand von links schon beim Öffnen und hebt den eigenen auf. Bevor die
+/// Oberfläche das erfährt, fällt eine Entscheidung. Dann bleibt nur die Sicherung von links.
+#[test]
+fn entscheidung_waehrend_der_nachfrage_laesst_nur_eine_sicherung() {
+    let mut t = Test::in_ordner(begonnen(1).ordner);
+    let id = t.z.auswahlen[0].id.clone();
+    einlesen(&mut t);
+    let mut links = t.z.auswahlen[0].clone();
+    links.folge += 1;
+    links.herkunft.insert("links".into(), links.folge);
+    let kopie = Orte::kopie(&t.ziel());
+    let mut stand = json(&kopie);
+    stand["auswahlen"][&id.0] = serde_json::to_value(&links).unwrap();
+    fs::write(&kopie, stand.to_string()).unwrap();
+
+    t.post.auswahl(t.z.auswahlen[0].clone());
+    let beginn = Instant::now();
+    // Die Post ist leer, wenn auch die Sicherung ganz geschrieben ist
+    while !t.post.leer() {
+        assert!(beginn.elapsed() < Duration::from_secs(20), "Sicherung");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    t.los(Befehl::Weitermachen(id));
+    entscheiden(&mut t, 2, Entscheidung::Nein);
+    t.los(Befehl::Startseite);
+    let t = ende(t);
+    assert_eq!(hinweis(&t, "neuerer Stand"), 0);
+    assert_eq!(hinweis(&t, "anderer Stand"), 1);
+    let foto = nummer(&t, 2);
+    assert_eq!(
+        t.z.auswahlen[0].entscheidung(&foto),
+        Some(Entscheidung::Nein)
+    );
+    let andere = sicherungen(&t);
+    assert_eq!(andere.len(), 1);
+    assert_eq!(andere[0].herkunft, links.herkunft);
+}
+
 /// Umbenennen stößt keinen Abgleich an. Die Kopie kommt dann vor dem wartenden Abgleich in den
 /// Zielordner und ist trotzdem kein fremder Stand.
 #[test]
@@ -238,6 +276,7 @@ fn eigene_kopie_vor_dem_abgleich_gilt_nicht_als_fremd() {
     t.post.abgleichen(schreiber::Abgleich {
         auswahl: alt,
         bilder: Vec::new(),
+        raus: BTreeSet::new(),
         neu_zaehlen: false,
         zeiten_fehlen: true,
     });

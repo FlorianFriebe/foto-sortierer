@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ablage::ausgabe::{self, Bild, Umgebung, abgleichen};
 use ablage::stand::{Ablage, Fremd, Was, datei::Fehler};
-use kern::auswahl::{Auswahl, AuswahlId};
+use kern::auswahl::{Auswahl, AuswahlId, FotoId};
 use kern::einstellungen::Einstellungen;
 
 use super::werkstatt::Werkstatt;
@@ -28,6 +28,8 @@ const KOPIE: Duration = Duration::from_secs(30);
 pub(super) struct Abgleich {
     pub auswahl: Auswahl,
     pub bilder: Vec<Bild>,
+    /// Fotos mit Ja, die nicht mehr zur Auswahl gehören
+    pub raus: BTreeSet<FotoId>,
     pub neu_zaehlen: bool,
     /// Manche Aufnahmezeit kommt noch. Durchgezählt wird erst danach, sonst stimmt die Reihenfolge
     /// nicht.
@@ -59,6 +61,9 @@ struct Merker {
     /// Zuletzt aufgehobene Stände und wo sie liegen. Bis die Oberfläche geantwortet hat, kann
     /// derselbe noch einmal auffallen.
     aufgehoben: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
+    /// Neuere Stände aus dem Zielordner und wo der eigene ältere dafür aufgehoben ist. Ob es mit
+    /// dem neueren weitergeht, entscheidet erst die Oberfläche.
+    vorsorglich: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
 }
 
 enum Posten {
@@ -411,6 +416,7 @@ impl<W: Werkstatt> Schreiber<W> {
                 let Abgleich {
                     auswahl,
                     bilder,
+                    raus,
                     neu_zaehlen,
                     zeiten_fehlen,
                 } = *abgleich;
@@ -432,7 +438,7 @@ impl<W: Werkstatt> Schreiber<W> {
                     gleichzeitig: self.gleichzeitig,
                 };
                 let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
-                let mut ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                let mut ergebnis = abgleichen(&auswahl, &bilder, &raus, zaehlen, &umgebung);
                 if let Some(ausgabe::Fehler::Fremd(fremd)) = ergebnis.fehler {
                     match self.klaeren(merker, &auswahl, fremd) {
                         Ok(frage) => return Some(frage),
@@ -467,9 +473,22 @@ impl<W: Werkstatt> Schreiber<W> {
         fremd: Fremd,
     ) -> Result<Ergebnis, Fehler> {
         let (stand, sicherung, abweichend) = match fremd {
-            Fremd::Neuer(dort) => (dort, self.aufheben(merker, hier)?, false),
+            Fremd::Neuer(dort) => {
+                let sicherung = self.aufheben(merker, hier)?;
+                let neu = (dort.clone(), sicherung.clone());
+                merker.vorsorglich.insert(hier.id.clone(), neu);
+                (dort, sicherung, false)
+            }
             Fremd::Anders(dort) => {
                 let sicherung = self.aufheben(merker, &dort)?;
+                // Inzwischen wurde hier weiter entschieden, der neuere hat den eigenen nie ersetzt.
+                // Dessen Sicherung ist überzählig: Was darin steht, steckt in beiden Ständen.
+                if let Some((neuer, ort)) = merker.vorsorglich.remove(&hier.id)
+                    && !hier.enthaelt(&neuer)
+                    && ort != sicherung
+                {
+                    self.ablage.sicherung_ablegen(&ort)?;
+                }
                 (dort, sicherung, true)
             }
         };

@@ -16,6 +16,7 @@ use crate::{
     ansicht::{
         Blatt,
         aussuchen::{Flaechen, zuschnitt_flaeche},
+        einfuehrung,
     },
     bewegung::{Bewegung, Uebergang},
 };
@@ -37,7 +38,7 @@ impl Merk {
         flaeche: Rect,
     ) -> f32 {
         let (z, ctx) = (blatt.z, ui.ctx());
-        if z.einstellungen_offen.is_some() || !z.einstellungen.einfuehrung_gesehen {
+        if z.einstellungen_offen.is_some() || einfuehrung::offen(z) {
             self.gesten.verwerfen();
             return 0.0;
         }

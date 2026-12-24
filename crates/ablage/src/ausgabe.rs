@@ -111,17 +111,22 @@ const RESERVE: u64 = 4 << 20;
 /// Gleicht den Zielordner an. `bilder` sind die bekannten Fotos der Auswahl. Ist ein Foto mit Ja
 /// nicht dabei, etwa weil sein Ordner gerade fehlt, bleibt sein fertiges Bild, wie es ist.
 ///
+/// `raus` sind Fotos mit Ja, die sicher nicht mehr zur Auswahl gehören, siehe
+/// [`Zustand::ausgeschlossen`](kern::zustand::Zustand::ausgeschlossen). Ihre Bilder kommen in den
+/// Papierkorb und zurück, sobald die Fotos wieder dabei sind.
+///
 /// Darf nur einmal gleichzeitig laufen, auch nicht neben dem Sichern der Kopie.
 pub fn abgleichen(
     auswahl: &Auswahl,
     bilder: &[Bild],
+    raus: &BTreeSet<FotoId>,
     neu_zaehlen: bool,
     umgebung: &Umgebung,
 ) -> Ergebnis {
     let halt = &mut || Ok(());
     let kennungen = Zielkennungen::von(auswahl);
     if kennungen.gleich() {
-        return mit_halt(auswahl, bilder, neu_zaehlen, umgebung, halt);
+        return mit_halt(auswahl, bilder, raus, neu_zaehlen, umgebung, halt);
     }
     // Der Zielordner führt umgezogene Fotos weiter unter ihrer früheren Kennung. So bleiben ihre
     // Bilder liegen, und die Liste passt zu jedem Stand, auch wenn sich der neue nicht sichern ließ.
@@ -134,13 +139,15 @@ pub fn abgleichen(
     for bild in &mut bilder {
         bild.info.id = kennungen.im_ziel(&bild.info.id).clone();
     }
-    mit_halt(&auswahl, &bilder, neu_zaehlen, umgebung, halt)
+    let raus = raus.iter().map(|f| kennungen.im_ziel(f).clone()).collect();
+    mit_halt(&auswahl, &bilder, &raus, neu_zaehlen, umgebung, halt)
 }
 
 /// `halt` läuft vor jedem Schreiben. Tests brechen damit an jeder Stelle ab.
 fn mit_halt(
     auswahl: &Auswahl,
     bilder: &[Bild],
+    raus: &BTreeSet<FotoId>,
     neu_zaehlen: bool,
     umgebung: &Umgebung,
     halt: &mut dyn FnMut() -> io::Result<()>,
@@ -158,6 +165,7 @@ fn mit_halt(
     };
     let mut lauf = Lauf {
         auswahl,
+        raus,
         umgebung,
         ergebnis: &mut ergebnis,
     };
@@ -200,6 +208,7 @@ struct Soll<'a> {
 
 struct Lauf<'a> {
     auswahl: &'a Auswahl,
+    raus: &'a BTreeSet<FotoId>,
     umgebung: &'a Umgebung<'a>,
     ergebnis: &'a mut Ergebnis,
 }
@@ -240,7 +249,7 @@ impl Lauf<'_> {
                 .filter(|(_, d)| {
                     let stand = self.auswahl.fotos.get(&d.foto);
                     !stand.is_some_and(|s| match s.entscheidung {
-                        Some(e) => e == Entscheidung::Ja,
+                        Some(e) => e == Entscheidung::Ja && !self.raus.contains(&d.foto),
                         None => s.bleibt,
                     })
                 })
