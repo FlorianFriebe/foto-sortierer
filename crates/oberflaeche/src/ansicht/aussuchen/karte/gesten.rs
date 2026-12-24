@@ -49,6 +49,7 @@ impl Merk {
         } else {
             let offen = Zustand {
                 werkzeug: Some(Werkzeug::Zuschnitt),
+                vollansicht: z.vollansicht,
                 ..Zustand::neu(z.einstellungen.clone(), Vec::new(), z.jetzt)
             };
             Flaechen::neu(&offen, ctx.content_rect()).foto
@@ -77,13 +78,20 @@ impl Merk {
         } else {
             64.0
         };
+        // Ohne untere Leiste gehört auch der Rand darunter zum Foto
+        let ohne_leiste = matches!(z.werkzeug, None | Some(Werkzeug::Zuschnitt));
+        let ende = if z.vollansicht && ohne_leiste {
+            f32::INFINITY
+        } else {
+            flaeche.bottom()
+        };
         let ebene = ui.layer_id();
         let bereich = |ort: Pos2| {
             if ctx.layer_id_at(ort).is_some_and(|oben| oben != ebene) {
                 Bereich::Sonst
             } else if vorschau.contains(ort) && z.werkzeug.is_none() && !z.vollansicht {
                 Bereich::Vorschauleiste
-            } else if ort.y > kopf && ort.y < flaeche.bottom() {
+            } else if ort.y > kopf && ort.y < ende {
                 Bereich::Foto
             } else {
                 Bereich::Sonst
