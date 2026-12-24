@@ -352,6 +352,11 @@ impl Ablage {
             .map_err(|e| Fehler::Datei(pfad, e))
     }
 
+    /// Nimmt eine überzählige Sicherung weg. Sie kommt in den eigenen Papierkorb.
+    pub fn sicherung_ablegen(&self, ort: &Path) -> Result<(), Fehler> {
+        datei::verschieben(ort, &self.orte.abgelegt()).map_err(|e| Fehler::Datei(ort.into(), e))
+    }
+
     /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
     fn aus_abgelegt(&self, id: &AuswahlId) -> Option<Auswahl> {
         for zusatz in [None, Some("neu"), Some("vorher")] {
