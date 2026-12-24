@@ -67,7 +67,7 @@ fn auswahl<'a>(alles: &'a Uebernahme, name: &str) -> &'a Auswahl {
 
 fn foto<'a>(a: &'a Auswahl, name: &str) -> &'a FotoStand {
     let hier = |id: &str| id.to_lowercase().contains(&name.to_lowercase());
-    let (_, stand) = a.fotos.iter().find(|(id, _)| hier(&id.als_text())).unwrap();
+    let (_, stand) = a.fotos.iter().find(|(id, _)| hier(id.als_text())).unwrap();
     stand
 }
 

@@ -83,6 +83,7 @@ fn uebernehmen_weitermachen_neu_starten_und_noch_einmal() {
     }
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     t.geladen();
+    t.einfuehrung_ueberspringen();
     assert_eq!(t.aktuell(), "IMG_05", "dort wurde pausiert");
     assert_eq!(entschieden(t.a()), (4, 3));
     t.schuss("weitermachen");
@@ -171,6 +172,8 @@ fn alter_zielordner_wird_abgelehnt() {
     assert_eq!(t.z().ansicht, Ansicht::Ordner);
     t.klick("zort");
     t.klick("los");
+    t.geladen();
+    t.einfuehrung_ueberspringen();
     let satz = abgelehnt(&alt);
     t.bis("Meldung", |t| t.sichtbar(&satz));
     t.schuss("alter-zielordner");

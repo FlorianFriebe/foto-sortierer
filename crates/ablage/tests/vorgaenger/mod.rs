@@ -49,8 +49,11 @@ fn schreiben(pfad: &Path, inhalt: impl AsRef<[u8]>) {
     fs::write(pfad, inhalt).unwrap();
 }
 
-/// Legt alles an. `foto` schreibt ein Bild dieser Größe.
-pub fn anlegen(wurzel: &Path, foto: &dyn Fn(&Path, &str, (u32, u32))) {
+/// Schreibt ein Bild dieser Größe in den Ordner.
+pub type FotoSchreiben<'a> = &'a dyn Fn(&Path, &str, (u32, u32));
+
+/// Legt alles an.
+pub fn anlegen(wurzel: &Path, foto: FotoSchreiben<'_>) {
     let ort = wurzel.to_string_lossy().into_owned();
     // In JSON steht jeder Schrägstrich doppelt, in den Einstellungen steckt RON in RON.
     let json = |text: &str| text.replace(r"Q:\\E45", &ort.replace('\\', r"\\"));
