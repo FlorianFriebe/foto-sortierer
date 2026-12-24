@@ -5,7 +5,7 @@ use kern::auswahl::Entscheidung;
 
 use super::{
     Schrift, Stand, fokusring, gefaerbt, gerundet,
-    knopf::{taste_in, tastenbreite},
+    knopf::{Tastengroesse, taste_in, tastenbreite},
     mit_hinweis, taster,
 };
 use crate::{
@@ -106,7 +106,7 @@ impl Widget for Entscheidungsknopf<'_> {
             LUFT + schrift.breite(ui, name)
         };
         let taste = self.taste.filter(|_| tasten);
-        let taste = taste.map(|t| (t, LUFT + tastenbreite(ui, t, false)));
+        let taste = taste.map(|t| (t, LUFT + tastenbreite(ui, t, Tastengroesse::Normal)));
         // Eine selbst vergebene Taste kann zu lang sein
         let taste = taste.filter(|(_, b)| b + SYMBOL + wort + 2.0 * LUFT <= self.breite);
         let neben = taste.map_or(0.0, |(_, breite)| breite);
@@ -145,7 +145,8 @@ impl Widget for Entscheidungsknopf<'_> {
                 x - breite
             };
             let ort = pos2(x, mitte);
-            taste_in(ui, maler, ort, Align2::LEFT_CENTER, taste, false, vorn);
+            let groesse = Tastengroesse::Normal;
+            taste_in(ui, maler, ort, Align2::LEFT_CENTER, taste, groesse, vorn);
         }
         if stand.tastatur {
             fokusring(ui, lage, ecken, 2.0);
