@@ -176,6 +176,21 @@ pub struct Ansehen {
     pub mit_hinweis: BTreeSet<FotoId>,
 }
 
+/// Fertige Bilder werden gerade an einen anderen Ort kopiert (S6, S52). Das geht weiter, auch wenn
+/// die Ansicht wechselt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Export {
+    pub auswahl: AuswahlId,
+    pub fotos: Vec<FotoId>,
+    pub ort: PathBuf,
+    /// so viele sind durch
+    pub fertig: usize,
+    /// Die letzten Bilder entstehen noch im Zielordner, kopiert ist noch nichts.
+    pub wartet: bool,
+    /// „Abbrechen“ ist gedrückt, das Bild in Arbeit kommt noch an
+    pub bricht_ab: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Zahlen {
     pub gesamt: usize,
@@ -273,6 +288,7 @@ pub struct Zustand {
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
+    pub export: Option<Export>,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
     /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
@@ -301,6 +317,7 @@ impl Zustand {
             vollbild: false,
             vergleich: None,
             ansehen: Ansehen::default(),
+            export: None,
             einstellungen_offen: None,
             jetzt,
             lauf: format!("{:016x}", zufall()),

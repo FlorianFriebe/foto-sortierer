@@ -129,6 +129,14 @@ impl Lauf<'_> {
             Meldung::BilderMitHinweis(fotos) => {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
+            Meldung::ExportWartet { bereit } => self.export_schreiben(bereit),
+            Meldung::ExportLaeuft(fertig) => self.export_laeuft(fertig),
+            Meldung::ExportFertig {
+                bilder,
+                fehlend,
+                abgebrochen,
+                fehler,
+            } => self.export_fertig(bilder, fehlend, abgebrochen, fehler),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }
     }
