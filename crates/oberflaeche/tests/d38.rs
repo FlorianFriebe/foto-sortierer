@@ -683,3 +683,24 @@ fn jedes_bauteil_hat_einen_namen() {
         assert!(knoepfe >= 5 * 3 + 3);
     }
 }
+
+/// Beim Öffnen kommen die Bilder aus dem Stapel, beim Bearbeiten und Entfernen fliegt ihres.
+#[test]
+fn bilder_fliegen_an_ihren_platz() {
+    let mut t = Test::neu("aussuchen");
+    t.taste(Key::G, OHNE);
+    assert!(t.p.fenster.fluege.laeuft(), "aus dem Stapel");
+    assert!(t.p.lage("gross:0").is_none(), "nicht doppelt zu sehen");
+    t.ruhen();
+    assert!(!t.p.fenster.fluege.laeuft());
+    assert!(t.p.lage("gross:0").is_some());
+
+    t.klick_mit("raus:0", OHNE);
+    assert!(t.p.fenster.fluege.laeuft(), "fällt weg");
+    t.ruhen();
+    assert!(!t.p.fenster.fluege.laeuft());
+
+    t.klick_mit("nach:0", OHNE);
+    assert_eq!(t.p.z.ansicht, Ansicht::Aussuchen);
+    assert!(t.p.fenster.fluege.laeuft(), "auf die Bühne");
+}
