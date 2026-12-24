@@ -754,16 +754,25 @@ fn fuenftausend_fotos_bleiben_schnell() {
     assert!(je_foto.as_millis() < 100);
 }
 
+/// Ein geladenes Foto hat seinen Vorschlag schon. Ohne schlauen Ausschnitt gilt gleich die Mitte.
 #[test]
 fn ja_haelt_fest_was_zu_sehen_war() {
-    let mut t = Test::gestartet();
-    let foto = t.a().aktuell.clone().unwrap();
-    t.ja();
-    let vorher = t.z.bearbeitung(t.a(), &foto);
-    let mut info = t.z.foto(&foto).unwrap().clone();
-    info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.1, 0.9]));
-    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
-    assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+    for schlau in [true, false] {
+        let mut t = Test::gestartet();
+        t.z.einstellungen.bedienung.schlauer_ausschnitt = schlau;
+        let foto = t.a().aktuell.clone().unwrap();
+        let mut info = t.z.foto(&foto).unwrap().clone();
+        if schlau {
+            info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.3, 0.4]));
+            t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+        }
+        t.ja();
+        let vorher = t.z.bearbeitung(t.a(), &foto);
+        assert_eq!(vorher.mitte, if schlau { [0.3, 0.4] } else { [0.5; 2] });
+        info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.1, 0.9]));
+        t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
+        assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+    }
 }
 
 /// Sonst entsteht das fertige Bild zweimal, und das erste landet im Papierkorb des Zielordners.

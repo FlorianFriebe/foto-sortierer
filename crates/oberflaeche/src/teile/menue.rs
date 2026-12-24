@@ -120,7 +120,7 @@ pub fn zeigen(ui: &Ui, bauteil: &Response, punkte: &[Menuepunkt<'_>]) -> Option<
 
 /// Tasten in einer aufgeklappten Liste. Zuerst liegt die Tastatur auf der Zeile `beginn`.
 /// Mit Tab geht es im Kreis, damit sie nicht hinter das Aufgeklappte gerät.
-pub(super) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
+pub(crate) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
     // Beim Zugehen nimmt die Liste nichts mehr an
     if zeilen.is_empty() || !ui.is_enabled() {
         return;
@@ -162,7 +162,7 @@ pub(super) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
     }
 }
 
-fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Response {
+pub(crate) fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let breite = ui.available_width();
     let text_links = 12.0 + SYMBOL + 10.0;

@@ -29,6 +29,19 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Aussuchen: wischen, ziehen oder tippen für Ja und Nein, das nächste Foto liegt schon dahinter, Rückgängig ohne Grenze, leiser Ton auf Wunsch
 - Untere Leiste: Rückgängig, Drehen, Quer oder Hochkant, Nein, Ja und die drei Werkzeuge, mit Tastenhinweisen. Sie wächst weich nach oben, wenn du ein Werkzeug öffnest
 - Ein Ordner, der auf die `.exe` gezogen wird, öffnet sich gleich zum Aussuchen; ein bekannter Ordner geht dort weiter, wo du aufgehört hast
+- Startseite: Alle Auswahlen stehen als Karten mit Fortschritt da, ein Klick macht beim selben Foto weiter. Umbenennen und aus der Liste nehmen geht über das Kartenmenü, auch rückgängig. Fehlt ein Ordner, hilft „Ordner suchen“
+- Ordner wählen: hinzufügen oder aus dem Explorer ins Fenster ziehen, per Klick an- und abwählen, per Doppelklick allein starten. Halten mit der rechten Maustaste zeigt die Fotos groß
+- Im Kachelmenü siehst du abgelehnte Fotos noch einmal, fängst ganz von vorn an oder nimmst den Ordner aus der Liste
+- Zeitraum: alle Fotos, letztes Jahr, ein Jahr, ein Monat oder eigene Daten, auch durch Tippen und Ziehen auf den Säulen je Monat
+- Auswahl und Rahmen: Name, Zielmenge, nur quer oder nur hochkant, fünf fertige Rahmen und eigene Maße zum Merken
+- Ablage und Qualität: Zielordner, getrennte Ordner für Quer und Hochkant, Dateiname aus sieben Bausteinen mit Vorschau, JPEG-Qualität mit geschätzter Größe und Höchstgröße
+- Ist der Zielordner voll, gesperrt oder nicht da, bleibt eine Meldung stehen. „Noch einmal“ holt fehlende Bilder nach
+- Vorschauleiste unter dem Foto: rollen, zu einem Foto springen, neu entscheiden, Höhe ändern oder einklappen. Halten mit der rechten Maustaste zeigt ein Foto groß
+- Zähler mit Bilderstapel und Ring zur Zielmenge, dazu eine Ordnerliste mit Fortschritt, Zielmenge und Ort
+- Hinweise am Foto: fast gleiche Fotos, leicht verwackelt, schon behalten, zu klein, kein Aufnahmedatum
+- Im Zielordner liegt immer nur, was gerade zur Auswahl gehört. Grenzt du sie ein, wandern die übrigen Bilder in `.papierkorb` und kommen von selbst zurück, wenn du die Fotos wieder dazunimmst
+- Liegt im Zielordner ein neuerer Stand derselben Auswahl, geht es mit ihm weiter. Passen beide nicht zusammen, gilt der auf diesem PC, und der andere bleibt als Sicherung erhalten
+- Nach dem letzten Foto öffnet ein Knopf den Ordner mit den fertigen Bildern. Was in der Testversion noch fehlt, sagt beim Anklicken Bescheid
 
 ### Entfallen
 

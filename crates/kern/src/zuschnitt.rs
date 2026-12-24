@@ -166,6 +166,36 @@ impl Zuschnitt {
         ]
     }
 
+    /// Wie [`Self::verschoben`], für einen Schritt mit der Taste. Auch ein kleiner Schritt kommt von
+    /// der Mitte weg, und wer über sie hinausginge, hält dort an.
+    pub fn schritt(&self, start: [f32; 2], um: [f32; 2]) -> [f32; 2] {
+        let achse = |start: f32, um: f32, groesse: f32| {
+            let frei = 1.0 - groesse;
+            if frei <= 0.001 {
+                return start;
+            }
+            let neu = begrenzt(start + um / frei, 0.0, 1.0, start);
+            if (start - 0.5) * (neu - 0.5) < 0.0 {
+                0.5
+            } else {
+                neu
+            }
+        };
+        [
+            achse(start[0], um[0], self.breite),
+            achse(start[1], um[1], self.hoehe),
+        ]
+    }
+
+    /// Derselbe Ausschnitt, um diesen Faktor stärker vergrößert. „Ganz“ hat keinen Zoom.
+    pub fn gezoomt(mut self, faktor: f32) -> Self {
+        if !self.ganz && faktor.is_finite() && faktor > 0.0 {
+            self.breite = (self.breite / faktor).min(1.0);
+            self.hoehe = (self.hoehe / faktor).min(1.0);
+        }
+        self
+    }
+
     /// [`Bearbeitung::mitte`], mit der dieser Punkt des gedrehten Fotos möglichst mittig liegt.
     pub fn mitte_auf(&self, punkt: [f32; 2]) -> [f32; 2] {
         let achse = |punkt: f32, groesse: f32| {
