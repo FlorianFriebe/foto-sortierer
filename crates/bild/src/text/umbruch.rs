@@ -29,22 +29,34 @@ struct Setzkasten {
 
 static SETZKASTEN: LazyLock<Mutex<Setzkasten>> = LazyLock::new(|| {
     let mut schriften = FontContext::new();
-    let daten: [&'static [u8]; 4] = [
-        include_bytes!("../../schriften/Inter.ttf"),
-        include_bytes!("../../schriften/PlayfairDisplay.ttf"),
-        include_bytes!("../../schriften/Caveat.ttf"),
-        include_bytes!("../../schriften/Oswald.ttf"),
-    ];
-    for schrift in daten {
+    for art in [
+        Schriftart::Klar,
+        Schriftart::Elegant,
+        Schriftart::Handschrift,
+        Schriftart::Schmal,
+    ] {
+        let (daten, _) = schriftdatei(art);
         schriften
             .collection
-            .register_fonts(Blob::from(schrift.to_vec()), None);
+            .register_fonts(Blob::from(daten.to_vec()), None);
     }
     Mutex::new(Setzkasten {
         schriften,
         satz: LayoutContext::new(),
     })
 });
+
+/// Datei mit allen Stärken und die Stärke, in der die Schrift auf dem Foto steht. Damit zeigt die
+/// Liste der Schriften jede so, wie sie aussehen wird.
+pub fn schriftdatei(art: Schriftart) -> (&'static [u8], f32) {
+    let daten: &'static [u8] = match art {
+        Schriftart::Klar => include_bytes!("../../schriften/Inter.ttf"),
+        Schriftart::Elegant => include_bytes!("../../schriften/PlayfairDisplay.ttf"),
+        Schriftart::Handschrift => include_bytes!("../../schriften/Caveat.ttf"),
+        Schriftart::Schmal => include_bytes!("../../schriften/Oswald.ttf"),
+    };
+    (daten, schnitt(art).1)
+}
 
 /// Name und Stärke. Oswald gibt es im Design nur halbfett, der Browser macht es künstlich fetter.
 fn schnitt(art: Schriftart) -> (&'static str, f32) {

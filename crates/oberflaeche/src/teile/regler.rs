@@ -3,9 +3,11 @@
 use std::ops::RangeInclusive;
 
 use egui::{
-    Align, CursorIcon, EventFilter, Key, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo,
-    accesskit::Action, pos2, vec2,
+    Align, Context, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, Widget,
+    WidgetInfo, accesskit::Action, pos2, vec2,
 };
+
+use kern::auswahl::FotoId;
 
 use super::{
     Schrift, Stand,
@@ -132,6 +134,24 @@ pub struct Regler<'a> {
     art: Reglerart,
 }
 
+fn gewaehlt() -> Id {
+    Id::unique("regler::gewaehlt")
+}
+
+/// Vor dem Zeichnen: Kommt ein anderes Foto, ist kein Regler mehr gewählt. Sonst verstellte ein
+/// Pfeil dort das Licht, statt Ja oder Nein zu heißen.
+pub(crate) fn beim_foto_loslassen(ctx: &Context, foto: Option<&FotoId>) {
+    let merker = Id::unique("regler::foto");
+    let vorher: Option<Option<FotoId>> = ctx.data(|d| d.get_temp(merker));
+    if vorher.as_ref().is_some_and(|v| v.as_ref() == foto) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(merker, foto.cloned()));
+    if let Some(regler) = ctx.data(|d| d.get_temp::<Id>(gewaehlt())) {
+        ctx.memory_mut(|m| m.surrender_focus(regler));
+    }
+}
+
 impl<'a> Regler<'a> {
     pub fn neu(
         teil: &'a str,
@@ -245,8 +265,16 @@ impl<'a> Regler<'a> {
         let im_feld = matches!(self.art, Reglerart::Leiste | Reglerart::Schmal);
         let stand = Stand::von(ui.ctx(), antwort);
         if antwort.is_pointer_button_down_on() {
-            // Danach lässt er sich mit den Pfeiltasten genauer stellen
-            antwort.request_focus();
+            if im_feld {
+                // In der Leiste unter dem Foto heißen → und ← danach wieder Ja und Nein
+                antwort.surrender_focus();
+            } else {
+                // Danach lässt er sich mit den Pfeiltasten genauer stellen
+                antwort.request_focus();
+            }
+        }
+        if antwort.has_focus() {
+            ui.data_mut(|d| d.insert_temp(gewaehlt(), antwort.id));
         }
         let ring = stand.tastatur;
         let maler = ui.painter();

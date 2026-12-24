@@ -105,6 +105,11 @@ impl Fluege {
         self.orte.insert(name.to_owned(), lage);
     }
 
+    /// Übernimmt, was inzwischen anderswo gemerkt wurde.
+    pub(crate) fn dazu(&mut self, andere: Self) {
+        self.orte.extend(andere.orte);
+    }
+
     /// Wo ein Foto in der Ansicht davor lag. Nur im ersten Bild danach.
     pub fn vorher(&self, name: &str) -> Option<Rect> {
         self.vorher.get(name).copied()

@@ -85,7 +85,7 @@ fn bilder<'a>(z: &'a Zustand, a: &'a Auswahl) -> Vec<Bild<'a>> {
         .filter(|f| !schon_welche || ja(f))
         .filter_map(|info| {
             let o = ordner.get(&info.id)?;
-            let bearbeitung = a.fotos.get(&info.id).and_then(|s| s.bearbeitung.as_ref());
+            let bearbeitung = a.fotos.get(&info.id).and_then(|s| s.zugeschnitten_als());
             Some(Bild {
                 info,
                 hochkant: bearbeitung.map_or(info.hochkant(), |b| b.lage == Lage::Hochkant),

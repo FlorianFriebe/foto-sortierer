@@ -87,7 +87,14 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let antwort = hier(ui, knopf, mit_farbe, |ui| {
         farbknopf(ui, knopf, gilt.hintergrundfarbe)
     });
-    if let Some(farbe) = farbwahl(ui, blatt, &antwort, spalte, gilt.hintergrundfarbe) {
+    if let Some(farbe) = farbwahl(
+        ui,
+        blatt,
+        &antwort,
+        spalte,
+        "Farbe dahinter",
+        gilt.hintergrundfarbe,
+    ) {
         neu.hintergrundfarbe = farbe;
     }
 

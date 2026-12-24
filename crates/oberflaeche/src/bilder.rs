@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::{Context, ImageData, TextureHandle, TextureOptions, load::SizedTexture};
-use kern::auswahl::FotoId;
+use kern::auswahl::{Farbe, FotoId};
 
 /// Welches Bild eines Fotos gemeint ist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -53,6 +53,8 @@ pub struct Bilder {
     gleiches: Option<(FotoId, FotoId)>,
     /// das schärfste der Fotos, die gerade verglichen werden
     schaerfstes: Option<FotoId>,
+    /// die häufigsten Farben eines Fotos
+    farben: Option<(FotoId, Vec<Farbe>)>,
 }
 
 impl Bilder {
@@ -121,6 +123,17 @@ impl Bilder {
     /// `None`, solange das nicht feststeht oder keins heraussticht.
     pub fn schaerfstes_setzen(&mut self, foto: Option<FotoId>) {
         self.schaerfstes = foto;
+    }
+
+    /// Die häufigsten Farben eines Fotos, für die Farbauswahl. Bekannt sind sie nur für das Foto,
+    /// das gerade dran ist, und nur, solange am Text gearbeitet wird.
+    pub fn farben(&self, foto: &FotoId) -> Option<&[Farbe]> {
+        let (hier, farben) = self.farben.as_ref()?;
+        (hier == foto).then_some(farben.as_slice())
+    }
+
+    pub fn farben_setzen(&mut self, foto: &FotoId, farben: Vec<Farbe>) {
+        self.farben = Some((foto.clone(), farben));
     }
 
     /// Legt ein Bild ab. Ein vorhandenes wird ohne Flackern ersetzt.

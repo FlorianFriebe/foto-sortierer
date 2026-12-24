@@ -42,6 +42,14 @@ const FOTOS: [Eintrag; 14] = [
     (3, "schnee", 2530, (2025, 12, 26)),
 ];
 
+/// Farben des Fotos „nebel“, wie sie die Vorlage nennt. Wie sie entstehen, prüft `bild`.
+pub const FARBEN: [[u8; 3]; 4] = [
+    [0xae, 0x8c, 0x93],
+    [0x13, 0x1a, 0x2d],
+    [0x56, 0x54, 0x75],
+    [0xea, 0xcf, 0xb1],
+];
+
 const NOTIZ: &str =
     "Unser erster Tag auf der Insel. Wir sind früh los und haben am Hafen gefrühstückt.";
 
@@ -192,6 +200,10 @@ pub fn texte_nachladen(ctx: &Context, z: &Zustand, bilder: &mut Bilder) -> bool 
 
     let vorn = z.aktuell().cloned();
     let danach = z.aktiv().and_then(|a| z.naechstes(a, vorn.as_ref()));
+    let nebel = foto(7).id;
+    if vorn.as_ref() == Some(&nebel) && bilder.farben(&nebel).is_none() {
+        bilder.farben_setzen(&nebel, FARBEN.to_vec());
+    }
     let mut neu = false;
     for id in vorn.into_iter().chain(danach) {
         if bilder.da(&id, Fassung::Text) {

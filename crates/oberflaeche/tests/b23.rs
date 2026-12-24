@@ -10,7 +10,7 @@ use kern::{
     einstellungen::Uebergaenge,
     zustand::Ansicht,
 };
-use oberflaeche::kennung::aufgezeichnet;
+use oberflaeche::{kennung::aufgezeichnet, schliessen::Anlass};
 use programm::{MITTE, Programm, knopf, taste};
 
 use Baustein::{Datum, EigenerName, Nummer, Ordner, Originalname, Ort, Uhrzeit};
@@ -349,7 +349,7 @@ fn nachfrage_beim_schliessen_geht_vor_die_meldung() {
     let meldung = p.lage("toast bar").unwrap();
     let dahinter = meldung.right_center() - egui::vec2(30.0, 0.0);
     p.fenster
-        .schliessen_nachfragen("Der Datenträger antwortet nicht.".into());
+        .schliessen_nachfragen(Anlass::Stand("Der Datenträger antwortet nicht.".into()));
     warten(&mut p);
     p.bild(16.0, vec![Event::PointerMoved(dahinter)]);
     p.bild(16.0, vec![knopf(dahinter, true)]);

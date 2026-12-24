@@ -28,7 +28,7 @@ use wechsel::Stand;
 use super::text::{aufdruck_melden, platz::vorn_merken};
 use crate::{
     Aussehen,
-    ansicht::{Blatt, an},
+    ansicht::{Blatt, an, ansehen::BEARBEITEN},
     bewegung::{Bewegbar, Bewegung, Kurve, Takt, Uebergang},
     bilder::Fassung,
     eingabe::Leser,
@@ -433,7 +433,10 @@ impl Merk {
             },
             ecken: fertig::ecken(z),
         });
-        if let (Some((von, neigung)), Some(bild)) = (self.zurueck.take(), fertiges) {
+        // Zum Bearbeiten kommt es aus der Übersicht aller Bilder
+        let aus_uebersicht = blatt.fluege.vorher(BEARBEITEN).map(|von| (von, 0.0));
+        let zurueck = aus_uebersicht.or(self.zurueck.take());
+        if let (Some((von, neigung)), Some(bild)) = (zurueck, fertiges) {
             let ende = |drehung, ecken| Ende {
                 drehung,
                 deckkraft: 1.0,

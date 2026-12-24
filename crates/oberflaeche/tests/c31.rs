@@ -259,6 +259,51 @@ fn regler_gehen_mit_tasten_und_eintippen() {
     );
 }
 
+/// Nach dem Ziehen gelten → und ← wieder für das Foto (Design, Tasten).
+#[test]
+fn nach_dem_ziehen_entscheiden_die_pfeile() {
+    let mut f = Fall::neu();
+    for (taste, entscheidung) in [
+        (Key::ArrowRight, Entscheidung::Ja),
+        (Key::ArrowLeft, Entscheidung::Nein),
+    ] {
+        let foto = f.p.aktuell();
+        let bahn = f.ort("hell");
+        f.bild(vec![Event::PointerMoved(stelle(bahn, 0.0))]);
+        f.bild(vec![knopf(stelle(bahn, 0.0), true)]);
+        f.bild(vec![Event::PointerMoved(stelle(bahn, 20.0))]);
+        f.bild(vec![knopf(stelle(bahn, 20.0), false)]);
+        f.bild(vec![Event::PointerMoved(MITTE)]);
+        f.taste(taste);
+        f.ruhen();
+        assert_eq!(f.von(&foto).licht.hell, 20, "{taste:?}");
+        assert_eq!(f.p.auswahl().entscheidung(&foto), Some(entscheidung));
+        assert_ne!(f.p.aktuell(), foto);
+    }
+}
+
+/// Mit Tab gewählt stellen die Pfeile den Regler, aber nur bei diesem Foto.
+#[test]
+fn beim_naechsten_foto_ist_kein_regler_mehr_gewaehlt() {
+    let mut f = Fall::neu();
+    let erstes = f.p.aktuell();
+    f.mit_tab("hell");
+    f.taste(Key::ArrowRight);
+    f.taste(Key::ArrowRight);
+    assert_eq!(f.licht().hell, 2);
+    assert_eq!(f.p.aktuell(), erstes);
+
+    f.taste(Key::D);
+    f.ruhen();
+    let zweites = f.p.aktuell();
+    assert_ne!(zweites, erstes);
+    f.taste(Key::ArrowRight);
+    f.ruhen();
+    assert_eq!(f.von(&zweites).licht, Licht::default());
+    assert_eq!(f.p.auswahl().entscheidung(&zweites), Some(Entscheidung::Ja));
+    assert_ne!(f.p.aktuell(), zweites);
+}
+
 /// Wer eine Zahl tippt und gleich „Ja“ klickt, meint noch dieses Foto.
 #[test]
 fn getipptes_gilt_auch_ohne_enter_fuer_das_richtige_foto() {
