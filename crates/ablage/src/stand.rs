@@ -7,6 +7,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use kern::auswahl::{Auswahl, AuswahlId, FASSUNG, FotoId, Mehr};
 use kern::einstellungen::Einstellungen;
@@ -25,6 +27,8 @@ pub struct Geladen {
     pub auswahlen: Vec<Auswahl>,
     /// Was dabei schiefging, in Worten für den Menschen
     pub meldungen: Vec<String>,
+    /// Gerettete Auswahlen, die sich noch nicht wieder sichern ließen
+    pub ungesichert: Vec<AuswahlId>,
 }
 
 /// Inhalt von `.foto-sortierer.json` im Zielordner. Mehrere Auswahlen können denselben nutzen.
@@ -83,6 +87,98 @@ impl Default for Zielstand {
     }
 }
 
+impl Zielstand {
+    /// Liegt hier ein Stand dieser Auswahl, von dem der eigene nichts weiß?
+    pub fn fremder(&self, auswahl: &Auswahl) -> Option<Fremd> {
+        let dort = serde_json::from_value(self.auswahlen.get(&auswahl.id)?.clone());
+        dort.ok().and_then(|dort| vergleichen(auswahl, dort))
+    }
+}
+
+/// So lange darf der Start insgesamt auf Netzwerkordner warten, wenn der eigene Stand gut ist.
+const NETZ_FRIST: Duration = Duration::from_millis(750);
+
+/// Kopien in den Zielordnern, jede höchstens einmal gelesen.
+#[derive(Default)]
+struct Kopien {
+    gelesen: BTreeMap<PathBuf, Option<Zielstand>>,
+    /// Netzwerkordner, die nicht rechtzeitig antworteten
+    langsam: BTreeSet<PathBuf>,
+    bis: Option<Instant>,
+}
+
+impl Kopien {
+    /// Neuester Stand einer Auswahl aus mehreren Zielordnern. `noetig`: Es gibt keinen anderen,
+    /// dann lohnt sich auch langes Warten.
+    fn neueste(&mut self, ziele: &[&str], id: &AuswahlId, noetig: bool) -> Option<Auswahl> {
+        let mut neueste: Option<Auswahl> = None;
+        for ziel in ziele {
+            if let Some(a) = self.auswahl(ziel, id, noetig)
+                && neueste.as_ref().is_none_or(|n| a.neuer_als(n))
+            {
+                neueste = Some(a);
+            }
+        }
+        neueste
+    }
+
+    fn auswahl(&mut self, ziel: &str, id: &AuswahlId, noetig: bool) -> Option<Auswahl> {
+        if ziel.is_empty() {
+            return None;
+        }
+        let ziel = PathBuf::from(ziel);
+        if !self.gelesen.contains_key(&ziel) {
+            let stand = if noetig || !ist_netz(&ziel) {
+                datei::ansehen(&Orte::kopie(&ziel))
+            } else {
+                self.mit_frist(&ziel)?
+            };
+            self.gelesen.insert(ziel.clone(), stand);
+        }
+        let wert = self.gelesen.get(&ziel)?.as_ref()?.auswahlen.get(id)?;
+        serde_json::from_value(wert.clone()).ok()
+    }
+
+    /// Ein ausgeschaltetes Netzlaufwerk antwortet erst nach vielen Sekunden. So lange soll niemand
+    /// auf das Fenster warten. Den Stand dort schützt später [`Ablage::kopie_sichern`].
+    fn mit_frist(&mut self, ziel: &Path) -> Option<Option<Zielstand>> {
+        if self.langsam.contains(ziel) {
+            return None;
+        }
+        let bis = *self.bis.get_or_insert_with(|| Instant::now() + NETZ_FRIST);
+        let (sender, empfaenger) = channel();
+        let pfad = Orte::kopie(ziel);
+        let faden = std::thread::Builder::new().name("kopie-lesen".into());
+        let gestartet = faden.spawn(move || {
+            // Wartet niemand mehr, ist es zu spät dafür.
+            let _ = sender.send(datei::ansehen(&pfad));
+        });
+        let rest = bis.saturating_duration_since(Instant::now());
+        let gelesen = gestartet
+            .ok()
+            .and_then(|_| empfaenger.recv_timeout(rest).ok());
+        if gelesen.is_none() {
+            self.langsam.insert(ziel.to_owned());
+        }
+        gelesen
+    }
+}
+
+fn ist_netz(pfad: &Path) -> bool {
+    let text = pfad.to_string_lossy();
+    text.starts_with("\\\\") || text.starts_with("//")
+}
+
+/// Im Zielordner liegt ein Stand, von dem der eigene nichts weiß. Ersetzt wird er erst, wenn
+/// geklärt ist, welcher gilt.
+#[derive(Debug, PartialEq)]
+pub enum Fremd {
+    /// Der eigene steckt ganz in ihm.
+    Neuer(Box<Auswahl>),
+    /// Beide haben etwas, was dem anderen fehlt.
+    Anders(Box<Auswahl>),
+}
+
 /// Zugriff auf die gesicherten Dateien.
 #[derive(Debug)]
 pub struct Ablage {
@@ -116,8 +212,9 @@ impl Ablage {
                 ablage.nicht_anfassen(pfad, &e, &mut geladen.meldungen);
             }
         }
+        let mut kopien = Kopien::default();
         for id in ablage.vorhandene(&mut geladen.meldungen) {
-            ablage.auswahl_laden(id, &mut geladen);
+            ablage.auswahl_laden(id, &mut geladen, &mut kopien);
         }
         geladen
             .auswahlen
@@ -130,7 +227,8 @@ impl Ablage {
         self.unangetastet.insert(pfad);
     }
 
-    /// Kennungen aller gesicherten Auswahlen, auch wenn nur noch eine Nebenfassung daliegt.
+    /// Kennungen aller gesicherten Auswahlen, auch wenn nur noch eine Nebenfassung oder eine
+    /// unlesbare Datei daliegt. Was entfernt wurde, bleibt entfernt.
     fn vorhandene(&self, meldungen: &mut Vec<String>) -> BTreeSet<AuswahlId> {
         let ordner = self.orte.auswahlen();
         let eintraege = match fs::read_dir(&ordner) {
@@ -150,89 +248,108 @@ impl Ablage {
                     return None;
                 }
                 let name = pfad.file_stem()?.to_str()?;
-                let id = name
-                    .strip_suffix(".vorher")
-                    .or_else(|| name.strip_suffix(".neu"))
-                    .unwrap_or(name);
-                (!id.contains('.')).then(|| AuswahlId(id.into()))
+                let (id, zusatz) = name.split_once('.').unwrap_or((name, ""));
+                let id = AuswahlId(id.into());
+                match zusatz {
+                    "" | "vorher" | "neu" => Some(id),
+                    // Vielleicht ist der Zielordner mit der Kopie jetzt wieder da.
+                    z if z.starts_with("unlesbar-") => {
+                        self.aus_abgelegt(&id).is_none().then_some(id)
+                    }
+                    _ => None,
+                }
             })
             .collect()
     }
 
-    fn auswahl_laden(&mut self, id: AuswahlId, geladen: &mut Geladen) {
+    fn auswahl_laden(&mut self, id: AuswahlId, geladen: &mut Geladen, kopien: &mut Kopien) {
         let pfad = self.orte.auswahl(&id);
         let gelesen = match datei::lesen::<Auswahl>(&pfad) {
             Ok(gelesen) => gelesen,
             Err(e) => return self.nicht_anfassen(pfad, &e, &mut geladen.meldungen),
         };
-        let ziel = Path::new(&geladen.einstellungen.zielordner);
-        let mut auswahl = match gelesen {
-            Gelesen::Nichts => {
-                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
-                    return;
+        let verloren = gelesen == Gelesen::Verloren;
+        let (lokal, heil, grund) = match gelesen {
+            Gelesen::Nichts => (None, false, "unvollständig"),
+            Gelesen::Da(a) => (Some(a), true, ""),
+            Gelesen::Vorige(a) => (Some(a), false, "beschädigt"),
+            Gelesen::Verloren => (None, false, "beschädigt"),
+        };
+        let lokal = lokal.map(|a| herrichten(a, &id));
+        let mut ziele = vec![geladen.einstellungen.zielordner.as_str()];
+        if let Some(a) = &lokal
+            && a.ablage.ort != ziele[0]
+        {
+            ziele.push(&a.ablage.ort);
+        }
+        let kopie = kopien
+            .neueste(&ziele, &id, !heil)
+            .map(|a| (a, "der Kopie im Zielordner"));
+        // Neben einem guten Stand zählt der Papierkorb nicht, dort liegt nur Entferntes.
+        let abgelegt = (!heil).then(|| self.aus_abgelegt(&id)).flatten();
+        let sicherung = match (kopie, abgelegt.map(|a| (a, "dem Papierkorb"))) {
+            (Some(k), Some(a)) if a.0.neuer_als(&k.0) => Some(a),
+            (Some(k), _) => Some(k),
+            (None, a) => a,
+        };
+        // Hat jeder etwas Eigenes, gilt der von hier. Den anderen hebt später `aufheben` auf.
+        let sicherung = sicherung.filter(|(s, _)| {
+            let nur_dort_mehr = |a: &Auswahl| s.enthaelt(a) && !a.enthaelt(s);
+            lokal.as_ref().is_none_or(nur_dort_mehr)
+        });
+        let (auswahl, meldung) = match (lokal, sicherung) {
+            (Some(a), None) if heil => return geladen.auswahlen.push(a),
+            (Some(a), Some((neuer, _))) if heil => {
+                let text = format!(
+                    "Im Zielordner lag ein neuerer Stand von „{}“, mit dem geht es weiter.",
+                    neuer.name
+                );
+                let rest = match self.aufheben(&a) {
+                    Ok(ort) => format!("Der ältere liegt als Sicherung in {}.", ort.display()),
+                    Err(e) => format!("Der ältere ließ sich nicht als Sicherung ablegen: {e}"),
                 };
-                geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war unvollständig und kommt jetzt aus {woher}.",
+                (neuer, format!("{text} {rest}"))
+            }
+            (_, Some((a, woher))) => {
+                let text = format!(
+                    "Der Stand von „{}“ war {grund} und kommt jetzt aus {woher}.",
                     a.name
-                ));
-                a
+                );
+                (a, text)
             }
-            Gelesen::Da(a) => a,
-            Gelesen::Vorige(a) => {
-                if let Some((neuer, woher)) = self
-                    .aus_sicherung(ziel, &id)
-                    .filter(|(s, _)| s.geaendert > a.geaendert)
-                {
-                    geladen.meldungen.push(format!(
-                        "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
-                        neuer.name
-                    ));
-                    neuer
-                } else {
-                    geladen.meldungen.push(format!(
-                        "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
-                        a.name
-                    ));
-                    a
-                }
+            (Some(a), None) => {
+                let text = format!(
+                    "Der Stand von „{}“ war beschädigt, es geht mit der vorigen Fassung weiter.",
+                    a.name
+                );
+                (a, text)
             }
-            Gelesen::Verloren => {
-                let Some((a, woher)) = self.aus_sicherung(ziel, &id) else {
+            (None, None) => {
+                if verloren {
                     geladen.meldungen.push(format!(
                         "Der Stand einer Auswahl war nicht mehr lesbar. Er liegt noch in {}.",
                         self.orte.auswahlen().display()
                     ));
-                    return;
-                };
-                geladen.meldungen.push(format!(
-                    "Der Stand von „{}“ war beschädigt und kommt jetzt aus {woher}.",
-                    a.name
-                ));
-                a
+                }
+                return;
             }
         };
-        // der Dateiname gilt, auch bei einer von Hand kopierten Datei
-        auswahl.id = id;
-        auswahl.begrenzen();
-        laufwerke_anpassen(
-            &mut auswahl,
-            |ordner| Path::new(ordner).is_dir(),
-            |ziel, id| aus_kopie(Path::new(ziel), id).is_some(),
-        );
+        geladen.meldungen.push(meldung);
+        let auswahl = herrichten(auswahl, &id);
+        // Sofort, denn beim nächsten Start ist der Zielordner vielleicht nicht da.
+        if self.auswahl_sichern(&auswahl).is_err() {
+            geladen.ungesichert.push(id);
+        }
         geladen.auswahlen.push(auswahl);
     }
 
-    /// Vergleicht Kopie im Zielordner und eigenen Papierkorb und nimmt den Stand mit neuerem
-    /// `geaendert`.
-    fn aus_sicherung(&self, ziel: &Path, id: &AuswahlId) -> Option<(Auswahl, &'static str)> {
-        let kopie = aus_kopie(ziel, id);
-        let abgelegt = self.aus_abgelegt(id);
-        match (kopie, abgelegt) {
-            (Some(k), Some(a)) if a.geaendert > k.geaendert => Some((a, "dem Papierkorb")),
-            (Some(k), _) => Some((k, "der Kopie im Zielordner")),
-            (None, Some(a)) => Some((a, "dem Papierkorb")),
-            (None, None) => None,
-        }
+    /// Legt einen Stand neben die gesicherte Auswahl. Dort liest ihn niemand von selbst.
+    pub fn aufheben(&self, auswahl: &Auswahl) -> Result<PathBuf, Fehler> {
+        let pfad = self.orte.auswahl(&auswahl.id);
+        let inhalt = serde_json::to_vec(auswahl).map_err(io::Error::from);
+        inhalt
+            .and_then(|inhalt| datei::daneben(&pfad, "sicherung", &inhalt))
+            .map_err(|e| Fehler::Datei(pfad, e))
     }
 
     /// Abgelegter Stand aus dem eigenen Papierkorb, nur lesend.
@@ -277,22 +394,35 @@ impl Ablage {
     }
 
     /// Legt eine Kopie in den Zielordner. Gibt es den gerade nicht, passiert nichts.
-    pub fn kopie_sichern(&self, auswahl: &Auswahl) -> Result<(), Fehler> {
+    ///
+    /// Liegt dort ein fremder Stand, etwa weil der Zielordner beim Start noch fehlte, bleibt er.
+    pub fn kopie_sichern(&self, auswahl: &Auswahl) -> Result<Option<Fremd>, Fehler> {
         let ziel = Path::new(&auswahl.ablage.ort);
         if auswahl.ablage.ort.is_empty() || !ziel.is_dir() {
-            return Ok(());
+            return Ok(None);
         }
         let pfad = Orte::kopie(ziel);
         let mut stand = match datei::lesen::<Zielstand>(&pfad)? {
             Gelesen::Da(stand) | Gelesen::Vorige(stand) => stand,
             Gelesen::Nichts | Gelesen::Verloren => Zielstand::default(),
         };
+        if let Some(fremd) = stand.fremder(auswahl) {
+            return Ok(Some(fremd));
+        }
+        if let Some(wert) = stand.auswahlen.get(&auswahl.id)
+            && serde_json::from_value::<Auswahl>(wert.clone()).is_err()
+        {
+            let ort = self.orte.auswahl(&auswahl.id);
+            datei::daneben(&ort, "sicherung", wert.to_string().as_bytes())
+                .map_err(|e| Fehler::Datei(ort, e))?;
+        }
         let mut schreiben = || {
             let wert = serde_json::to_value(auswahl)?;
             stand.auswahlen.insert(auswahl.id.clone(), wert);
             datei::schreiben(&pfad, &serde_json::to_vec(&stand)?)
         };
-        schreiben().map_err(|e| Fehler::Datei(pfad.clone(), e))
+        schreiben().map_err(|e| Fehler::Datei(pfad.clone(), e))?;
+        Ok(None)
     }
 
     /// Nimmt eine Auswahl aus der Liste. Ihr Stand kommt in den eigenen Papierkorb.
@@ -301,22 +431,41 @@ impl Ablage {
     }
 }
 
-/// Stand einer Auswahl aus der Kopie im Zielordner.
-fn aus_kopie(ziel: &Path, id: &AuswahlId) -> Option<Auswahl> {
-    if ziel.as_os_str().is_empty() {
+fn vergleichen(hier: &Auswahl, dort: Auswahl) -> Option<Fremd> {
+    if hier.enthaelt(&dort) {
         return None;
     }
-    let inhalt = fs::read(Orte::kopie(ziel)).ok()?;
-    let mut stand: Zielstand = serde_json::from_slice(&inhalt).ok()?;
-    serde_json::from_value(stand.auswahlen.remove(id)?).ok()
+    let mut dort = herrichten(dort, &hier.id);
+    dort.herkunft_festhalten();
+    // Hier wurde er gefunden, egal wie der Ordner auf dem anderen Rechner heißt.
+    dort.ablage.ort.clone_from(&hier.ablage.ort);
+    let dort = Box::new(dort);
+    Some(if dort.enthaelt(hier) {
+        Fremd::Neuer(dort)
+    } else {
+        Fremd::Anders(dort)
+    })
+}
+
+/// Gleicht eine gelesene Auswahl an den Rechner an, wie er jetzt ist.
+fn herrichten(mut auswahl: Auswahl, id: &AuswahlId) -> Auswahl {
+    // der Dateiname gilt, auch bei einer von Hand kopierten Datei
+    auswahl.id = id.clone();
+    auswahl.begrenzen();
+    laufwerke_anpassen(
+        &mut auswahl,
+        |ordner| Path::new(ordner).is_dir(),
+        |ziel, id| {
+            datei::ansehen::<Zielstand>(&Orte::kopie(Path::new(ziel)))
+                .is_some_and(|stand| stand.auswahlen.contains_key(id))
+        },
+    );
+    auswahl
 }
 
 /// Selbst geschriebene Dateien in einem Ordner, kleingeschrieben. Leer, wenn er kein Ziel ist.
 pub(crate) fn eigene_dateien(ordner: &Path) -> BTreeSet<String> {
-    let stand = fs::read(Orte::kopie(ordner))
-        .ok()
-        .and_then(|inhalt| serde_json::from_slice::<Zielstand>(&inhalt).ok());
-    stand
+    datei::ansehen::<Zielstand>(&Orte::kopie(ordner))
         .into_iter()
         .flat_map(|s| s.dateien.into_keys())
         .map(|pfad| pfad.to_lowercase())

@@ -4,6 +4,8 @@
 
 mod einlesen;
 mod ersetzen;
+mod im_ziel;
+mod schliessen;
 mod vorbereitet;
 
 use std::fs;
@@ -26,6 +28,10 @@ struct Probe {
     geladen: Mutex<Vec<String>>,
     ladezeit_ms: AtomicUsize,
     speicherzeit_ms: AtomicUsize,
+    /// `fertig` wartet, solange das gesetzt ist
+    ausgabe_haengt: AtomicBool,
+    /// So oft hat `fertig` begonnen
+    ausgaben: AtomicUsize,
     /// `kopf` wartet, solange das gesetzt ist
     laufwerk_haengt: AtomicBool,
     /// `kopf` wartet bei dem Foto mit diesem Namen
@@ -116,8 +122,9 @@ impl Werkstatt for Attrappe {
         })
     }
 
-    fn vorschlag(&self, _: &RgbImage, _: f32) -> [f32; 2] {
-        [0.25, 0.5]
+    fn vorschlag(&self, _: &RgbImage, verhaeltnis: f32) -> [f32; 2] {
+        // bei 4:3 anders als bei 16:9
+        [0.25, if verhaeltnis < 1.5 { 0.75 } else { 0.5 }]
     }
 
     fn horizont(&self, _: &RgbImage) -> Option<f32> {
@@ -157,6 +164,10 @@ impl Werkstatt for Attrappe {
     }
 
     fn fertig(&self, _: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String> {
+        self.0.ausgaben.fetch_add(1, Ordering::SeqCst);
+        while self.0.ausgabe_haengt.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         warten(&self.0.speicherzeit_ms);
         Ok(format!("{} {}", bild.info.name, bild.bearbeitung.zoom).into_bytes())
     }
@@ -224,14 +235,22 @@ impl Test {
 
     /// Startet das Programm, auch ein zweites Mal im selben Ordner.
     fn in_ordner(ordner: tempfile::TempDir) -> Self {
+        let (t, meldungen) = Self::mit_meldungen(ordner);
+        assert_eq!(meldungen, [""; 0]);
+        t
+    }
+
+    /// Wie [`Self::in_ordner`], dazu alles, was beim Laden zu sagen war.
+    fn mit_meldungen(ordner: tempfile::TempDir) -> (Self, Vec<String>) {
         let orte = Orte::in_ordner(ordner.path().join("programm"));
         let (ablage, geladen) = Ablage::laden(orte.clone());
-        assert_eq!(geladen.meldungen, [""; 0]);
         let probe = Arc::new(Probe::default());
-        let arbeiter = Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        let mut arbeiter =
+            Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        arbeiter.nachsichern(geladen.ungesichert);
         let post = arbeiter.post.clone();
         let jetzt = Zeit { ms: 0, uhr: uhr() };
-        Self {
+        let t = Self {
             ordner,
             z: Zustand::neu(geladen.einstellungen, geladen.auswahlen, jetzt),
             arbeiter: Some(arbeiter),
@@ -239,7 +258,8 @@ impl Test {
             probe,
             beginn: Instant::now(),
             rest: Vec::new(),
-        }
+        };
+        (t, geladen.meldungen)
     }
 
     fn jetzt(&self) -> Zeit {
@@ -275,12 +295,17 @@ impl Test {
 
     fn auswahl_starten(&mut self) {
         self.los(Befehl::NeueAuswahl);
-        let ziel = self.ziel().to_string_lossy().into_owned();
-        self.los(Befehl::ZielordnerSetzen(ziel));
+        self.ziel_waehlen();
         let fotos = self.ordner.path().join("fotos");
         self.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
         self.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
         self.los(Befehl::Starten);
+    }
+
+    /// Ohne Zielordner beginnt kein Aussuchen.
+    fn ziel_waehlen(&mut self) {
+        let ziel = self.ziel().to_string_lossy().into_owned();
+        self.los(Befehl::ZielordnerSetzen(ziel));
     }
 
     fn ziel(&self) -> PathBuf {
@@ -513,13 +538,19 @@ fn vorschlag_und_horizont_kommen_im_zustand_an() {
     t.auswahl_starten();
     let foto = t.aktuell();
     t.bis("Vorschlag", |t| t.arbeiter().foto(&foto).is_some());
-    assert_eq!(t.z.foto(&foto).unwrap().vorschlag, Some([0.25, 0.5]));
+    assert_eq!(
+        t.z.foto(&foto).unwrap().mitte(&t.a().rahmen),
+        Some([0.25, 0.5])
+    );
     // Angaben, die später kommen, nehmen ihn nicht wieder weg.
     t.bis("Angaben", |t| {
         t.z.bestand.values().flatten().all(|f| f.aufnahme_bekannt)
     });
     t.los(Befehl::Gemeldet(Meldung::FotosAusgewertet(Vec::new())));
-    assert_eq!(t.z.foto(&foto).unwrap().vorschlag, Some([0.25, 0.5]));
+    assert_eq!(
+        t.z.foto(&foto).unwrap().mitte(&t.a().rahmen),
+        Some([0.25, 0.5])
+    );
     let auftrag = vec![Auftrag::HorizontSuchen(foto.clone())];
     let jetzt = t.jetzt().ms;
     let arbeiter = t.arbeiter.as_mut().unwrap();
@@ -527,6 +558,53 @@ fn vorschlag_und_horizont_kommen_im_zustand_an() {
     t.bis("Horizont", |t| {
         t.z.bearbeitung(t.a(), &foto).begradigen != 0.0
     });
+}
+
+/// Dasselbe Foto in zwei Auswahlen: Der Ausschnitt für 16:9 gilt nicht für das frühe Ja bei 4:3.
+/// Dessen Bild entsteht mit dem eigenen Ausschnitt und nur einmal.
+#[test]
+fn fruehes_ja_bekommt_den_ausschnitt_fuer_seinen_rahmen() {
+    let mut t = Test::neu(&namen(1));
+    t.auswahl_starten();
+    t.los(Befehl::RahmenSetzen(kern::auswahl::Rahmen::neu(
+        "8 Zoll", 800, 600,
+    )));
+    let foto = t.aktuell();
+    t.bis("Angaben", |t| {
+        t.arbeiter().ausgewertet.len() == 1 && t.arbeiter().foto(&foto).is_some()
+    });
+    // Als wäre das Foto noch nicht geladen
+    for info in t.z.bestand.values_mut().flatten() {
+        (info.breite, info.hoehe, info.vorschlag) = (0, 0, None);
+    }
+    t.arbeiter.as_mut().unwrap().fotos.clear();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    let klein = t.a().id.clone();
+    assert_eq!(t.a().fotos[&foto].bearbeitung, None);
+
+    t.los(Befehl::Startseite);
+    t.los(Befehl::NeueAuswahl);
+    let ziel = t.ordner.path().join("Ziel 2");
+    t.los(Befehl::ZielordnerSetzen(ziel.to_string_lossy().into()));
+    let fotos = t.ordner.path().join("fotos");
+    t.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
+    t.bis("Ordner lesen", |t| {
+        t.a().id != klein && t.a().ordner.len() == 1
+    });
+    let gross = kern::auswahl::Rahmen::default();
+    t.los(Befehl::RahmenSetzen(gross.clone()));
+    t.los(Befehl::Starten);
+    t.bis("Bild und Vorschlag für beide", |t| {
+        let info = t.z.foto(&foto).unwrap();
+        t.fertige().len() == 1 && info.mitte(&gross).is_some()
+    });
+    t.los(Befehl::Startseite);
+    t.beenden(Duration::from_secs(20));
+    t.post.warte_ende();
+    let a = t.z.auswahlen.iter().find(|a| a.id == klein).unwrap();
+    let bearbeitung = a.fotos[&foto].bearbeitung.as_ref().unwrap();
+    assert_eq!(bearbeitung.mitte, [0.25, 0.75]);
+    assert_eq!(t.probe.ausgaben.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -837,6 +915,7 @@ fn programmstart_liest_ordner_im_hintergrund_ohne_durch_netzlaufwerk_zu_blockier
     a_netz.ordner.push(kern::auswahl::OrdnerWahl::neu(netz));
     let mut a_lokal = Auswahl::neu(AuswahlId("lokal".into()), uhr());
     a_lokal.ordner.push(kern::auswahl::OrdnerWahl::neu(&lokal));
+    a_lokal.ablage.ort = t.ziel().to_string_lossy().into_owned();
     t.z.auswahlen = vec![a_netz, a_lokal];
     t.probe.netz_haengt.store(true, Ordering::SeqCst);
 

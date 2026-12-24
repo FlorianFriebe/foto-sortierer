@@ -95,6 +95,7 @@ fn nur_hochkant_laesst_kein_querformat_entscheiden() {
     let mut t = Test::neu(&namen(3));
     t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
     t.los(Befehl::NeueAuswahl);
+    t.ziel_waehlen();
     t.los(Befehl::SammelnSetzen(Sammeln::Hochkant));
     t.fotos_waehlen();
     t.bis("Ordner lesen", |t| !t.a().ordner.is_empty());
@@ -129,6 +130,7 @@ fn nach_dem_haus_steht_der_richtige_ordner_in_der_liste() {
             .lesen_haengt
             .store(!klaeren_haengt, Ordering::SeqCst);
         t.los(Befehl::NeueAuswahl);
+        t.ziel_waehlen();
         t.los(Befehl::OrdnerHinzufuegen(vec![
             fotos.join("A.gif"),
             anderer.join("1.jpg"),

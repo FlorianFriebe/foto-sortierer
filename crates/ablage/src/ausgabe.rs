@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_methods)] // schreibt nur in den Zielordner
 
 mod papierkorb;
+pub mod probe;
 #[cfg(test)]
 mod tests;
 mod ziel;
@@ -20,7 +21,7 @@ use kern::umzug::Zielkennungen;
 use kern::zustand::FotoInfo;
 use serde_json::json;
 
-use crate::stand::{Geschrieben, datei};
+use crate::stand::{Fremd, Geschrieben, datei};
 use ziel::Ziel;
 
 /// Ein Foto mit allem, was sein fertiges Bild bestimmt.
@@ -55,6 +56,8 @@ pub enum Fehler {
     Voll,
     Schreibschutz(PathBuf),
     Stand(datei::Fehler),
+    /// Dort liegt ein fremder Stand. Verändert ist noch nichts.
+    Fremd(Fremd),
     Datei(PathBuf, io::Error),
 }
 
@@ -67,6 +70,7 @@ impl std::fmt::Display for Fehler {
                 write!(f, "In {} darf nichts gespeichert werden.", ort.display())
             }
             Self::Stand(e) => e.fmt(f),
+            Self::Fremd(_) => write!(f, "Im Zielordner liegt ein anderer Stand."),
             Self::Datei(pfad, e) => write!(f, "{}: {e}", pfad.display()),
         }
     }
@@ -335,7 +339,7 @@ impl Lauf<'_> {
                 })
             });
             let ordner = match bild.bearbeitung.lage {
-                _ if !self.auswahl.ablage.getrennt => "",
+                _ if !self.auswahl.eigene_ordner() => "",
                 Lage::Hochkant => "Hochkant/",
                 Lage::Quer | Lage::Ganz => "Quer/",
             };

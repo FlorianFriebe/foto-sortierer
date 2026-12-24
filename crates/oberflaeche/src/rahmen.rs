@@ -9,13 +9,14 @@ use kern::{
 
 use crate::{
     Aussehen, NAME,
-    ansicht::{self, Blatt, aussuchen},
+    ansicht::{self, Blatt, aussuchen, ordner::karte},
     aufklapp,
     bewegung::{Takt, Uebergang, bewegt},
     bilder::Bilder,
     farben::Farben,
     flug::Fluege,
     meldung::Meldungen,
+    schliessen::{Antwort, Nachfrage},
     schrift::Schnitt,
     schritte,
     symbole::Symbol,
@@ -35,6 +36,8 @@ const HOEHE: f32 = 44.0;
 pub struct Fenster {
     takt: Takt,
     meldungen: Meldungen,
+    zum_zielordner: bool,
+    nachfrage: Nachfrage,
     pub fluege: Fluege,
 }
 
@@ -49,7 +52,18 @@ impl Fenster {
 
     /// Zeigt, was `kern` nach einem Befehl zu sagen hat.
     pub fn melden(&mut self, hinweise: Vec<Hinweis>) {
+        self.zum_zielordner |= hinweise.contains(&Hinweis::ZielordnerFehlt);
         self.meldungen.neu(hinweise);
+    }
+
+    /// Fragt nach, weil sich der letzte Stand nicht sichern ließ. `grund` ist ein ganzer Satz.
+    pub fn schliessen_nachfragen(&mut self, grund: String) {
+        self.nachfrage.stellen(grund);
+    }
+
+    /// Antwort auf [`Self::schliessen_nachfragen`], jede nur einmal.
+    pub fn schliessen_antwort(&mut self) -> Option<Antwort> {
+        self.nachfrage.antwort()
     }
 
     /// Zeichnet das ganze Fenster und gibt zurück, was der Mensch getan hat.
@@ -62,6 +76,9 @@ impl Fenster {
             .beginnen(&ctx, (z.ansicht, z.vergleich.is_some()))
         {
             aufklapp::alles_schliessen(&ctx);
+        }
+        if std::mem::take(&mut self.zum_zielordner) {
+            karte::zum_zielordner(&ctx);
         }
         let grund = Aussehen::von(&ctx).farben.grund;
         ui.painter().rect_filled(ctx.content_rect(), 0.0, grund);
@@ -78,7 +95,13 @@ impl Fenster {
         let mut befehle = blatt.fertig();
         self.fluege.zeichnen(&ctx);
         self.meldungen.zeigen(&ctx, z, &mut befehle);
-        tasten::auswerten(&ctx, z, &mut befehle);
+        if self.nachfrage.offen() {
+            // Dahinter ändert sich nichts, auch nicht mit Tasten.
+            befehle.clear();
+            self.nachfrage.zeigen(&ctx);
+        } else {
+            tasten::auswerten(&ctx, z, &mut befehle);
+        }
         for befehl in &befehle {
             if matches!(befehl, Befehl::Entscheiden(_)) {
                 self.takt.entschieden(ctx.input(|i| i.time));

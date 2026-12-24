@@ -48,6 +48,7 @@ impl Test {
                 neu_fuer,
             }));
         }
+        t.los(Befehl::ZielordnerSetzen("D:\\Fertig".into()));
         t.los(Befehl::Starten);
         t
     }

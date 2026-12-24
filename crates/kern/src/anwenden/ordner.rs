@@ -64,7 +64,7 @@ impl Lauf<'_> {
     /// Lädt ein Foto für die große Vorschau, dazu seine Nachbarn zum Blättern. Kommt das zu spät,
     /// wird schon ausgesucht, und das geht vor.
     fn ordner_foto_zeigen(&mut self, ordner: &str, foto: &FotoId) {
-        if self.z.ansicht != Ansicht::Ordner {
+        if !matches!(self.z.ansicht, Ansicht::Ordner | Ansicht::Aussuchen) {
             return;
         }
         let Some(fotos) = self.z.bestand.get(ordner) else {
@@ -73,6 +73,14 @@ impl Lauf<'_> {
         let Some(hier) = fotos.iter().position(|f| f.id == *foto) else {
             return;
         };
+        if self.z.ansicht == Ansicht::Aussuchen {
+            // Beim Aussuchen kommt es nur dazu. Das Foto, das dran ist, bleibt das erste.
+            let dran = self.aktuell();
+            for id in dran.into_iter().chain([foto.clone()]) {
+                self.auftrag(Auftrag::Laden(id));
+            }
+            return;
+        }
         let anzahl = fotos.len();
         let reihe = [hier, (hier + 1) % anzahl, (hier + anzahl - 1) % anzahl];
         for id in reihe.map(|nr| fotos[nr].id.clone()) {
@@ -84,6 +92,9 @@ impl Lauf<'_> {
         let leer = self.z.aktiv().is_none_or(|a| self.z.fotos(a).is_empty());
         if leer {
             return self.hinweis(Hinweis::KeineFotos);
+        }
+        if self.ohne_ziel() {
+            return;
         }
         if self.entwurf_aufnehmen().is_none() {
             self.nach_vorn();

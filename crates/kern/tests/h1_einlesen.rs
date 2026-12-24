@@ -8,6 +8,7 @@ use chrono::{Duration, NaiveDate, NaiveDateTime};
 use kern::anwenden;
 use kern::auswahl::*;
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
+use kern::einstellungen::Einstellungen;
 use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand};
 
 const ORDNER: &str = "D:\\A";
@@ -36,6 +37,14 @@ fn gefunden(nr: i64, groesse: u64) -> FotoInfo {
     }
 }
 
+/// Ohne Zielordner beginnt kein Aussuchen.
+fn einstellungen() -> Einstellungen {
+    Einstellungen {
+        zielordner: "D:\\Bilderrahmen".into(),
+        ..Einstellungen::default()
+    }
+}
+
 struct Test {
     z: Zustand,
 }
@@ -44,7 +53,7 @@ impl Test {
     fn neu() -> Self {
         let jetzt = Zeit { ms: 0, uhr: uhr() };
         let mut t = Self {
-            z: Zustand::neu(Default::default(), Vec::new(), jetzt),
+            z: Zustand::neu(einstellungen(), Vec::new(), jetzt),
         };
         t.los(Befehl::NeueAuswahl);
         t

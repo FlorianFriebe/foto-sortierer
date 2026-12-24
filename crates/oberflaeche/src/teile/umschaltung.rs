@@ -84,6 +84,7 @@ pub struct Umschaltung<'a> {
     symbol: f32,
     gleich: bool,
     gemeldet: Option<&'static str>,
+    sonst: Schnitt,
 }
 
 impl<'a> Umschaltung<'a> {
@@ -100,7 +101,14 @@ impl<'a> Umschaltung<'a> {
             symbol: 18.0,
             gleich: false,
             gemeldet: None,
+            sonst: Schnitt::Normal,
         }
+    }
+
+    /// Unter einer Beschriftung sind auch die nicht gewählten etwas kräftiger.
+    pub fn beschriftet(mut self) -> Self {
+        self.sonst = Schnitt::Mittel;
+        self
     }
 
     pub fn auf(mut self, auf: Untergrund) -> Self {
@@ -148,7 +156,7 @@ impl<'a> Umschaltung<'a> {
             if i == self.gewaehlt {
                 Schnitt::Halbfett
             } else {
-                Schnitt::Normal
+                self.sonst
             }
         };
         let mut breiten: Vec<f32> = self
@@ -274,6 +282,7 @@ pub struct Schalter<'a> {
     text: &'a str,
     an: &'a mut bool,
     nur: bool,
+    symbol: Option<Symbol>,
 }
 
 impl<'a> Schalter<'a> {
@@ -283,7 +292,14 @@ impl<'a> Schalter<'a> {
             text,
             an,
             nur: false,
+            symbol: None,
         }
+    }
+
+    /// Symbol vor dem Text.
+    pub fn symbol(mut self, symbol: Symbol) -> Self {
+        self.symbol = Some(symbol);
+        self
     }
 
     /// Ohne sichtbaren Text, wenn er schon daneben steht.
@@ -321,7 +337,12 @@ impl Widget for Schalter<'_> {
         );
         let mut gekuerzt = false;
         if !self.nur {
-            let kasten = Rect::from_min_max(lage.min, pos2(bahn.left() - 10.0, lage.bottom()));
+            let mut kasten = Rect::from_min_max(lage.min, pos2(bahn.left() - 10.0, lage.bottom()));
+            if let Some(symbol) = self.symbol {
+                let mitte = pos2(lage.left() + 10.0, lage.center().y);
+                Bild::Symbol(symbol).zeichnen(ui, maler, mitte, 20.0, farben.text);
+                kasten.min.x += 30.0;
+            }
             gekuerzt = Schrift::neu(GRUND, Schnitt::Mittel, farben.text).schreiben(
                 ui,
                 maler,

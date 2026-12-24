@@ -50,6 +50,7 @@ impl Test {
     /// Eine Auswahl, zu der gemerkt ist, was in `staende` steht. Kein Ordner ist gelesen.
     fn neu(ordner: &[&str], staende: &[(&str, &str, Entscheidung)]) -> Self {
         let mut a = Auswahl::neu(AuswahlId("a".into()), uhr());
+        a.ablage.ort = "D:\\Bilderrahmen".into();
         a.ordner = ordner.iter().map(|o| OrdnerWahl::neu(*o)).collect();
         for (ordner, name, e) in staende {
             let stand = FotoStand {

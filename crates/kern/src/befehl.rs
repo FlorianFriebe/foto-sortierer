@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use crate::auswahl::{
-    AblageEinst, Ablauf, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie, Lage,
-    Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
+    AblageEinst, Ablauf, Auswahl, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie,
+    Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
@@ -87,6 +87,8 @@ pub enum Befehl {
     /// (N6)
     ZielordnerSuchen,
     ZielordnerSetzen(String),
+    /// Nach einem vollen oder gesperrten Zielordner: ablegen, was noch aussteht
+    NochEinmalAblegen,
     /// Zielordner, Dateiname, Qualität (N6 bis N8)
     AblageSetzen(AblageEinst),
     /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
@@ -295,6 +297,23 @@ pub enum Meldung {
         auswahl: AuswahlId,
         fotos: Vec<FotoId>,
     },
+    /// Lässt sich im Zielordner gerade nichts ablegen? `None`: Es geht wieder.
+    ZielGestoert {
+        auswahl: AuswahlId,
+        /// Gilt nur, solange das noch ihr Zielordner ist
+        ort: String,
+        grund: Option<String>,
+    },
+    /// Im Zielordner liegt ein Stand, der im eigenen nicht enthalten ist. Bis das geklärt ist,
+    /// bleibt dort alles, wie es ist.
+    StandImZiel {
+        stand: Box<Auswahl>,
+        /// Hier liegt der Stand, der nicht weiter gilt
+        sicherung: PathBuf,
+        /// `true`: Beide haben Eigenes, aufgehoben ist der aus dem Zielordner. `false`: Der eigene
+        /// steckte ganz in ihm und ist aufgehoben.
+        abweichend: bool,
+    },
     BilderMitHinweis(Vec<FotoId>),
     Fehler(String),
 }
@@ -310,6 +329,13 @@ pub enum Auftrag {
     Abgleichen(AuswahlId),
     /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
     Nummerieren(AuswahlId),
+    /// Jeden Abgleich wiederholen, der zuletzt am Zielordner scheiterte
+    NochEinmalAblegen,
+    /// Schon vor dem ersten Bild sagen, ob der Zielordner taugt
+    ZielPruefen {
+        auswahl: AuswahlId,
+        ort: String,
+    },
     StandSichern(AuswahlId),
     /// Sofort sichern, ohne den 2-Sekunden-Takt abzuwarten (S11)
     StandSofortSichern(AuswahlId),
@@ -374,6 +400,8 @@ pub enum Hinweis {
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
+    ZielordnerFehlt,
     FotoNichtDa,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
