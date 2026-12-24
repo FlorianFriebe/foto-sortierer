@@ -276,6 +276,38 @@ fn jede_ausnahme_hat_einen_grund() {
     }
 }
 
+/// Steht ein Wortlaut dabei, bleibt jede andere Abweichung ein Fehler.
+#[test]
+fn ausnahme_mit_text_gilt_nur_fuer_diesen_text() {
+    let soll = aussuchen();
+    let mut ist = soll.clone();
+    let mut anders = |wort: &str| {
+        let hier = |m: &&mut Merkmal| m.text.as_ref().is_some_and(|t| t.text == wort);
+        let teil = ist.iter_mut().find(hier).unwrap();
+        teil.text.as_mut().unwrap().text = "Anders".into();
+    };
+    anders("Zuschnitt");
+    anders("Anpassen");
+    let mut ausnahmen: Ausnahmen = toml::from_str(
+        r#"[[ausnahme]]
+        zustand = "aussuchen"
+        teil = "text"
+        art = "text"
+        text = "Zuschnitt"
+        grund = "Probe.""#,
+    )
+    .unwrap();
+    let offen = |ausnahmen: &Ausnahmen| -> Vec<Option<String>> {
+        let alle = vergleichen(&soll, &ist).into_iter();
+        alle.filter(|a| !ausnahmen.erlaubt("aussuchen", a))
+            .map(|a| a.text)
+            .collect()
+    };
+    assert_eq!(offen(&ausnahmen), [Some("Anpassen".to_owned())]);
+    ausnahmen.ausnahme[0].text = None;
+    assert!(offen(&ausnahmen).is_empty());
+}
+
 /// Jeder der 39 Zustände lässt sich mit den Beispieldaten herstellen.
 #[test]
 fn beispieldaten_fuehren_zu_jedem_zustand() {

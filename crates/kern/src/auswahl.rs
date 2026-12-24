@@ -51,6 +51,26 @@ impl FotoId {
     pub fn als_text(&self) -> &str {
         &self.0
     }
+
+    /// Kennung derselben Datei, wenn sie in `nach` statt in `von` liegt. Beide Ordner ohne
+    /// Laufwerk und so geschrieben wie in der Kennung.
+    pub(crate) fn umgezogen(&self, von: &str, nach: &str) -> Option<Self> {
+        let rest = self.0.strip_prefix(von)?.strip_prefix('\\')?;
+        Some(Self(format!("{nach}\\{rest}").into()))
+    }
+}
+
+/// So lang darf der Name einer Auswahl sein, in Zeichen.
+pub const NAME_LAENGE: usize = 80;
+/// So heißt eine Auswahl, solange sie keinen eigenen Namen hat.
+const OHNE_NAMEN: &str = "Neue Auswahl";
+
+/// Die eine Regel für Namen von Auswahlen: ohne Leerraum am Rand und nicht zu lang. `None`, wenn
+/// nichts übrig bleibt, dann gilt der vorige Name weiter.
+pub fn auswahl_name(getippt: &str) -> Option<String> {
+    let name: String = getippt.trim().chars().take(NAME_LAENGE).collect();
+    let name = name.trim_end();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Kennung einer Auswahl, zugleich ihr Dateiname.
@@ -179,6 +199,8 @@ pub struct Rahmen {
     pub name: String,
     pub breite: u32,
     pub hoehe: u32,
+    #[serde(flatten)]
+    pub mehr: Mehr,
 }
 
 impl Rahmen {
@@ -187,12 +209,19 @@ impl Rahmen {
             name: name.into(),
             breite,
             hoehe,
+            mehr: Mehr::new(),
         }
     }
 
+    /// Lange durch kurze Seite
+    pub fn verhaeltnis(&self) -> f32 {
+        let (breite, hoehe) = (self.breite.max(1) as f32, self.hoehe.max(1) as f32);
+        breite.max(hoehe) / breite.min(hoehe)
+    }
+
     pub(crate) fn begrenzen(&mut self) {
-        self.breite = self.breite.clamp(100, 10_000);
-        self.hoehe = self.hoehe.clamp(100, 10_000);
+        self.breite = self.breite.clamp(100, 20_000);
+        self.hoehe = self.hoehe.clamp(100, 20_000);
     }
 }
 
@@ -603,6 +632,10 @@ pub struct FotoStand {
     pub bleibt: bool,
     /// Fertiges Bild, vom Zielordner aus gesehen
     pub datei: Option<String>,
+    /// So heißt das Foto im Zielordner, wenn sein Ordner seit dem Ablegen umgezogen ist.
+    /// Siehe [`umzug`](crate::umzug).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub im_ziel: Option<FotoId>,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -626,6 +659,15 @@ pub struct Auswahl {
     pub name: String,
     /// zuletzt daran gearbeitet, örtliche Zeit
     pub geaendert: NaiveDateTime,
+    /// Zählt jede echte Änderung, nicht Öffnen, Blättern oder das Ablegen fertiger Bilder. Ordnet
+    /// zwei Stände auch dann richtig, wenn die Uhr verstellt wurde.
+    #[serde(default)]
+    pub folge: u64,
+    /// Woraus dieser Stand entstand: Programmläufe, in denen er sich geändert hat, je mit ihrer
+    /// letzten `folge`. Damit steht fest, ob ein anderer Stand hier schon enthalten ist. Der Zähler
+    /// allein sagt das nicht, wenn zwei Rechner oder zwei Kopien getrennt weitergezählt haben.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub herkunft: BTreeMap<String, u64>,
     pub ordner: Vec<OrdnerWahl>,
     pub zeitraum: Zeitraum,
     #[serde(default)]
@@ -661,17 +703,39 @@ pub struct Auswahl {
     pub mehr: Mehr,
 }
 
+/// So viele Programmläufe merkt sich ein Stand.
+const LAEUFE: usize = 50;
+
 fn zielmenge() -> u32 {
     10
 }
 
 impl Auswahl {
+    /// Kommen Quer und Hochkant in eigene Ordner? Wer nur eines sammelt, braucht keine.
+    pub fn eigene_ordner(&self) -> bool {
+        self.ablage.getrennt && self.sammeln == Sammeln::Beides
+    }
+
+    /// Ist der Zielordner zugleich einer der Fotoordner? Dann lägen fertige Bilder zwischen den
+    /// Originalen.
+    pub fn ziel_ist_quelle(&self) -> bool {
+        let gleich = |pfad: &str| {
+            pfad.replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_lowercase()
+        };
+        let ort = gleich(&self.ablage.ort);
+        !ort.is_empty() && self.ordner.iter().any(|o| gleich(&o.pfad) == ort)
+    }
+
     pub fn neu(id: AuswahlId, jetzt: NaiveDateTime) -> Self {
         Self {
             fassung: FASSUNG,
             id,
-            name: "Neue Auswahl".into(),
+            name: OHNE_NAMEN.into(),
             geaendert: jetzt,
+            folge: 0,
+            herkunft: BTreeMap::new(),
             ordner: Vec::new(),
             zeitraum: Zeitraum::neu(jetzt.date()),
             sammeln: Sammeln::default(),
@@ -691,8 +755,61 @@ impl Auswahl {
         }
     }
 
+    /// Ist das ein späterer Stand derselben Auswahl? Die Uhrzeit entscheidet nur bei gleicher Folge,
+    /// also bei Ständen, die noch keine haben.
+    pub fn neuer_als(&self, andere: &Self) -> bool {
+        (self.folge, self.geaendert) > (andere.folge, andere.geaendert)
+    }
+
+    /// Hält bei Ständen früherer Fassungen fest, wie weit sie sind, bevor daran weitergearbeitet
+    /// wird. Danach ist „kommt von dort“ und „ist nur später gesichert“ zu unterscheiden.
+    pub fn herkunft_festhalten(&mut self) {
+        if self.herkunft.is_empty() {
+            self.herkunft = self.alte_herkunft();
+        }
+    }
+
+    fn alte_herkunft(&self) -> BTreeMap<String, u64> {
+        let (name, wert) = match self.folge {
+            0 => {
+                let ms = self.geaendert.and_utc().timestamp_millis();
+                ("zeit", u64::try_from(ms).unwrap_or(0))
+            }
+            folge => ("zaehler", folge),
+        };
+        BTreeMap::from([(name.to_owned(), wert)])
+    }
+
+    /// Steckt alles, was `andere` weiß, auch in diesem Stand? Dann darf er ihn ersetzen.
+    pub fn enthaelt(&self, andere: &Self) -> bool {
+        let herkunft = |a: &Self| match a.herkunft.is_empty() {
+            true => a.alte_herkunft(),
+            false => a.herkunft.clone(),
+        };
+        let hier = herkunft(self);
+        let dort = herkunft(andere);
+        dort.iter()
+            .all(|(lauf, folge)| hier.get(lauf).is_some_and(|f| f >= folge))
+    }
+
+    /// Eine echte Änderung im Programmlauf `lauf`.
+    pub(crate) fn weiterzaehlen(&mut self, lauf: &str) {
+        self.herkunft_festhalten();
+        self.folge += 1;
+        self.herkunft.insert(lauf.to_owned(), self.folge);
+        // Fehlt einmal ein sehr alter Lauf, bleibt höchstens eine Sicherung zu viel liegen.
+        while self.herkunft.len() > LAEUFE {
+            let aeltester = self.herkunft.iter().min_by_key(|(_, folge)| **folge);
+            let Some(aeltester) = aeltester.map(|(lauf, _)| lauf.clone()) else {
+                break;
+            };
+            self.herkunft.remove(&aeltester);
+        }
+    }
+
     /// Bringt Werte aus einer Datei in die Grenzen, die sonst jeder Befehl einhält.
     pub fn begrenzen(&mut self) {
+        self.name = auswahl_name(&self.name).unwrap_or_else(|| OHNE_NAMEN.into());
         self.zeitraum.begrenzen();
         self.rahmen.begrenzen();
         self.ziel = self.ziel.map(|menge| menge.clamp(1, 9999));

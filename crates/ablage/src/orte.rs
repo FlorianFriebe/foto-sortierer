@@ -90,10 +90,11 @@ fn umgezogen(
     da: impl Fn(&str) -> bool,
     passt: impl Fn(&str) -> bool,
 ) -> Option<String> {
-    if pfad.is_empty() || da(pfad) {
+    let mut andere = andere_laufwerke(pfad).peekable();
+    if andere.peek().is_none() || da(pfad) {
         return None;
     }
-    let mut treffer = andere_laufwerke(pfad).filter(|p| da(p) && passt(p));
+    let mut treffer = andere.filter(|p| da(p) && passt(p));
     let erster = treffer.next()?;
     treffer.next().is_none().then_some(erster)
 }
@@ -133,4 +134,36 @@ pub fn laufwerke_anpassen(
         geaendert = true;
     }
     geaendert
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use kern::auswahl::OrdnerWahl;
+
+    #[test]
+    fn netzwerkpfad_wird_beim_start_nicht_abgefragt() {
+        let zeit = NaiveDate::from_ymd_opt(2026, 7, 1)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let mut auswahl = Auswahl::neu(AuswahlId("netz".into()), zeit);
+        auswahl
+            .ordner
+            .push(OrdnerWahl::neu("\\\\offline-nas\\share\\fotos"));
+        auswahl.ablage.ort = "\\\\offline-nas\\share\\ziel".into();
+        let gefragt = std::cell::RefCell::new(Vec::new());
+        let geaendert = laufwerke_anpassen(
+            &mut auswahl,
+            |pfad| {
+                gefragt.borrow_mut().push(pfad.to_owned());
+                false
+            },
+            |_, _| false,
+        );
+        assert!(!geaendert);
+        let gefragt = gefragt.into_inner();
+        assert!(gefragt.is_empty(), "Netzwerkpfade abgefragt: {gefragt:?}");
+    }
 }

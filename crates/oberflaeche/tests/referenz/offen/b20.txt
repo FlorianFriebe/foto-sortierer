@@ -1,5 +1,0 @@
-ordner-ablage *
-ordner-auswahl *
-ordner-leer *
-ordner-qualitaet *
-ordner-rahmen *

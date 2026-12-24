@@ -1,9 +1,10 @@
 //! Womit die Arbeiter arbeiten. Tests setzen hier eine eigene Werkstatt ein.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ablage::ausgabe::Bild;
+use ablage::suche::Fund;
 use ablage::zwischen::{Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::auswerten;
@@ -38,6 +39,19 @@ pub trait Werkstatt: Send + Sync + 'static {
     fn fertig(&self, auswahl: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String>;
     /// Freier Platz in Bytes
     fn frei(&self, ordner: &Path) -> Option<u64>;
+    /// Der Ordner selbst, bei einer Datei der darum
+    fn gemeinter_ordner(&self, pfad: &Path) -> PathBuf {
+        ablage::suche::gemeinter_ordner(pfad).to_owned()
+    }
+    /// Sucht alle Fotos in einem Ordner samt Unterordnern.
+    fn ordner_lesen(
+        &self,
+        pfad: &Path,
+        ziele: &[PathBuf],
+        weiter: &mut dyn FnMut() -> bool,
+    ) -> io::Result<Fund> {
+        ablage::suche::ordner_lesen(pfad, ziele, weiter)
+    }
 }
 
 /// Die echte Werkstatt: rechnet mit `bild` und fragt Windows, wo es nötig ist.

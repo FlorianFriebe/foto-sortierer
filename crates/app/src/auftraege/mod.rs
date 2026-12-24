@@ -5,8 +5,10 @@
 
 pub mod export;
 pub mod foto;
+pub mod gleiches;
 pub mod ordner;
 pub mod programm;
+pub mod start;
 pub mod stil;
 pub mod text;
 pub mod toene;
@@ -77,7 +79,9 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         Auftrag::Hinweis(hinweis) => w.hinweise.push(hinweis),
         Auftrag::Vollbild(an) => w.ctx.send_viewport_cmd(ViewportCommand::Fullscreen(an)),
         Auftrag::OrdnerSuchen => ordner::suchen(w),
+        Auftrag::OrdnerErsetzenSuchen { auswahl, alt } => start::ersatz_suchen(auswahl, alt, w),
         Auftrag::ZielordnerSuchen => ordner::ziel_suchen(w),
+        Auftrag::ZielPruefen { auswahl, ort } => ordner::ziel_pruefen(auswahl, ort, w),
         Auftrag::OrdnerOeffnen(pfad) => ordner::oeffnen(&pfad, w),
         Auftrag::Exportieren(fotos) => export::exportieren(&fotos, w),
         Auftrag::Aussen(befehl) => aussen(*befehl, w),
@@ -87,10 +91,14 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         Auftrag::Laden(_)
         | Auftrag::Abgleichen(_)
         | Auftrag::Nummerieren(_)
+        | Auftrag::NochEinmalAblegen
         | Auftrag::StandSichern(_)
+        | Auftrag::StandSofortSichern(_)
         | Auftrag::StandAblegen(_)
         | Auftrag::EinstellungenSichern
+        | Auftrag::OrdnerKlaeren(_)
         | Auftrag::OrdnerLesen { .. }
+        | Auftrag::OrdnerErsetzenLesen { .. }
         | Auftrag::Auswerten(_)
         | Auftrag::HorizontSuchen(_) => {}
     }

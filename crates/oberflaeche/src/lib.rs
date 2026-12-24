@@ -10,6 +10,7 @@ pub mod flug;
 pub mod kennung;
 pub mod meldung;
 pub mod rahmen;
+pub mod schliessen;
 pub mod schrift;
 pub mod schritte;
 pub mod symbole;

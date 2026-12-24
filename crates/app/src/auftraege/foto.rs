@@ -37,6 +37,7 @@ pub(super) fn als_foto(v: &Vorschau) -> Option<RgbImage> {
 #[derive(Clone, Debug, PartialEq)]
 enum Grundlage {
     Licht(Licht),
+    Grau,
     Rand(Box<Bearbeitung>, Box<Rahmen>),
     Dahinter(NaechstesFoto, Schaerfe),
 }
@@ -196,7 +197,12 @@ impl Anzeige {
             }
             self.merken(foto, art, grundlage);
         }
-        for art in [Fassung::Klein, Fassung::Dahinter, Fassung::Rand] {
+        for art in [
+            Fassung::Klein,
+            Fassung::KleinGrau,
+            Fassung::Dahinter,
+            Fassung::Rand,
+        ] {
             bilder.aufraeumen(art, |f| arbeiter.vorschaubild(f).is_some());
         }
         bilder.aufraeumen(Fassung::KleinBearbeitet, |f| {
@@ -240,6 +246,7 @@ fn grundlage(z: &Zustand, arbeiter: &Arbeiter, foto: &FotoId, art: Fassung) -> O
             let licht = licht(z, foto);
             (!neutral(&licht)).then_some(Grundlage::Licht(licht))
         }
+        Fassung::KleinGrau => Some(Grundlage::Grau),
         Fassung::Dahinter => {
             let wie = z.einstellungen.aussehen.naechstes_foto;
             let gross = matches!(arbeiter.foto(foto), Some(Ok(_)));
@@ -270,6 +277,7 @@ fn zusatz(
     let klein = als_foto(vorschau)?;
     match grundlage {
         Grundlage::Licht(licht) => Some(belichtet(&klein, licht)),
+        Grundlage::Grau => Some(dahinter(&klein, 0.0, false)),
         Grundlage::Dahinter(NaechstesFoto::Deutlicher, schaerfe) => {
             match (schaerfe, arbeiter.foto(foto)) {
                 (Schaerfe::Gross, Some(Ok(gross))) => Some(dahinter(&gross.bild, 0.7, false)),

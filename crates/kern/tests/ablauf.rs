@@ -8,13 +8,21 @@ use kern::anwenden;
 use kern::auswahl::*;
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use kern::einstellungen::{Einstellungen, TextplatzFuer};
-use kern::zustand::{Ansicht, Filter, FotoInfo, Werkzeug, Zeit, Zustand, ist_offen};
+use kern::zustand::{Ansicht, Filter, FotoInfo, Vorschlag, Werkzeug, Zeit, Zustand, ist_offen};
 
 fn uhr() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 12, 22)
         .unwrap()
         .and_hms_opt(20, 0, 0)
         .unwrap()
+}
+
+/// Ohne Zielordner beginnt kein Aussuchen.
+fn einstellungen() -> Einstellungen {
+    Einstellungen {
+        zielordner: "D:\\Bilderrahmen".into(),
+        ..Einstellungen::default()
+    }
 }
 
 struct Test {
@@ -26,7 +34,7 @@ impl Test {
     fn neu() -> Self {
         let jetzt = Zeit { ms: 0, uhr: uhr() };
         Self {
-            z: Zustand::neu(Einstellungen::default(), Vec::new(), jetzt),
+            z: Zustand::neu(einstellungen(), Vec::new(), jetzt),
             ms: 0,
         }
     }
@@ -101,6 +109,7 @@ fn fotos(ordner: &str, anzahl: u32) -> Vec<FotoInfo> {
                 hoehe,
                 zeit: uhr() - Duration::days(400 - i64::from(n) * 30),
                 aufnahme_bekannt: true,
+                geaendert: 0,
                 aehnlich: (ordner.ends_with("Meer") && (2..5).contains(&n)).then_some(1),
                 verwackelt: false,
                 vorschlag: None,
@@ -139,6 +148,8 @@ impl Zufall {
 fn kern_des_stands(a: &Auswahl) -> Auswahl {
     let mut a = a.clone();
     a.geaendert = uhr();
+    a.folge = 0;
+    a.herkunft.clear();
     a.dauer_ms = 0;
     a.aktuell = None;
     // Ein Ja hält den Vorschlag fest, das bleibt auch nach dem Zurücknehmen so.
@@ -201,6 +212,40 @@ fn tausend_zufaellige_befehle_lassen_sich_alle_zuruecknehmen() {
         }
         assert_eq!(kern_des_stands(t.a()), anfang, "Folge {start}");
     }
+}
+
+#[test]
+fn anderes_foto_ansehen_laesst_das_aktuelle_vorn() {
+    let mut t = Test::gestartet();
+    let alle = t.alle();
+    let zeigen = |ordner: &str, foto: &FotoId| Befehl::OrdnerFotoZeigen {
+        ordner: ordner.into(),
+        foto: foto.clone(),
+    };
+    let auftraege = t.los(zeigen("D:\\Fotos\\Berge", &alle[7]));
+    let geladen = [alle[0].clone(), alle[7].clone()].map(Auftrag::Laden);
+    assert_eq!(auftraege, geladen);
+    assert_eq!(t.z.aktuell(), Some(&alle[0]));
+    // Aus einem anderen Ordner als genannt kommt nichts
+    assert!(t.los(zeigen("D:\\Fotos\\Berge", &alle[1])).is_empty());
+}
+
+#[test]
+fn ordner_springen_sucht_im_zweiten_durchgang_was_noch_fehlt() {
+    let mut t = Test::gestartet();
+    t.los(Befehl::AblaufSetzen(Ablauf::Nacheinander));
+    let alle = t.alle();
+    t.nein();
+    for _ in 1..alle.len() {
+        t.ja();
+    }
+    t.los(Befehl::ZweiterDurchgang);
+    assert_eq!(t.z.aktuell(), Some(&alle[1]));
+    t.los(Befehl::ZuOrdnerSpringen("D:\\Fotos\\Berge".into()));
+    assert_eq!(t.z.aktuell(), Some(&alle[6]));
+    // Das Nein am Anfang des Ordners ist nicht mehr dran
+    t.los(Befehl::ZuOrdnerSpringen("D:\\Fotos\\Meer".into()));
+    assert_eq!(t.z.aktuell(), Some(&alle[1]));
 }
 
 #[test]
@@ -320,6 +365,7 @@ fn unbekannte_felder_bleiben_auf_allen_ebenen_erhalten() {
     wert["text"]["neu"] = true.into();
     wert["text"]["stil"]["neu"] = 4.into();
     wert["ablage"]["neu"] = 5.into();
+    wert["rahmen"]["neu"] = "acht".into();
     wert["fotos"][&foto]["neu"] = 6.into();
     wert["fotos"][&foto]["bearbeitung"]["neu"] = serde_json::json!({ "tief": [7] });
     let geladen: Auswahl = serde_json::from_value(wert.clone()).unwrap();
@@ -597,6 +643,26 @@ fn neue_auswahl_beginnt_wie_zuletzt() {
 }
 
 #[test]
+fn rahmen_gehen_von_100_bis_20_000_pixel() {
+    let mut t = Test::gestartet();
+    for (eingabe, erwartet) in [
+        ((100, 20_000), (100, 20_000)),
+        ((20_000, 100), (20_000, 100)),
+        ((99, 20_001), (100, 20_000)),
+        ((20_001, 99), (20_000, 100)),
+        ((0, u32::MAX), (100, 20_000)),
+    ] {
+        let rahmen = Rahmen::neu("Test", eingabe.0, eingabe.1);
+        let erwartet = Rahmen::neu("Test", erwartet.0, erwartet.1);
+        t.los(Befehl::RahmenSetzen(rahmen.clone()));
+        assert_eq!(t.a().rahmen, erwartet, "{eingabe:?} gesetzt");
+        t.los(Befehl::RahmenMerken(rahmen));
+        assert_eq!(t.a().rahmen, erwartet, "{eingabe:?} gemerkt");
+        assert_eq!(t.z.einstellungen.rahmen, [erwartet], "{eingabe:?} gemerkt");
+    }
+}
+
+#[test]
 fn im_ziel_geloeschte_bilder_gelten_als_nein() {
     let mut t = Test::gestartet();
     let foto = t.z.aktuell().unwrap().clone();
@@ -688,16 +754,65 @@ fn fuenftausend_fotos_bleiben_schnell() {
     assert!(je_foto.as_millis() < 100);
 }
 
+/// Ein geladenes Foto hat seinen Vorschlag schon. Ohne schlauen Ausschnitt gilt gleich die Mitte.
 #[test]
 fn ja_haelt_fest_was_zu_sehen_war() {
+    for schlau in [true, false] {
+        let mut t = Test::gestartet();
+        t.z.einstellungen.bedienung.schlauer_ausschnitt = schlau;
+        let foto = t.a().aktuell.clone().unwrap();
+        let mut info = t.z.foto(&foto).unwrap().clone();
+        if schlau {
+            info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.3, 0.4]));
+            t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+        }
+        t.ja();
+        let vorher = t.z.bearbeitung(t.a(), &foto);
+        assert_eq!(vorher.mitte, if schlau { [0.3, 0.4] } else { [0.5; 2] });
+        info.vorschlag = Some(Vorschlag::neu(&t.a().rahmen, [0.1, 0.9]));
+        t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
+        assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+    }
+}
+
+/// Sonst entsteht das fertige Bild zweimal, und das erste landet im Papierkorb des Zielordners.
+#[test]
+fn ja_vor_den_massen_haelt_den_vorschlag_fuer_seinen_rahmen_fest() {
     let mut t = Test::gestartet();
+    let klein = Rahmen::neu("8 Zoll", 800, 600);
+    let gross = t.a().rahmen.clone();
+    t.los(Befehl::RahmenSetzen(klein.clone()));
     let foto = t.a().aktuell.clone().unwrap();
-    t.ja();
-    let vorher = t.z.bearbeitung(t.a(), &foto);
     let mut info = t.z.foto(&foto).unwrap().clone();
-    info.vorschlag = Some([0.1, 0.9]);
+    let (breite, hoehe) = (info.breite, info.hoehe);
+    (info.breite, info.hoehe) = (0, 0);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    t.ja();
+    // Dieselben Fotos in einer zweiten Auswahl mit 16:9, auch dort ein frühes Ja
+    let mut zweite = t.a().clone();
+    zweite.id = AuswahlId("zweite".into());
+    zweite.rahmen = gross.clone();
+    t.z.auswahlen.push(zweite);
+    let stand = |t: &Test, nr: usize| t.z.auswahlen[nr].fotos[&foto].clone();
+    let mitte = |t: &Test, nr| stand(t, nr).bearbeitung.map(|b| b.mitte);
+
+    // Nur die Maße reichen nicht, der Vorschlag kommt noch.
+    (info.breite, info.hoehe) = (breite, hoehe);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), (None, None));
+    let mut vorschlag = Vorschlag::neu(&gross, [0.5, 0.4]);
+    info.vorschlag = Some(vorschlag.clone());
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), (None, Some([0.5, 0.4])));
+    assert_eq!(stand(&t, 0).entscheidung, Some(Entscheidung::Ja));
+    vorschlag.dazu(Vorschlag::neu(&klein, [0.5, 0.6]));
+    info.vorschlag = Some(vorschlag);
+    t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info.clone())));
+    let fest = (Some([0.5, 0.6]), Some([0.5, 0.4]));
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), fest);
+    info.vorschlag = Some(Vorschlag::neu(&klein, [0.1, 0.9]));
     t.los(Befehl::Gemeldet(Meldung::FotoAusgewertet(info)));
-    assert_eq!(t.z.bearbeitung(t.a(), &foto), vorher);
+    assert_eq!((mitte(&t, 0), mitte(&t, 1)), fest);
 }
 
 #[test]

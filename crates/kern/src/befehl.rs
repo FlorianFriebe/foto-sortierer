@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use crate::auswahl::{
-    AblageEinst, Ablauf, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie, Lage,
-    Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
+    AblageEinst, Ablauf, Auswahl, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie,
+    Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
@@ -24,6 +24,19 @@ pub enum Befehl {
     Umbenennen(AuswahlId, String),
     /// Aus der Liste nehmen, fertige Bilder bleiben (S13)
     AuswahlEntfernen(AuswahlId),
+    /// „Ordner suchen“ auf der Karte: Windows-Dialog für den neuen Ort des Quellordners `alt`.
+    /// `alt` ist sein Pfad, wie er in der Auswahl steht.
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
+    },
+    /// Der Quellordner `alt` liegt jetzt in `neu`. Ersetzt wird er erst, wenn dort mindestens ein
+    /// entschiedenes Foto wiedergefunden ist.
+    OrdnerErsetzen {
+        auswahl: AuswahlId,
+        alt: String,
+        neu: PathBuf,
+    },
     /// Einen der drei Schritte oben öffnen (S46)
     AnsichtOeffnen(Ansicht),
     /// Stand des Bilderrahmen-Swipers (N10)
@@ -38,6 +51,11 @@ pub enum Befehl {
     OrdnerUmschalten(String),
     /// (S4)
     NurDiesenStarten(String),
+    /// Foto eines Ordners groß ansehen, ohne es auszuwählen (S5)
+    OrdnerFotoZeigen {
+        ordner: String,
+        foto: FotoId,
+    },
     /// (S6)
     OrdnerExportieren(String),
     /// (S7)
@@ -69,10 +87,12 @@ pub enum Befehl {
     /// (N6)
     ZielordnerSuchen,
     ZielordnerSetzen(String),
+    /// Nach einem vollen oder gesperrten Zielordner: ablegen, was noch aussteht
+    NochEinmalAblegen,
     /// Zielordner, Dateiname, Qualität (N6 bis N8)
     AblageSetzen(AblageEinst),
-    /// (N9)
-    VorlageMerken(String),
+    /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
+    VorlageMerken(Option<AuswahlId>, String),
     VorlageAnwenden(usize),
     VorlageEntfernen(usize),
 
@@ -83,6 +103,9 @@ pub enum Befehl {
     Rueckgaengig,
     /// Klick in der Vorschauleiste (S18, S19)
     FotoZeigen(FotoId),
+    /// Foto aus der Vorschauleiste kurz groß laden, ohne es auszuwählen (S20). `None` lädt wieder
+    /// das aktuelle Foto und seine Nachfolger.
+    VorschauFotoZeigen(Option<FotoId>),
     /// Klick in der Ordnerliste (S21)
     ZuOrdnerSpringen(String),
     /// (S21, S41)
@@ -232,11 +255,27 @@ pub enum Befehl {
 /// Ergebnis eines Arbeiters.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Meldung {
+    /// Zu jedem Pfad der Ordner, der gemeint ist: er selbst oder bei einer Datei der darum. Kommt
+    /// auch, wenn erst das Lesen zeigt, dass ein gemerkter Pfad eine Datei ist.
+    OrdnerGeklaert(Vec<(PathBuf, PathBuf)>),
     OrdnerGelesen {
         ordner: String,
         fotos: Vec<FotoInfo>,
         /// gerade hinzugefügt, für diese Auswahl
         neu_fuer: Option<AuswahlId>,
+    },
+    /// Ein Quellordner ließ sich nicht lesen. `fehlt` unterscheidet „nicht da“ von anderen Fehlern.
+    OrdnerNichtErreichbar {
+        ordner: String,
+        fehlt: bool,
+        grund: String,
+    },
+    /// Der Ordner, der in dieser Auswahl `alt` ersetzen soll, ist gelesen
+    ErsatzGelesen {
+        auswahl: AuswahlId,
+        alt: String,
+        ordner: String,
+        fotos: Vec<FotoInfo>,
     },
     /// Aufnahmedaten, Ähnlichkeit oder Vorschlag sind da
     FotoAusgewertet(FotoInfo),
@@ -258,6 +297,23 @@ pub enum Meldung {
         auswahl: AuswahlId,
         fotos: Vec<FotoId>,
     },
+    /// Lässt sich im Zielordner gerade nichts ablegen? `None`: Es geht wieder.
+    ZielGestoert {
+        auswahl: AuswahlId,
+        /// Gilt nur, solange das noch ihr Zielordner ist
+        ort: String,
+        grund: Option<String>,
+    },
+    /// Im Zielordner liegt ein Stand, der im eigenen nicht enthalten ist. Bis das geklärt ist,
+    /// bleibt dort alles, wie es ist.
+    StandImZiel {
+        stand: Box<Auswahl>,
+        /// Hier liegt der Stand, der nicht weiter gilt
+        sicherung: PathBuf,
+        /// `true`: Beide haben Eigenes, aufgehoben ist der aus dem Zielordner. `false`: Der eigene
+        /// steckte ganz in ihm und ist aufgehoben.
+        abweichend: bool,
+    },
     BilderMitHinweis(Vec<FotoId>),
     Fehler(String),
 }
@@ -273,13 +329,35 @@ pub enum Auftrag {
     Abgleichen(AuswahlId),
     /// Wie `Abgleichen`, zählt dabei die Nummern in den Dateinamen neu durch
     Nummerieren(AuswahlId),
+    /// Jeden Abgleich wiederholen, der zuletzt am Zielordner scheiterte
+    NochEinmalAblegen,
+    /// Schon vor dem ersten Bild sagen, ob der Zielordner taugt
+    ZielPruefen {
+        auswahl: AuswahlId,
+        ort: String,
+    },
     StandSichern(AuswahlId),
+    /// Sofort sichern, ohne den 2-Sekunden-Takt abzuwarten (S11)
+    StandSofortSichern(AuswahlId),
     /// Gespeicherten Stand in den Papierkorb legen
     StandAblegen(AuswahlId),
     EinstellungenSichern,
+    /// Am Datenträger nachsehen, ob das Dateien oder Ordner sind. Der Name verrät es nicht.
+    OrdnerKlaeren(Vec<PathBuf>),
     OrdnerLesen {
         pfad: PathBuf,
         neu_fuer: Option<AuswahlId>,
+    },
+    /// Liest den Ordner, der `alt` ersetzen soll. Bis dahin ändert sich nichts.
+    OrdnerErsetzenLesen {
+        pfad: PathBuf,
+        auswahl: AuswahlId,
+        alt: String,
+    },
+    /// Windows-Dialog für den neuen Ort eines Quellordners
+    OrdnerErsetzenSuchen {
+        auswahl: AuswahlId,
+        alt: String,
     },
     /// Windows-Dialog für einen Fotoordner
     OrdnerSuchen,
@@ -301,14 +379,30 @@ pub enum Auftrag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hinweis {
     Pausiert(String),
+    Umbenannt(String),
+    AuswahlEntfernt(String),
     OrdnerDabei {
         name: String,
         fotos: usize,
     },
     OrdnerSchonDa(String),
     OrdnerOhneFotos(String),
+    OrdnerErsetzt {
+        name: String,
+        /// entschiedene Fotos, die dort fehlen
+        fehlend: usize,
+        /// Fotos, zu denen es dort schon eine Entscheidung gab. Sie gilt weiter.
+        schon_entschieden: usize,
+    },
+    /// Ein fehlender Ordner ohne Entscheidungen ist ersetzt
+    OrdnerUmgestellt(String),
+    /// Kein entschiedenes Foto darin, es blieb alles beim Alten
+    OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
+    ZielordnerFehlt,
+    FotoNichtDa,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
     NichtsRueckgaengig,
@@ -324,6 +418,8 @@ pub enum Hinweis {
     KeineAehnlichen,
     KeinHorizont,
     Gemerkt(String),
+    /// Eigener Bilderrahmen aus der Liste genommen
+    RahmenEntfernt(String),
     FormUngueltig,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.

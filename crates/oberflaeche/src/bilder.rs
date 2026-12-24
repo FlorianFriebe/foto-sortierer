@@ -17,6 +17,8 @@ pub enum Fassung {
     Bearbeitet,
     /// wie [`Self::Klein`], mit Licht und Farbe
     KleinBearbeitet,
+    /// wie [`Self::Klein`], in Graustufen für abgelehnte Fotos in der Vorschauleiste
+    KleinGrau,
     /// blass und weich, liegt hinter dem Foto, das gerade dran ist
     Dahinter,
     /// was bei „Ganz“ neben dem Foto zu sehen ist, in der Form des fertigen Bildes
@@ -28,7 +30,10 @@ pub enum Fassung {
 impl Fassung {
     /// Lädt oder rechnet das Programm, sobald eine Ansicht danach fragt.
     const fn auf_anfrage(self) -> bool {
-        matches!(self, Self::Klein | Self::Dahinter | Self::Rand | Self::Text)
+        matches!(
+            self,
+            Self::Klein | Self::KleinGrau | Self::Dahinter | Self::Rand | Self::Text
+        )
     }
 }
 
@@ -44,6 +49,8 @@ pub struct Bilder {
     fotos: HashMap<FotoId, Eintrag>,
     /// was beim letzten Zeichnen gebraucht wurde, auch noch Fehlendes
     gebraucht: RefCell<Vec<(FotoId, Fassung)>>,
+    /// ein Foto und das schon behaltene mit demselben Motiv
+    gleiches: Option<(FotoId, FotoId)>,
 }
 
 impl Bilder {
@@ -91,6 +98,17 @@ impl Bilder {
     /// Warum sich ein Foto nicht lesen lässt.
     pub fn fehler(&self, foto: &FotoId) -> Option<&str> {
         self.fotos.get(foto)?.fehler.as_deref()
+    }
+
+    /// Ein schon behaltenes Foto mit demselben Motiv (S23). Bekannt ist es nur für das Foto, das
+    /// gerade dran ist, und erst, wenn das Programm beide verglichen hat.
+    pub fn schon_behalten(&self, foto: &FotoId) -> Option<&FotoId> {
+        let (hier, anderes) = self.gleiches.as_ref()?;
+        (hier == foto).then_some(anderes)
+    }
+
+    pub fn schon_behalten_setzen(&mut self, foto: &FotoId, anderes: Option<FotoId>) {
+        self.gleiches = anderes.map(|anderes| (foto.clone(), anderes));
     }
 
     /// Legt ein Bild ab. Ein vorhandenes wird ohne Flackern ersetzt.

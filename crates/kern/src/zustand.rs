@@ -1,12 +1,15 @@
 //! Alles, was das Programm gerade weiß. Geändert wird es nur in [`crate::anwenden`].
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
 
 use chrono::NaiveDateTime;
 
+use crate::anwenden::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::{
-    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Sammeln, TextTeil,
+    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Rahmen, Sammeln, TextTeil,
+    ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
 
@@ -31,27 +34,88 @@ pub struct FotoInfo {
     pub hoehe: u32,
     /// Aufnahmezeit, sonst die Zeit der Datei
     pub zeit: NaiveDateTime,
+    /// Änderungszeit der Datei in Nanosekunden. Die Kennung kennt nur ganze Sekunden.
+    pub geaendert: i64,
     /// die Zeit stammt aus dem Foto
     pub aufnahme_bekannt: bool,
     /// ähnliche Fotos eines Ordners haben dieselbe Nummer
     pub aehnlich: Option<u32>,
     pub verwackelt: bool,
     /// vorgeschlagener Ausschnitt (S32, N19)
-    pub vorschlag: Option<[f32; 2]>,
+    pub vorschlag: Option<Vorschlag>,
+}
+
+/// Vorgeschlagene Mitten eines Fotos. Jede gilt nur für das Seitenverhältnis, für das sie berechnet
+/// ist, denn dasselbe Foto kann in mehreren Auswahlen mit verschiedenen Rahmen liegen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vorschlag(Vec<(f32, [f32; 2])>);
+
+impl Vorschlag {
+    pub fn neu(rahmen: &Rahmen, mitte: [f32; 2]) -> Self {
+        Self(vec![(rahmen.verhaeltnis(), mitte)])
+    }
+
+    pub fn dazu(&mut self, neuer: Self) {
+        self.0.retain(|(v, _)| neuer.0.iter().all(|(n, _)| n != v));
+        self.0.extend(neuer.0);
+    }
+
+    fn mitte(&self, rahmen: &Rahmen) -> Option<[f32; 2]> {
+        let gesucht = rahmen.verhaeltnis();
+        let passend = self.0.iter().find(|(v, _)| *v == gesucht);
+        passend.map(|(_, mitte)| *mitte)
+    }
 }
 
 impl FotoInfo {
-    pub fn hochkant(&self) -> bool {
-        self.breite < self.hoehe
+    /// Vorgeschlagene Mitte für diesen Rahmen, falls schon eine berechnet ist.
+    pub fn mitte(&self, rahmen: &Rahmen) -> Option<[f32; 2]> {
+        self.vorschlag.as_ref().and_then(|v| v.mitte(rahmen))
     }
 
-    fn lage(&self) -> Lage {
-        if self.hochkant() {
-            Lage::Hochkant
+    pub fn hochkant(&self) -> bool {
+        self.lage() == Some(Lage::Hochkant)
+    }
+
+    /// `None`, solange die Maße unbekannt sind.
+    pub fn lage(&self) -> Option<Lage> {
+        if self.breite == 0 || self.hoehe == 0 {
+            None
+        } else if self.breite < self.hoehe {
+            Some(Lage::Hochkant)
         } else {
-            Lage::Quer
+            Some(Lage::Quer)
         }
     }
+
+    /// Für den Zeitraum schätzen wir den Tag bis zum Auswerten anhand der Datei.
+    /// Fehlt danach die Aufnahmezeit, gehört das Foto nur zu „Alle“.
+    pub fn tag_fuer_zeitraum(&self) -> Option<chrono::NaiveDate> {
+        (self.aufnahme_bekannt || !self.zeit_steht_fest()).then(|| self.zeit.date())
+    }
+
+    /// Steht fest, ob eine Aufnahmezeit vorhanden ist?
+    fn zeit_steht_fest(&self) -> bool {
+        self.aufnahme_bekannt || self.lage().is_some()
+    }
+
+    /// Übernimmt, was über dasselbe Foto schon ermittelt ist. Ort und Name bleiben die eigenen.
+    pub(crate) fn angaben_von(&mut self, bekannt: &Self) {
+        *self = Self {
+            pfad: std::mem::take(&mut self.pfad),
+            name: std::mem::take(&mut self.name),
+            ..bekannt.clone()
+        };
+    }
+}
+
+/// Gehört ein Foto zur Auswahl? Das Strengste zählt, deshalb steht es zuletzt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Dabei {
+    Ja,
+    /// Maße, Aufnahmezeit oder das Foto selbst sind noch nicht gelesen.
+    Unklar,
+    Nein,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,17 +185,83 @@ pub struct Zahlen {
     pub offen: usize,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum StartSchritt {
+    Umbenannt {
+        id: AuswahlId,
+        vorher: String,
+    },
+    Entfernt {
+        stelle: usize,
+        auswahl: Box<Auswahl>,
+        war_offen: bool,
+    },
+    OrdnerErsetzt(Box<Ersetzung>),
+}
+
+/// Ein Quellordner wurde durch einen anderen ersetzt, dazu was zum Zurücknehmen nötig ist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ersetzung {
+    pub auswahl: AuswahlId,
+    pub alt: String,
+    pub neu: String,
+    /// Vertauschte Kennungen, zuerst die im alten Ordner
+    pub paare: Vec<(FotoId, FotoId)>,
+    /// Fotos im neuen Ordner, zu denen sich die Auswahl vorher schon etwas gemerkt hatte
+    pub schon_dort: BTreeSet<FotoId>,
+    pub alt_fehler: Option<OrdnerFehler>,
+}
+
+/// Ein Ordner, den jemand für eine Auswahl gewählt hat. Gelesen sind sie in beliebiger Reihenfolge,
+/// in der Liste stehen sie so, wie sie gewählt wurden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anforderung {
+    pub auswahl: AuswahlId,
+    pub pfad: String,
+    /// `pfad` ist sicher ein Ordner. Vorher kann es auch ein gezogenes Foto sein.
+    pub geklaert: bool,
+    pub stand: AnforderungStand,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnforderungStand {
+    /// wird noch gelesen und steht noch nicht in der Liste
+    Laeuft,
+    /// gelesen, zählt nur noch für die Reihenfolge der übrigen
+    Da,
+    /// steht schon in der Liste, weil die Auswahl vorher verlassen wurde
+    Uebernommen,
+    /// stand schon vor der Wahl in der Liste, zählt nicht für die Reihenfolge
+    Erneut,
+}
+
+/// Warum ein Quellordner zuletzt nicht erreichbar war.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrdnerFehler {
+    /// Ordner nicht vorhanden (etwa abgestecktes Laufwerk oder verschoben)
+    pub fehlt: bool,
+    pub grund: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Zustand {
     pub einstellungen: Einstellungen,
     /// zuletzt benutzte zuerst
     pub auswahlen: Vec<Auswahl>,
+    /// Verlauf der Startseite (S13), übersteht keinen Neustart
+    pub start_verlauf: Vec<StartSchritt>,
     /// neue Auswahl, die noch nicht gestartet ist
     pub entwurf: Option<Auswahl>,
     /// die Auswahl, an der gearbeitet wird
     pub offen: Option<AuswahlId>,
     /// eingelesene Ordner nach Pfad
     pub bestand: BTreeMap<String, Vec<FotoInfo>>,
+    /// Quellordner, die zuletzt nicht erreichbar waren, nach Pfad
+    pub nicht_erreichbar: BTreeMap<String, OrdnerFehler>,
+    /// Auswahlen, deren Zielordner zuletzt voll, gesperrt oder nicht da war, mit dem Grund
+    pub ziel_gestoert: BTreeMap<AuswahlId, String>,
+    /// gewählte Ordner, von denen noch nicht alle gelesen sind, in der Reihenfolge der Wahl
+    pub angefordert: Vec<Anforderung>,
     pub ansicht: Ansicht,
     pub werkzeug: Option<Werkzeug>,
     /// das eine sichtbare Feld im Text-Werkzeug
@@ -145,16 +275,23 @@ pub struct Zustand {
     pub ansehen: Ansehen,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
+    /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
+    pub lauf: String,
 }
 
 impl Zustand {
-    pub fn neu(einstellungen: Einstellungen, auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+    pub fn neu(einstellungen: Einstellungen, mut auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+        auswahlen.iter_mut().for_each(Auswahl::herkunft_festhalten);
         Self {
             einstellungen,
             auswahlen,
+            start_verlauf: Vec::new(),
             entwurf: None,
             offen: None,
             bestand: BTreeMap::new(),
+            nicht_erreichbar: BTreeMap::new(),
+            ziel_gestoert: BTreeMap::new(),
+            angefordert: Vec::new(),
             ansicht: Ansicht::Start,
             werkzeug: None,
             textfeld: TextTeil::Notiz,
@@ -166,6 +303,7 @@ impl Zustand {
             ansehen: Ansehen::default(),
             einstellungen_offen: None,
             jetzt,
+            lauf: format!("{:016x}", zufall()),
         }
     }
 
@@ -185,6 +323,17 @@ impl Zustand {
         self.auswahlen.iter_mut().find(|a| a.id == *id)
     }
 
+    /// Die Auswahl, deren fertige Bilder gerade nicht in den Zielordner kommen, und warum. Auf der
+    /// Startseite irgendeine, sonst nur die, an der gearbeitet wird.
+    pub fn ziel_stoerung<'a>(&'a self) -> Option<(&'a Auswahl, &'a str)> {
+        let stoerung = |a: &'a Auswahl| Some((a, self.ziel_gestoert.get(&a.id)?.as_str()));
+        if self.ansicht == Ansicht::Start {
+            self.auswahlen.iter().find_map(stoerung)
+        } else {
+            self.aktiv().and_then(stoerung)
+        }
+    }
+
     pub fn aktuell(&self) -> Option<&FotoId> {
         self.aktiv()?.aktuell.as_ref()
     }
@@ -201,10 +350,16 @@ impl Zustand {
             .map(|(pfad, _)| pfad.as_str())
     }
 
+    /// Sind alle gewählten Ordner eingelesen?
+    pub(crate) fn alles_gelesen(&self, auswahl: &Auswahl) -> bool {
+        let mut ordner = auswahl.ordner.iter().filter(|o| o.gewaehlt);
+        ordner.all(|o| self.bestand.contains_key(&o.pfad))
+    }
+
     /// Alle Fotos einer Auswahl in ihrer Reihenfolge, nach Ordnern, Zeitraum und Lage gefiltert.
-    /// Liegt ein Foto in zwei gewählten Ordnern, zählt es einmal.
+    /// Liegt ein Foto in zwei gewählten Ordnern, zählt es einmal. Solange nicht feststeht, ob es
+    /// quer oder hochkant ist, bleibt es dabei, sonst ginge es unbemerkt verloren.
     pub fn fotos<'a>(&'a self, auswahl: &Auswahl) -> Vec<&'a FotoInfo> {
-        let heute = self.jetzt.uhr.date();
         let mut gesehen = HashSet::new();
         auswahl
             .ordner
@@ -213,15 +368,95 @@ impl Zustand {
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
             .filter(|f| {
-                auswahl.zeitraum.enthaelt(f.zeit.date(), heute)
-                    && match auswahl.sammeln {
-                        Sammeln::Beides => true,
-                        Sammeln::Quer => !f.hochkant(),
-                        Sammeln::Hochkant => f.hochkant(),
-                    }
+                self.im_zeitraum(auswahl, f)
+                    && self.passt(auswahl, f) != Dabei::Nein
                     && gesehen.insert(&f.id)
             })
             .collect()
+    }
+
+    pub fn im_zeitraum(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+        let heute = self.jetzt.uhr.date();
+        auswahl.zeitraum.art == ZeitraumArt::Alle
+            || foto
+                .tag_fuer_zeitraum()
+                .is_some_and(|tag| auswahl.zeitraum.enthaelt(tag, heute))
+    }
+
+    /// Passt das Foto zu Zeitraum und Lage? Was davon schon feststeht, schließt es auch dann aus,
+    /// wenn das andere noch fehlt.
+    fn passt(&self, auswahl: &Auswahl, foto: &FotoInfo) -> Dabei {
+        let zeit = if auswahl.zeitraum.art == ZeitraumArt::Alle {
+            Dabei::Ja
+        } else if !foto.zeit_steht_fest() {
+            Dabei::Unklar
+        } else if self.im_zeitraum(auswahl, foto) {
+            Dabei::Ja
+        } else {
+            Dabei::Nein
+        };
+        let lage = match (auswahl.sammeln, foto.lage()) {
+            (Sammeln::Beides, _)
+            | (Sammeln::Quer, Some(Lage::Quer))
+            | (Sammeln::Hochkant, Some(Lage::Hochkant)) => Dabei::Ja,
+            (_, None) => Dabei::Unklar,
+            _ => Dabei::Nein,
+        };
+        zeit.max(lage)
+    }
+
+    /// Gehört das Foto zur Auswahl? Nur diese Stelle entscheidet das, und jedes Ja fragt sie.
+    pub fn dabei(&self, auswahl: &Auswahl, id: &FotoId) -> Dabei {
+        let mut gelesen = auswahl
+            .ordner
+            .iter()
+            .filter(|o| o.gewaehlt)
+            .filter_map(|o| self.bestand.get(&o.pfad));
+        let foto = self.foto(id);
+        // Aus einem anderen Ordner kann das Foto schon bekannt sein.
+        let im_ordner = foto.is_some() && gelesen.any(|fotos| fotos.iter().any(|f| f.id == *id))
+            || self.ordner_noch_offen(auswahl, id);
+        match foto {
+            _ if !im_ordner => Dabei::Nein,
+            Some(foto) => self.passt(auswahl, foto),
+            None => Dabei::Unklar,
+        }
+    }
+
+    /// Bekannte Fotos mit Ja, die nach [`Self::dabei`] sicher nicht mehr zur Auswahl gehören, etwa
+    /// wegen Zeitraum, Lage oder abgewähltem Ordner. Unbekannte fehlen hier: Ihr Ordner ist
+    /// vielleicht nur abgesteckt.
+    pub fn ausgeschlossen(&self, auswahl: &Auswahl) -> BTreeSet<FotoId> {
+        let gewaehlt = auswahl.ordner.iter().filter(|o| o.gewaehlt);
+        let gelesen = gewaehlt.filter_map(|o| self.bestand.get(&o.pfad)).flatten();
+        let im_ordner: HashSet<_> = gelesen.map(|f| &f.id).collect();
+        let (mut raus, mut vielleicht) = (BTreeSet::new(), HashSet::new());
+        for foto in self.bestand.values().flatten() {
+            if auswahl.entscheidung(&foto.id) != Some(Entscheidung::Ja) {
+                continue;
+            }
+            let da = im_ordner.contains(&foto.id) || self.ordner_noch_offen(auswahl, &foto.id);
+            if da && self.passt(auswahl, foto) != Dabei::Nein {
+                vielleicht.insert(&foto.id);
+            } else {
+                raus.insert(foto.id.clone());
+            }
+        }
+        // In einem zweiten Ordner sind seine Angaben vielleicht noch nicht gelesen.
+        raus.retain(|id| !vielleicht.contains(id));
+        raus
+    }
+
+    /// Liegt `id` in einem gewählten Ordner der Auswahl, der noch nicht eingelesen ist?
+    fn ordner_noch_offen(&self, auswahl: &Auswahl, id: &FotoId) -> bool {
+        let Some((foto_pfad, _)) = foto_id_teile(id) else {
+            return false;
+        };
+        let mut offene = auswahl
+            .ordner
+            .iter()
+            .filter(|o| o.gewaehlt && !self.bestand.contains_key(&o.pfad));
+        offene.any(|o| relativ_zu(foto_pfad, &ohne_laufwerk(&o.pfad)).is_some())
     }
 
     /// Nächstes offenes Foto nach `von`: vorwärts, am Ende von vorn.
@@ -255,15 +490,20 @@ impl Zustand {
     pub fn bearbeitung(&self, auswahl: &Auswahl, id: &FotoId) -> Bearbeitung {
         match auswahl.fotos.get(id).and_then(|s| s.bearbeitung.as_ref()) {
             Some(b) => b.clone(),
-            None => self.vorschlag(self.foto(id)),
+            None => self.vorschlag(&auswahl.rahmen, self.foto(id)),
         }
     }
 
+    pub(crate) fn anfangslage(&self, id: &FotoId) -> Lage {
+        let info = self.foto(id);
+        info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer)
+    }
+
     /// Womit ein Foto beginnt.
-    pub(crate) fn vorschlag(&self, info: Option<&FotoInfo>) -> Bearbeitung {
+    pub(crate) fn vorschlag(&self, rahmen: &Rahmen, info: Option<&FotoInfo>) -> Bearbeitung {
         Bearbeitung {
-            lage: info.map_or(Lage::Quer, FotoInfo::lage),
-            mitte: info.and_then(|f| f.vorschlag).unwrap_or([0.5; 2]),
+            lage: info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer),
+            mitte: info.and_then(|f| f.mitte(rahmen)).unwrap_or([0.5; 2]),
             rand: self.einstellungen.rand,
             ..Bearbeitung::default()
         }
@@ -300,17 +540,18 @@ impl Zustand {
             .into_iter()
             .filter(|f| auswahl.entscheidung(&f.id) == Some(Entscheidung::Ja))
             .filter(|f| {
-                // „Ganz“ zählt als quer, so liegt es auch im Rahmen
+                // „Ganz“ zählt als quer, so liegt es auch im Rahmen. Steht noch nichts fest, ist das
+                // Foto nur unter „Alle“ zu sehen.
                 let lage = auswahl
                     .fotos
                     .get(&f.id)
                     .and_then(|s| s.bearbeitung.as_ref())
-                    .map_or_else(|| f.lage(), |b| b.lage);
-                let hoch = lage == Lage::Hochkant;
+                    .map_or_else(|| f.lage(), |b| Some(b.lage));
+                let hoch = lage.map(|lage| lage == Lage::Hochkant);
                 match self.ansehen.filter {
                     Filter::Alle => true,
-                    Filter::Quer => !hoch,
-                    Filter::Hochkant => hoch,
+                    Filter::Quer => hoch == Some(false),
+                    Filter::Hochkant => hoch == Some(true),
                     Filter::MitHinweis => self.ansehen.mit_hinweis.contains(&f.id),
                 }
             })
@@ -329,4 +570,10 @@ pub fn ist_offen(auswahl: &Auswahl, foto: &FotoId) -> bool {
             entscheidung == Some(Entscheidung::Ja) && !stand.is_some_and(|s| s.zugeschnitten)
         }
     }
+}
+
+/// Eine Zahl, die sich auch über Neustarts und Rechner hinweg nicht wiederholt.
+pub(crate) fn zufall() -> u64 {
+    // Jeder `RandomState` hat eigene, vom Betriebssystem gewürfelte Schlüssel.
+    RandomState::new().build_hasher().finish()
 }

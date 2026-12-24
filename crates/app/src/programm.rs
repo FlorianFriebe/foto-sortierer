@@ -14,20 +14,27 @@ use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
 use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
+use oberflaeche::schliessen::Antwort;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
-use crate::auftraege::{self, Rueckweg, Werkzeug, foto::Anzeige, toene::Horcher};
+use crate::auftraege::{
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, toene::Horcher,
+};
+use crate::vorerst;
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
 const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
 /// So lange darf beim Schließen noch gesichert werden.
 const FRIST: Duration = Duration::from_secs(5);
+/// So lange wird vorher versucht, den Stand zu sichern. Sonst bleibt das Fenster offen.
+const STAND_FRIST: Duration = Duration::from_secs(3);
 
 pub struct Programm {
     zustand: Zustand,
     fenster: Fenster,
     bilder: Bilder,
     anzeige: Anzeige,
+    gleiches: Gleiches,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
@@ -37,6 +44,8 @@ pub struct Programm {
     pruefen: bool,
     /// Die Auswahl für einen hineingezogenen Ordner beginnt, sobald er gelesen ist.
     gleich_starten: bool,
+    /// „Trotzdem schließen“: Der letzte Stand darf fehlen.
+    trotzdem: bool,
 }
 
 impl Programm {
@@ -61,19 +70,24 @@ impl Programm {
             let _ = sender.send(befehl);
         }
         let wecken = Arc::new(ctx.clone());
+        let mut arbeiter = Arbeiter::starten(orte, ablage, Echt, move || {
+            wecken.request_repaint();
+        })?;
+        arbeiter.nachsichern(geladen.ungesichert);
+        arbeiter.start_ordner_lesen(&zustand);
         Ok(Self {
             zustand,
             fenster,
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
-            arbeiter: Some(Arbeiter::starten(orte, ablage, Echt, move || {
-                wecken.request_repaint();
-            })?),
+            gleiches: Gleiches::default(),
+            arbeiter: Some(arbeiter),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
             beginn,
             pruefen: std::env::var_os(PRUEFEN).is_some(),
             gleich_starten,
+            trotzdem: std::env::var_os(PRUEFEN).is_some(),
         })
     }
 
@@ -116,6 +130,29 @@ impl Programm {
         self.fenster.melden(hinweise);
     }
 
+    /// Das Fenster soll zugehen: Es bleibt offen und sagt es, wenn der letzte Stand nicht sicher ist.
+    fn schliessen_pruefen(&mut self, ctx: &Context) {
+        if self.trotzdem || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        let Some(arbeiter) = &mut self.arbeiter else {
+            return;
+        };
+        let beginn = self.beginn;
+        let uhr = || zeit(beginn);
+        let (auftraege, ergebnis) = arbeiter.stand_sichern(&mut self.zustand, uhr, STAND_FRIST);
+        self.erledigen(ctx, auftraege);
+        if let Err(grund) = ergebnis {
+            tracing::warn!("Schließen angehalten: {grund}");
+            self.fenster.schliessen_nachfragen(grund);
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            // Auch wer es über die Taskleiste schließt, soll die Nachfrage sehen.
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+            ctx.request_repaint();
+        }
+    }
+
     /// Holt ab, was Arbeiter und Dialoge seit dem letzten Bild geschafft haben.
     fn abholen(&mut self, ctx: &Context) {
         let Some(arbeiter) = &mut self.arbeiter else {
@@ -125,14 +162,15 @@ impl Programm {
         self.erledigen(ctx, auftraege);
         let post: Vec<_> = self.post.try_iter().collect();
         self.ausfuehren(ctx, post);
-        let entwurf = self.zustand.entwurf.as_ref();
-        if self.gleich_starten && entwurf.is_some_and(|a| !a.ordner.is_empty()) {
-            self.gleich_starten = false;
+        if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
         if let Some(arbeiter) = &self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
+            let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
+            self.gleiches
+                .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
         }
     }
 }
@@ -153,6 +191,15 @@ fn mit_ordner(z: &Zustand, ordner: &Path) -> Vec<Befehl> {
     }
     befehle.push(Befehl::OrdnerHinzufuegen(vec![ordner.to_owned()]));
     befehle
+}
+
+/// Ist der hineingezogene Ordner gelesen? Wer inzwischen zur Startseite ging, will nicht mehr gleich
+/// aussuchen, auch nicht mit der nächsten Auswahl.
+fn jetzt_starten(z: &Zustand, wartet: &mut bool) -> bool {
+    let gelesen = z.entwurf.as_ref().map(|a| !a.ordner.is_empty());
+    let starten = *wartet && gelesen == Some(true);
+    *wartet &= gelesen == Some(false);
+    starten
 }
 
 /// Größe des Fensters, wenn sie für den nächsten Start zählt.
@@ -190,11 +237,23 @@ fn zeit(beginn: Instant) -> Zeit {
 }
 
 impl eframe::App for Programm {
+    /// Läuft vor jedem Bild und auch, wenn das Fenster verdeckt oder minimiert ist.
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.schliessen_pruefen(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, rahmen: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
+        let (befehle, hinweise) = vorerst::gebaut(&self.zustand, befehle);
+        self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
+        if let Some(antwort) = self.fenster.schliessen_antwort() {
+            // „Noch einmal“ sichert beim nächsten Schließen wieder zuerst.
+            self.trotzdem = antwort == Antwort::TrotzdemSchliessen;
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
         let bisher = self.zustand.einstellungen.fenster;
         let groesse = fenstergroesse(&ctx, bisher);
         if groesse != bisher {
@@ -223,7 +282,11 @@ impl eframe::App for Programm {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         if let Some(arbeiter) = self.arbeiter.take() {
             let beginn = self.beginn;
-            arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST);
+            for auftrag in arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST) {
+                if let Auftrag::Hinweis(Hinweis::Fehler(text)) = auftrag {
+                    tracing::warn!("{text}");
+                }
+            }
         }
     }
 }
@@ -232,11 +295,61 @@ impl eframe::App for Programm {
 mod tests {
     use super::*;
     use kern::auswahl::OrdnerWahl;
+    use kern::befehl::Meldung;
 
     fn auf(z: &mut Zustand, befehle: Vec<Befehl>) -> Vec<Auftrag> {
         let jetzt = zeit(Instant::now());
         let auftraege = befehle.into_iter().map(|b| kern::anwenden(z, b, jetzt));
         auftraege.flatten().collect()
+    }
+
+    /// Ein Bild, in dem das Fenster geschlossen werden soll. Zurück kommt, was das Fenster tun muss.
+    fn schliessen(p: &mut Programm, ctx: &Context) -> Vec<ViewportCommand> {
+        let mut eingabe = eframe::egui::RawInput::default();
+        let fenster = eingabe.viewports.entry(eingabe.viewport_id).or_default();
+        fenster.events.push(eframe::egui::ViewportEvent::Close);
+        let mut aus = ctx.run_ui(eingabe, |ui| {
+            p.schliessen_pruefen(ui.ctx());
+            let befehle = p.fenster.zeichnen(ui, &p.zustand, &p.bilder);
+            assert_eq!(befehle, []);
+        });
+        aus.textures_delta.clear();
+        let fenster = aus.viewport_output.into_values();
+        fenster.flat_map(|f| f.commands).collect()
+    }
+
+    /// Befund 3 aus dem zweiten Teil des Probelaufs, mit echten Dateien
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn fenster_bleibt_offen_solange_der_stand_nicht_sicher_ist() {
+        let ordner = tempfile::tempdir().unwrap();
+        let orte = Orte::in_ordner(ordner.path());
+        let a = Auswahl::neu(
+            kern::auswahl::AuswahlId("a".into()),
+            zeit(Instant::now()).uhr,
+        );
+        Ablage::laden(orte.clone()).0.auswahl_sichern(&a).unwrap();
+        let ctx = Context::default();
+        let mut p = Programm::starten(&orte, Ablage::laden(orte.clone()), &ctx).unwrap();
+        // Unter diesem Namen entsteht die neue Fassung.
+        let sperren = || {
+            let mut ordner = tempfile::Builder::new();
+            let ordner = ordner.prefix("a.neu").suffix(".json").rand_bytes(0);
+            ordner.tempdir_in(orte.auswahlen()).unwrap()
+        };
+        let sperre = sperren();
+        p.ausfuehren(&ctx, [Befehl::Umbenennen(a.id.clone(), "Flur".into())]);
+        assert!(schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
+        drop(sperre);
+        assert!(!schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
+        let geladen = Ablage::laden(orte.clone()).1;
+        assert_eq!(geladen.auswahlen[0].name, "Flur");
+
+        // „Trotzdem schließen“ hält nichts mehr auf.
+        let _sperre = sperren();
+        p.ausfuehren(&ctx, [Befehl::Umbenennen(a.id, "Küche".into())]);
+        p.trotzdem = true;
+        assert!(!schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
     }
 
     #[test]
@@ -248,7 +361,7 @@ mod tests {
         assert!(
             auftraege
                 .iter()
-                .any(|a| matches!(a, Auftrag::OrdnerLesen { pfad, .. } if *pfad == ordner))
+                .any(|a| matches!(a, Auftrag::OrdnerKlaeren(pfade) if *pfade == [ordner.clone()]))
         );
         let mut auswahl = z.entwurf.clone().expect("Entwurf");
         let ziel = Path::new("Fotos").join("Urlaub für den Bilderrahmen");
@@ -260,5 +373,35 @@ mod tests {
         let id = auswahl.id.clone();
         z.auswahlen.push(auswahl);
         assert_eq!(mit_ordner(&z, &ordner), [Befehl::Weitermachen(id)]);
+    }
+
+    #[test]
+    fn nach_dem_haus_beginnt_keine_auswahl_von_selbst() {
+        let mut z = Zustand::neu(Default::default(), Vec::new(), zeit(Instant::now()));
+        let ordner = Path::new("Fotos").join("Urlaub");
+        let gelesen = |z: &Zustand, ordner: &Path| {
+            Befehl::Gemeldet(Meldung::OrdnerGelesen {
+                ordner: ordner.to_string_lossy().into_owned(),
+                fotos: Vec::new(),
+                neu_fuer: z.aktiv().map(|a| a.id.clone()),
+            })
+        };
+        let befehle = mit_ordner(&z, &ordner);
+        auf(&mut z, befehle);
+        let mut wartet = true;
+        assert!(!jetzt_starten(&z, &mut wartet));
+        assert!(wartet, "der Ordner wird noch gelesen");
+        let spaet = gelesen(&z, &ordner);
+        auf(&mut z, vec![Befehl::Startseite]);
+        assert!(!jetzt_starten(&z, &mut wartet));
+        auf(&mut z, vec![spaet]);
+        // Die Auswahl steht auf der Startseite. Eine neue beginnt nicht von selbst.
+        assert_eq!(z.auswahlen[0].ordner.len(), 1);
+        auf(&mut z, vec![Befehl::NeueAuswahl]);
+        z.entwurf.as_mut().unwrap().ordner = vec![OrdnerWahl::neu("Fotos")];
+        assert!(!jetzt_starten(&z, &mut wartet));
+        // Wartet es noch, beginnt genau diese, und nur einmal.
+        wartet = true;
+        assert!(jetzt_starten(&z, &mut wartet) && !wartet);
     }
 }

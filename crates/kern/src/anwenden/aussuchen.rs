@@ -1,10 +1,15 @@
 //! Aussuchen: entscheiden, zurücknehmen, springen.
 
 use super::Lauf;
-use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase};
+use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase, Sammeln};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{self, Schritt, setzen};
-use crate::zustand::{Ansicht, Werkzeug, ist_offen};
+use crate::zustand::{Ansicht, Dabei, Werkzeug, ist_offen};
+
+const LAGE_FEHLT: &str =
+    "Ob dieses Foto quer oder hochkant ist, steht erst fest, wenn es geladen ist.";
+const ZEIT_FEHLT: &str =
+    "Wann dieses Foto aufgenommen wurde, steht erst fest, wenn es geladen ist.";
 
 impl Lauf<'_> {
     pub(super) fn befehl_aussuchen(&mut self, befehl: Befehl) {
@@ -21,6 +26,7 @@ impl Lauf<'_> {
                     self.zeigen(Some(foto));
                 }
             }
+            Befehl::VorschauFotoZeigen(foto) => self.vorschau_foto_zeigen(foto),
             Befehl::ZuOrdnerSpringen(pfad) => self.zu_ordner(&pfad),
             Befehl::Vollansicht(an)
                 if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
@@ -31,13 +37,55 @@ impl Lauf<'_> {
         }
     }
 
-    /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
-    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist.
-    pub(super) fn vorschlag_festhalten(&mut self, foto: &FotoId) {
-        let Some(info) = self.z.foto(foto).filter(|f| f.breite > 0) else {
+    /// Lädt ein Foto für die große Vorschau auf der Vorschauleiste (S20), ohne `aktuell` zu
+    /// ändern. `None` stellt das normale Vorausladen um das aktuelle Foto wieder her.
+    fn vorschau_foto_zeigen(&mut self, foto: Option<FotoId>) {
+        if self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        let Some(a) = self.z.aktiv() else {
             return;
         };
-        let vorschlag = self.z.vorschlag(Some(info));
+        let fotos = self.z.fotos(a);
+        let aktuell = a.aktuell.clone();
+        match foto {
+            Some(foto) => {
+                let Some(hier) = fotos.iter().position(|f| f.id == foto) else {
+                    return;
+                };
+                let anzahl = fotos.len();
+                let mut reihe = vec![
+                    fotos[hier].id.clone(),
+                    fotos[(hier + 1) % anzahl].id.clone(),
+                    fotos[(hier + anzahl - 1) % anzahl].id.clone(),
+                ];
+                if let Some(aktuell) = aktuell {
+                    reihe.push(aktuell);
+                }
+                for id in reihe {
+                    self.auftrag(Auftrag::Laden(id));
+                }
+            }
+            None => {
+                if let Some(aktuell) = aktuell {
+                    self.auftrag(Auftrag::Laden(aktuell));
+                }
+            }
+        }
+    }
+
+    /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
+    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist. War es noch
+    /// gar nicht geladen, wartet das auf den Vorschlag, siehe [`Self::fruehes_ja_festhalten`].
+    pub(super) fn vorschlag_festhalten(&mut self, foto: &FotoId) {
+        let info = self.z.foto(foto).filter(|f| f.breite > 0);
+        let (Some(info), Some(a)) = (info, self.z.aktiv()) else {
+            return;
+        };
+        if self.z.einstellungen.bedienung.schlauer_ausschnitt && info.mitte(&a.rahmen).is_none() {
+            return;
+        }
+        let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
             stand.bearbeitung.get_or_insert(vorschlag);
@@ -51,6 +99,17 @@ impl Lauf<'_> {
         let Some(foto) = self.aktuell() else {
             return;
         };
+        if self.dabei(&foto) == Dabei::Nein {
+            return self.foto_pruefen();
+        }
+        if self.z.foto(&foto).is_none() {
+            return self.hinweis(Hinweis::FotoNichtDa);
+        }
+        if entscheidung == Entscheidung::Ja
+            && let Some(grund) = self.kein_ja(&foto)
+        {
+            return self.hinweis(grund);
+        }
         let vorher = self.ja_zahl();
         if entscheidung == Entscheidung::Ja {
             self.vorschlag_festhalten(&foto);
@@ -71,6 +130,24 @@ impl Lauf<'_> {
         {
             self.z.werkzeug = None;
         }
+    }
+
+    /// Warum es für dieses Foto noch kein Ja gibt. Jedes Ja fragt hier nach. Ein Nein geht immer,
+    /// sonst käme an einem beschädigten Foto niemand vorbei.
+    pub(super) fn kein_ja(&self, foto: &FotoId) -> Option<Hinweis> {
+        if self.dabei(foto) == Dabei::Ja {
+            return None;
+        }
+        let Some(info) = self.z.foto(foto) else {
+            return Some(Hinweis::FotoNichtDa);
+        };
+        let eine_lage = self.z.aktiv().is_some_and(|a| a.sammeln != Sammeln::Beides);
+        let grund = if eine_lage && info.lage().is_none() {
+            LAGE_FEHLT
+        } else {
+            ZEIT_FEHLT
+        };
+        Some(Hinweis::Fehler(grund.into()))
     }
 
     /// Geht zum nächsten offenen Foto und meldet einen neuen Ordner.
@@ -106,6 +183,9 @@ impl Lauf<'_> {
     }
 
     pub(super) fn rueckgaengig(&mut self) {
+        if self.z.ansicht == Ansicht::Start {
+            return self.start_rueckgaengig();
+        }
         if self.z.vergleich.is_some() {
             return;
         }
@@ -130,6 +210,9 @@ impl Lauf<'_> {
             self.hinweis(Hinweis::WiederDa(anzahl));
         }
         match (self.z.ansicht, foto) {
+            (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {
+                self.foto_pruefen();
+            }
             (Ansicht::Aussuchen, Some(foto)) => self.zeigen(Some(foto)),
             (Ansicht::Aussuchen, None) => {
                 if let Some(foto) = self.aktuell() {
@@ -161,7 +244,7 @@ impl Lauf<'_> {
             .collect();
         let ziel = fotos
             .iter()
-            .find(|id| a.entscheidung(id).is_none())
+            .find(|id| ist_offen(a, id))
             .or(fotos.first())
             .cloned();
         if ziel.is_some() && ziel.as_ref() != self.z.aktuell() {

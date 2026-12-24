@@ -29,6 +29,8 @@ pub enum Art {
     Haupt,
     /// wie `Haupt`, größer
     Gross,
+    /// Unter der Karte auf der Ordnerseite
+    Start,
     /// in den Werkzeugen der unteren Leiste, lässt sich einschalten
     Feld,
     /// mit Häkchen, für eine Reihe von Wörtern
@@ -52,13 +54,14 @@ impl Art {
         let (hoehe, innen, abstand, ecken) = match self {
             Self::Still | Self::Normal | Self::Haupt => (40.0, 14.0, 8.0, 12.0),
             Self::Gross => (48.0, 20.0, 8.0, 14.0),
+            Self::Start => (56.0, 20.0, 8.0, 20.0),
             Self::Feld => (40.0, 11.0, 7.0, 12.0),
             Self::Haken => (28.0, 6.0, 6.0, 9.0),
             Self::Schwebend => (44.0, 14.0, 9.0, 18.0),
         };
         let (ecken_gedrueckt, faktor) = match self {
             Self::Still | Self::Normal | Self::Haupt => (22.0, 0.96),
-            Self::Gross => (ecken, 0.96),
+            Self::Gross | Self::Start => (ecken, 0.96),
             Self::Schwebend => (24.0, 0.96),
             Self::Feld | Self::Haken => (ecken, 1.0),
         };
@@ -90,6 +93,7 @@ pub struct Knopf<'a> {
     an: bool,
     gezeigt: bool,
     auf: Untergrund,
+    grund: Option<Color32>,
     breite: Option<f32>,
     hoehe: Option<f32>,
     innen: Option<f32>,
@@ -108,6 +112,7 @@ impl<'a> Knopf<'a> {
             an: false,
             gezeigt: false,
             auf: Untergrund::Karte,
+            grund: None,
             breite: None,
             hoehe: None,
             innen: None,
@@ -164,6 +169,18 @@ impl<'a> Knopf<'a> {
     }
 
     /// Feste Breite statt der des Inhalts.
+    /// Wird anders vorgelesen, wenn der Text allein nicht genug sagt.
+    pub fn vorlesen(mut self, name: &'a str) -> Self {
+        self.name = name;
+        self
+    }
+
+    /// Andere Fläche für [`Art::Normal`], etwa auf einem Feld in derselben Farbe.
+    pub fn grund(mut self, grund: Color32) -> Self {
+        self.grund = Some(grund);
+        self
+    }
+
     pub fn breite(mut self, breite: f32) -> Self {
         self.breite = Some(breite);
         self
@@ -195,8 +212,12 @@ impl<'a> Knopf<'a> {
             Art::Normal if self.auf == Untergrund::Feld => {
                 (je(f.druck, im_feld), f.text, Tiefe::Flach)
             }
-            Art::Normal => (je(f.druck, f.hoch), f.text, Tiefe::Kante),
-            Art::Haupt | Art::Gross => (
+            Art::Normal => (
+                je(f.druck, self.grund.unwrap_or(f.hoch)),
+                f.text,
+                Tiefe::Kante,
+            ),
+            Art::Haupt | Art::Gross | Art::Start => (
                 je(mischen(f.akz, f.text, 0.1), f.akz),
                 f.aufakz,
                 Tiefe::Kraeftig,
@@ -216,9 +237,13 @@ impl Widget for Knopf<'_> {
         let masse = self.art.masse();
         let innen = self.innen.unwrap_or(masse.innen);
         let schrift = |farbe| {
-            let groesse = if self.art == Art::Haken { NEBEN } else { GRUND };
+            let groesse = match self.art {
+                Art::Haken => NEBEN,
+                Art::Start => 15.0,
+                _ => GRUND,
+            };
             let schnitt = match self.art {
-                Art::Haupt | Art::Gross => Schnitt::Halbfett,
+                Art::Haupt | Art::Gross | Art::Start => Schnitt::Halbfett,
                 _ => Schnitt::Mittel,
             };
             Schrift::neu(groesse, schnitt, farbe)
@@ -336,6 +361,46 @@ impl Widget for Knopf<'_> {
         }
         mit_hinweis(antwort, gekuerzt, self.text, self.hinweis)
     }
+}
+
+#[test]
+fn startknopf_hat_die_masse_unter_der_karte() {
+    use crate::kennung;
+
+    let ctx = egui::Context::default();
+    crate::einrichten(&ctx, Aussehen::default());
+    kennung::aufzeichnen(&ctx);
+    ctx.run_ui(Default::default(), |ui| {
+        ui.add(
+            Knopf::neu("los", "Aussuchen starten")
+                .art(Art::Start)
+                .breite(392.0)
+                .taste("↵"),
+        );
+    })
+    .textures_delta
+    .clear();
+    let teile = kennung::aufgezeichnet(&ctx);
+    let [knopf, text, taste] = teile.as_slice() else {
+        panic!("{teile:?}")
+    };
+    assert_eq!(knopf.lage.size(), vec2(392.0, 56.0));
+    assert_eq!(knopf.ecken, Some(20.0));
+    assert_eq!(knopf.grund, Some(Aussehen::default().farben.akz));
+    let schrift = text.text.as_ref().expect("Beschriftung");
+    assert_eq!(
+        (schrift.groesse, schrift.schnitt),
+        (15.0, Schnitt::Halbfett)
+    );
+    assert!((taste.lage.left() - text.lage.right() - 8.0).abs() < 0.1);
+    assert_eq!(taste.lage.height(), 19.0);
+    assert!(
+        text.lage
+            .union(taste.lage)
+            .center()
+            .distance(knopf.lage.center())
+            < 0.1
+    );
 }
 
 /// Größe des Kästchens mit Häkchen

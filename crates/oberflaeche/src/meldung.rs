@@ -5,12 +5,15 @@ use egui::{
     accesskit::Live, pos2, vec2,
 };
 use kern::{
+    auswahl::AuswahlId,
     befehl::{Befehl, Hinweis},
-    zustand::{Ansicht, Zustand},
+    verlauf::Schritt,
+    zustand::{Ansicht, StartSchritt, Zustand},
 };
 
 use crate::{
     Aussehen,
+    ansicht::ordner::karte,
     bewegung::{Takt, Uebergang},
     farben::{Tiefe, durchsichtig, flaeche, rund},
     kennung::{Merkmal, melden},
@@ -47,6 +50,12 @@ impl From<Hinweis> for Inhalt {
                 format!("„{name}“ ist gemerkt. Du kannst jederzeit weitermachen."),
                 false,
             ),
+            Hinweis::Umbenannt(name) => (haken, format!("Heißt jetzt „{name}“."), true),
+            Hinweis::AuswahlEntfernt(name) => (
+                haken,
+                format!("„{name}“ ist aus der Liste. Fertige Bilder bleiben."),
+                true,
+            ),
             Hinweis::OrdnerDabei { name, fotos } => {
                 let fotos = anzahl(fotos, "Foto", "Fotos");
                 (ordner, format!("„{name}“ ist dabei: {fotos}."), false)
@@ -57,6 +66,43 @@ impl From<Hinweis> for Inhalt {
             Hinweis::OrdnerOhneFotos(name) => {
                 (ordner, format!("In „{name}“ sind keine Fotos."), false)
             }
+            Hinweis::OrdnerErsetzt {
+                name,
+                fehlend,
+                schon_entschieden,
+            } => {
+                let mut text = format!("Deine Entscheidungen gelten jetzt in „{name}“.");
+                if fehlend > 0 {
+                    let fotos = anzahl(
+                        fehlend,
+                        "entschiedenes Foto fehlt",
+                        "entschiedene Fotos fehlen",
+                    );
+                    let was = if fehlend == 1 {
+                        "seine Entscheidung bleibt"
+                    } else {
+                        "ihre Entscheidungen bleiben"
+                    };
+                    text += &format!(" {fotos} dort, {was} gemerkt.");
+                }
+                if schon_entschieden > 0 {
+                    let fotos = anzahl(schon_entschieden, "Foto war", "Fotos waren");
+                    text += &format!(" {fotos} dort schon entschieden, dabei bleibt es.");
+                }
+                (ordner, text, true)
+            }
+            Hinweis::OrdnerUmgestellt(name) => (
+                ordner,
+                format!("„{name}“ steht jetzt anstelle des fehlenden Ordners."),
+                true,
+            ),
+            Hinweis::OrdnerPasstNicht(name) => (
+                ordner,
+                format!(
+                    "In „{name}“ ist kein Foto, das du schon entschieden hast. Es bleibt alles, wie es war."
+                ),
+                false,
+            ),
             Hinweis::OrdnerAusListe(name) => (
                 ordner,
                 format!("„{name}“ ist aus der Liste. Die Fotos bleiben, wo sie sind."),
@@ -65,6 +111,16 @@ impl From<Hinweis> for Inhalt {
             Hinweis::KeineFotos => (
                 Bild::Symbol(Symbol::Bild),
                 "Hier gibt es noch keine Fotos.".into(),
+                false,
+            ),
+            Hinweis::ZielordnerFehlt => (
+                Bild::Symbol(Symbol::OrdnerOffen),
+                "Wähl zuerst, wohin die fertigen Bilder sollen.".into(),
+                false,
+            ),
+            Hinweis::FotoNichtDa => (
+                Bild::Symbol(Symbol::Bild),
+                "Dieses Foto ist gerade nicht da.".into(),
                 false,
             ),
             Hinweis::ZielErreicht(ziel) => (
@@ -117,6 +173,11 @@ impl From<Hinweis> for Inhalt {
                 false,
             ),
             Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
+            Hinweis::RahmenEntfernt(name) => (
+                Bild::Symbol(Symbol::Rahmen),
+                format!("„{name}“ ist entfernt."),
+                false,
+            ),
             Hinweis::FormUngueltig => (
                 Bild::Symbol(Symbol::Zuschnitt),
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
@@ -137,9 +198,104 @@ impl From<Hinweis> for Inhalt {
     }
 }
 
+/// Zu welchem Verlaufsschritt ein „Rückgängig“-Knopf in der Meldung gehört.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Quelle {
+    StartUmbenannt,
+    StartEntfernt,
+    StartErsetzt,
+    OrdnerZurueck,
+    Entfernt,
+    Uebertragen,
+}
+
+impl Quelle {
+    fn von(hinweis: &Hinweis) -> Option<Self> {
+        match hinweis {
+            Hinweis::Umbenannt(_) => Some(Self::StartUmbenannt),
+            Hinweis::AuswahlEntfernt(_) => Some(Self::StartEntfernt),
+            Hinweis::OrdnerErsetzt { .. } | Hinweis::OrdnerUmgestellt(_) => {
+                Some(Self::StartErsetzt)
+            }
+            Hinweis::WiederOffen(n) if *n > 0 => Some(Self::OrdnerZurueck),
+            Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
+            Hinweis::Entfernt(_) => Some(Self::Entfernt),
+            Hinweis::Uebertragen(_) | Hinweis::LichtFuerOrdner { .. } => Some(Self::Uebertragen),
+            _ => None,
+        }
+    }
+
+    fn schritte(self, z: &Zustand) -> usize {
+        match self {
+            Self::StartUmbenannt | Self::StartEntfernt | Self::StartErsetzt => {
+                z.start_verlauf.len()
+            }
+            Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen => {
+                z.aktiv().map_or(0, |a| a.verlauf.len())
+            }
+        }
+    }
+
+    /// Nimmt `Befehl::Rueckgaengig` in dieser Ansicht genau diesen Schritt zurück?
+    fn passt(self, z: &Zustand, auswahl: Option<&AuswahlId>, schritte: usize) -> bool {
+        match self {
+            Self::StartUmbenannt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::Umbenannt { .. }))
+            }
+            Self::StartEntfernt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::Entfernt { .. }))
+            }
+            Self::StartErsetzt => {
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(z.start_verlauf.last(), Some(StartSchritt::OrdnerErsetzt(_)))
+            }
+            Self::OrdnerZurueck => {
+                matches!(z.ansicht, Ansicht::Ordner | Ansicht::Aussuchen)
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::OrdnerZurueck { .. }))
+                    })
+            }
+            Self::Entfernt => {
+                matches!(z.ansicht, Ansicht::Ansehen | Ansicht::Aussuchen)
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::Entfernt { .. }))
+                    })
+            }
+            Self::Uebertragen => {
+                z.ansicht == Ansicht::Aussuchen
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::Uebertragen { .. }))
+                    })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Wartend {
+    inhalt: Inhalt,
+    quelle: Option<Quelle>,
+}
+
 #[derive(Clone, Debug)]
 struct Gezeigt {
     inhalt: Inhalt,
+    quelle: Option<Quelle>,
+    auswahl: Option<AuswahlId>,
     beginn: f64,
     ende: f64,
     /// Schritte im Verlauf, als sie kam. Danach nähme „Rückgängig“ etwas anderes zurück.
@@ -150,7 +306,9 @@ struct Gezeigt {
 #[derive(Clone, Debug, Default)]
 pub struct Meldungen {
     gezeigt: Option<Gezeigt>,
-    wartend: Vec<Inhalt>,
+    wartend: Vec<Wartend>,
+    /// Was am Zielordner hakt, und seit wann es zu sehen ist. Steht da, bis es behoben ist.
+    dauerhaft: Option<(String, f64)>,
 }
 
 impl Meldungen {
@@ -158,7 +316,13 @@ impl Meldungen {
     pub fn neu(&mut self, hinweise: Vec<Hinweis>) {
         if !hinweise.is_empty() {
             self.gezeigt = None;
-            self.wartend = hinweise.into_iter().map(Inhalt::from).collect();
+            self.wartend = hinweise
+                .into_iter()
+                .map(|h| Wartend {
+                    quelle: Quelle::von(&h),
+                    inhalt: Inhalt::from(h),
+                })
+                .collect();
         }
     }
 
@@ -171,23 +335,37 @@ impl Meldungen {
         let jetzt = ctx.input(|i| i.time);
         let takt = Aussehen::von(ctx).takt;
         let aus = takt.dauer(Uebergang::MeldungAus);
-        let schritte = z.aktiv().map_or(0, |a| a.verlauf.len());
         if self.gezeigt.as_ref().is_some_and(|g| jetzt >= g.ende + aus) {
             self.gezeigt = None;
         }
         if self.gezeigt.is_none() && !self.wartend.is_empty() {
+            let naechste = self.wartend.remove(0);
+            let schritte = naechste.quelle.map_or(0, |q| q.schritte(z));
             self.gezeigt = Some(Gezeigt {
-                inhalt: self.wartend.remove(0),
+                inhalt: naechste.inhalt,
+                quelle: naechste.quelle,
+                auswahl: z.aktiv().map(|a| a.id.clone()),
                 beginn: jetzt,
                 ende: jetzt + SICHTBAR,
                 schritte,
             });
         }
+        let stoerung = stoerung(ctx, z);
+        if let (Some((grund, _)), Some(g)) = (&stoerung, &self.gezeigt)
+            && g.inhalt.text == *grund
+        {
+            // Dasselbe steht gleich dauerhaft da
+            self.gezeigt = None;
+        }
         let Some(g) = &mut self.gezeigt else {
-            return;
+            return self.dauerhaft_zeigen(ctx, z, stoerung.map(|(_, text)| text), befehle);
         };
-        let ruecknehmbar = g.inhalt.ruecknehmbar && g.schritte == schritte;
-        let (maus, zurueck) = zeichnen(ctx, g, ruecknehmbar, ort(ctx, z), jetzt, &takt);
+        self.dauerhaft = None;
+        let ruecknehmbar = g.inhalt.ruecknehmbar
+            && g.quelle
+                .is_some_and(|q| q.passt(z, g.auswahl.as_ref(), g.schritte));
+        let knopf = ruecknehmbar.then_some(("meldung:undo", "Rückgängig"));
+        let (maus, zurueck) = zeichnen(ctx, g, knopf, ort(ctx, z), jetzt, &takt);
         if maus && jetzt < g.ende {
             // Wer mit der Maus darauf steht, liest noch
             g.ende = g.ende.max(jetzt + 1.0);
@@ -208,6 +386,62 @@ impl Meldungen {
     }
 }
 
+impl Meldungen {
+    /// Ist sonst nichts zu sagen, steht hier, warum gerade keine fertigen Bilder entstehen.
+    fn dauerhaft_zeigen(
+        &mut self,
+        ctx: &Context,
+        z: &Zustand,
+        text: Option<String>,
+        befehle: &mut Vec<Befehl>,
+    ) {
+        let Some(text) = text else {
+            self.dauerhaft = None;
+            return;
+        };
+        let Aussehen { takt, .. } = Aussehen::von(ctx);
+        let jetzt = ctx.input(|i| i.time);
+        let seit = self.dauerhaft.take().filter(|(alt, _)| *alt == text);
+        let beginn = seit.map_or(jetzt, |(_, beginn)| beginn);
+        let g = Gezeigt {
+            inhalt: Inhalt {
+                bild: Bild::Voll(Symbol::Warnung),
+                text: text.clone(),
+                ruecknehmbar: false,
+            },
+            quelle: None,
+            auswahl: None,
+            beginn,
+            ende: f64::INFINITY,
+            schritte: 0,
+        };
+        let knopf = Some(("meldung:nochmal", "Noch einmal"));
+        let (_, nochmal) = zeichnen(ctx, &g, knopf, ort(ctx, z), jetzt, &takt);
+        if nochmal {
+            befehle.push(Befehl::NochEinmalAblegen);
+            ctx.request_repaint();
+            return;
+        }
+        if jetzt < beginn + takt.dauer(Uebergang::MeldungEin) {
+            ctx.request_repaint();
+        }
+        self.dauerhaft = Some((text, beginn));
+    }
+}
+
+/// Warum gerade nichts in den Zielordner kommt, dazu der Text der Meldung. Auf der Startseite steht
+/// davor, um welche Auswahl es geht. Im Reiter „Ablage“ steht es schon beim Zielordner.
+fn stoerung(ctx: &Context, z: &Zustand) -> Option<(String, String)> {
+    let (auswahl, grund) = z.ziel_stoerung()?;
+    let text = match z.ansicht {
+        Ansicht::Ordner if karte::zeigt_ablage(ctx) => return None,
+        _ if z.ansehen.diashow => return None,
+        Ansicht::Start => format!("„{}“: {grund}", auswahl.name),
+        _ => grund.to_owned(),
+    };
+    Some((grund.to_owned(), text))
+}
+
 /// Welche Stelle der Meldung wo liegt. Über dem Foto steht sie oben, sonst unten, wo sie nichts
 /// verdeckt.
 fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
@@ -222,18 +456,17 @@ fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
     }
 }
 
-/// Gibt zurück, ob die Maus darauf steht und ob „Rückgängig“ gedrückt wurde.
+/// Gibt zurück, ob die Maus darauf steht und ob der Knopf gedrückt wurde. `knopf` ist Kennung und Text.
 fn zeichnen(
     ctx: &Context,
     g: &Gezeigt,
-    ruecknehmbar: bool,
+    knopf: Option<(&str, &str)>,
     ort: (Align2, Pos2),
     jetzt: f64,
     takt: &Takt,
 ) -> (bool, bool) {
     const SYMBOL: f32 = 20.0;
     const LUFT: f32 = 10.0;
-    const KNOPF: &str = "Rückgängig";
     let anteil = |von: f64, dauer: f64| {
         if dauer > 0.0 {
             ((jetzt - von) / dauer).clamp(0.0, 1.0) as f32
@@ -248,8 +481,11 @@ fn zeichnen(
     let aus = anteil(g.ende, takt.dauer(Uebergang::MeldungAus));
     let deckkraft = (ein * (1.0 - aus)).clamp(0.0, 1.0);
 
-    let breite = ctx.content_rect().width() - 40.0;
+    // Neben der Karte ist weniger Platz: Eine lange Meldung bricht um, statt auf ihr zu liegen.
     let (seite, stelle) = ort;
+    let fenster = ctx.content_rect();
+    let neben = (stelle.x - fenster.left()).min(fenster.right() - stelle.x);
+    let breite = 2.0 * neben - 40.0;
     let antwort = Area::new(Id::unique(("meldung", g.beginn.to_bits())))
         .order(Order::Foreground)
         .pivot(seite)
@@ -259,13 +495,9 @@ fn zeichnen(
             ui.set_opacity(deckkraft);
             let schrift = Schrift::neu(GRUND, Schnitt::Mittel, f.grund);
             let stark = Schrift::neu(GRUND, Schnitt::Halbfett, f.grund);
-            let knopf = if ruecknehmbar {
-                stark.breite(ui, KNOPF) + 24.0
-            } else {
-                0.0
-            };
-            let rand = if ruecknehmbar { 8.0 } else { 18.0 };
-            let neben = 14.0 + SYMBOL + LUFT + rand + if ruecknehmbar { knopf + LUFT } else { 0.0 };
+            let weit = knopf.map_or(0.0, |(_, text)| stark.breite(ui, text) + 24.0);
+            let rand = if knopf.is_some() { 8.0 } else { 18.0 };
+            let neben = 14.0 + SYMBOL + LUFT + rand + knopf.map_or(0.0, |_| weit + LUFT);
             let satz = schrift.zeilen(ui, &g.inhalt.text, breite - neben, 4);
             let groesse = satz.size();
             let ganz = vec2(neben + groesse.x, groesse.y + 22.0);
@@ -286,21 +518,21 @@ fn zeichnen(
                 g.inhalt.bild.zeichnen(ui, maler, bild, SYMBOL, f.grund);
                 let text = pos2(bild.x + SYMBOL / 2.0 + LUFT, form.top() + 11.0);
                 schrift.setzen(ui, maler, text, satz, &g.inhalt.text);
-                if !ruecknehmbar {
+                let Some((teil, wort)) = knopf else {
                     return false;
-                }
+                };
                 let platz = Rect::from_center_size(
-                    pos2(form.right() - rand - knopf / 2.0, form.center().y),
-                    vec2(knopf, 30.0),
+                    pos2(form.right() - rand - weit / 2.0, form.center().y),
+                    vec2(weit, 30.0),
                 );
-                let info = WidgetInfo::labeled(Role::Button, true, KNOPF);
-                let id = Id::unique("meldung::zurueck");
-                let antwort = taster_mit(ui, id, "meldung:undo", platz, Sense::click(), info);
+                let info = WidgetInfo::labeled(Role::Button, true, wort);
+                let id = Id::unique(("meldung::knopf", teil));
+                let antwort = taster_mit(ui, id, teil, platz, Sense::click(), info);
                 let stand = Stand::von(ctx, &antwort);
                 let grund = if stand.ueberfahren { 0.3 } else { 0.18 };
                 let grund = gefaerbt(ctx, id, durchsichtig(f.grund, grund));
                 maler.rect_filled(platz, rund(10.0), grund);
-                stark.schreiben(ui, maler, platz, Align::Center, KNOPF);
+                stark.schreiben(ui, maler, platz, Align::Center, wort);
                 if stand.tastatur {
                     fokusring(ui, platz, 10.0, 2.0);
                 }
@@ -312,4 +544,21 @@ fn zeichnen(
             (maus, gedrueckt)
         });
     antwort.inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wortlaut und Symbol wie `rfweg` im Prototyp.
+    #[test]
+    fn entfernter_rahmen_wird_gemeldet() {
+        let inhalt = Inhalt::from(Hinweis::RahmenEntfernt("Flur".into()));
+        let erwartet = Inhalt {
+            bild: Bild::Symbol(Symbol::Rahmen),
+            text: "„Flur“ ist entfernt.".into(),
+            ruecknehmbar: false,
+        };
+        assert_eq!(inhalt, erwartet);
+    }
 }

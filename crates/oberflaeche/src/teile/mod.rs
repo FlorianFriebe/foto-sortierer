@@ -10,6 +10,7 @@ mod karte;
 mod knopf;
 mod leiste;
 mod liste;
+pub mod menue;
 mod regler;
 mod umschaltung;
 
@@ -21,6 +22,7 @@ pub use karte::Auswahlkarte;
 pub use knopf::{Art, Knopf, Werkzeugknopf, taste};
 pub use leiste::Leiste;
 pub use liste::{Auswahlliste, Eintrag};
+pub use menue::Menuepunkt;
 pub use regler::{Einheit, Regler, Reglerart};
 pub use umschaltung::{Schalter, Teil, Umschaltung};
 
@@ -69,11 +71,13 @@ pub struct Stand {
 
 impl Stand {
     pub(crate) fn von(ctx: &Context, antwort: &Response) -> Self {
+        // Immer fragen, sonst entgeht ihr ein Mausklick, solange nichts gewählt ist
+        let tastatur = tastatur_zuletzt(ctx);
         ctx.data(|daten| daten.get_temp(vorgabe()))
             .unwrap_or_else(|| Self {
                 ueberfahren: antwort.hovered(),
                 gedrueckt: antwort.is_pointer_button_down_on(),
-                tastatur: antwort.has_focus() && tastatur_zuletzt(ctx),
+                tastatur: tastatur && antwort.has_focus(),
             })
     }
 
@@ -207,7 +211,7 @@ impl Schrift {
         }
     }
 
-    fn zeile_hoch(self, zeile: f32) -> Self {
+    pub(crate) fn zeile_hoch(self, zeile: f32) -> Self {
         Self { zeile, ..self }
     }
 

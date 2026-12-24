@@ -4,11 +4,13 @@ mod angaben;
 mod ansehen;
 mod aussuchen;
 mod durchgang;
+mod ersetzen;
+mod im_ziel;
 mod licht;
 mod meldungen;
 mod ordner;
 mod programm;
-mod start;
+pub(crate) mod start;
 mod text;
 mod uebergabe;
 mod uebernahme;
@@ -17,8 +19,8 @@ mod vorlagen;
 mod zuschnitt;
 
 use crate::auswahl::{Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand};
-use crate::befehl::{Auftrag, Befehl, Hinweis};
-use crate::zustand::{Ansehen, Ansicht, Werkzeug, Zeit, Zustand, ist_offen};
+use crate::befehl::{Auftrag, Befehl, Hinweis, Meldung};
+use crate::zustand::{Ansehen, Ansicht, Dabei, Werkzeug, Zeit, Zustand, ist_offen};
 
 /// Längere Pausen zählen nicht zur Dauer des Aussuchens.
 const PAUSE_MS: u64 = 60_000;
@@ -39,6 +41,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
         z,
         auftraege: Vec::new(),
     };
+    let echt = !nur_buchfuehrung(lauf.z, &befehl);
     lauf.ausfuehren(befehl);
     // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
     if let Some(id) = ausgesucht
@@ -51,6 +54,9 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     {
         lauf.auftrag(Auftrag::Nummerieren(id));
     }
+    if echt {
+        lauf.folge_zaehlen();
+    }
     lauf.auftraege
 }
 
@@ -59,10 +65,47 @@ struct Lauf<'a> {
     auftraege: Vec<Auftrag>,
 }
 
+/// Sichert der Befehl höchstens, wo jemand gerade ist oder wo ein fertiges Bild liegt? Ein solcher
+/// Stand ist nicht neuer als eine Kopie, in der mehr entschieden ist. Im Zweifel `false`.
+fn nur_buchfuehrung(z: &Zustand, befehl: &Befehl) -> bool {
+    match befehl {
+        // Mit einem Entwurf oder noch ungelesenen Ordnern ändern diese Befehle wirklich etwas.
+        Befehl::Startseite | Befehl::Weitermachen(_) | Befehl::AnsichtOeffnen(_) => {
+            z.entwurf.is_none() && z.angefordert.is_empty()
+        }
+        Befehl::FotoZeigen(_) => true,
+        Befehl::Gemeldet(Meldung::OrdnerGelesen { neu_fuer, .. }) => {
+            neu_fuer.is_none() && z.angefordert.is_empty()
+        }
+        Befehl::Gemeldet(meldung) => matches!(
+            meldung,
+            Meldung::FotoAusgewertet(_)
+                | Meldung::FotosAusgewertet(_)
+                | Meldung::Abgelegt { .. }
+                | Meldung::StandImZiel { .. }
+        ),
+        _ => false,
+    }
+}
+
 impl Lauf<'_> {
     fn auftrag(&mut self, auftrag: Auftrag) {
         if !self.auftraege.contains(&auftrag) {
             self.auftraege.push(auftrag);
+        }
+    }
+
+    /// Jeder geänderte Stand ist neuer als alle davor. Hier, damit es keine Änderung vergisst,
+    /// auch nicht Umbenennen oder Zurücknehmen.
+    fn folge_zaehlen(&mut self) {
+        for auswahl in &mut self.z.auswahlen {
+            let gesichert = self.auftraege.iter().any(|auftrag| {
+                matches!(auftrag, Auftrag::StandSichern(id) | Auftrag::StandSofortSichern(id)
+                    if *id == auswahl.id)
+            });
+            if gesichert {
+                auswahl.weiterzaehlen(&self.z.lauf);
+            }
         }
     }
 
@@ -87,18 +130,25 @@ impl Lauf<'_> {
     /// Wie [`Self::auswahl`], betrifft aber auch die fertigen Bilder.
     fn auswahl_und_bilder(&mut self, aendern: impl FnOnce(&mut Auswahl)) {
         let entwurf = self.z.entwurf.is_some();
+        let mut neues_ziel = false;
         let aendern = |a: &mut Auswahl| {
             let ort = a.ablage.ort.clone();
             aendern(a);
             if a.ablage.ort != ort {
+                neues_ziel = true;
                 // Im neuen Zielordner liegt noch nichts, im alten bleibt alles, wie es ist.
                 a.fotos.values_mut().for_each(|f| f.datei = None);
                 a.fotos.retain(|_, f| *f != FotoStand::default());
             }
         };
-        if let Some(id) = self.auswahl(aendern)
-            && !entwurf
-        {
+        let Some(id) = self.auswahl(aendern) else {
+            return;
+        };
+        if neues_ziel {
+            self.z.ziel_gestoert.remove(&id);
+            self.zielordner_pruefen();
+        }
+        if !entwurf {
             self.auftrag(Auftrag::Abgleichen(id));
         }
     }
@@ -218,18 +268,58 @@ impl Lauf<'_> {
         let Some(auswahl) = self.z.aktiv() else {
             return;
         };
-        let fotos = self.z.fotos(auswahl);
-        if fotos.is_empty() {
-            // noch nicht eingelesen
+        let gemerkt = auswahl.aktuell.as_ref();
+        let raus = gemerkt.is_some_and(|id| self.z.dabei(auswahl, id) == Dabei::Nein);
+        if !raus {
+            if let Some(id) = gemerkt.filter(|id| ist_offen(auswahl, id)) {
+                // Fehlt es, lädt sein Ordner noch oder ist nicht erreichbar (S12).
+                if self.z.foto(id).is_some() {
+                    self.zeigen(Some(id.clone()));
+                }
+                return;
+            }
+            if self.z.fotos(auswahl).is_empty() {
+                // noch nicht eingelesen
+                return;
+            }
+        }
+        let foto = self.erstes_offenes();
+        self.zeigen(foto);
+    }
+
+    /// Das gemerkte Foto ist eingelesen.
+    fn aktuelles_da(&self) -> bool {
+        self.z.aktuell().is_some_and(|id| self.z.foto(id).is_some())
+    }
+
+    /// Läuft nach jeder Änderung am Bestand: Gibt es ein offenes Foto, ist auch eines aktiv, und
+    /// was nicht mehr zur Auswahl gehört, bleibt nicht stehen. `war_da` ist
+    /// [`Self::aktuelles_da`] von vorher.
+    fn aktives_foto_sichern(&mut self, war_da: bool) {
+        if self.z.ansicht != Ansicht::Aussuchen {
             return;
         }
-        let gut = auswahl
-            .aktuell
-            .as_ref()
-            .filter(|id| ist_offen(auswahl, id) && fotos.iter().any(|f| f.id == **id))
-            .cloned();
-        let foto = gut.or_else(|| self.erstes_offenes());
-        self.zeigen(foto);
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        match &a.aktuell {
+            Some(id) if self.z.dabei(a, id) == Dabei::Nein => {
+                self.z.vergleich = None;
+                self.foto_pruefen();
+            }
+            Some(_) if !war_da && self.aktuelles_da() => self.foto_pruefen(),
+            Some(_) => {}
+            None => {
+                if let Some(foto) = self.erstes_offenes() {
+                    self.zeigen(Some(foto));
+                }
+            }
+        }
+    }
+
+    fn dabei(&self, foto: &FotoId) -> Dabei {
+        let auswahl = self.z.aktiv();
+        auswahl.map_or(Dabei::Nein, |a| self.z.dabei(a, foto))
     }
 
     fn ansicht(&mut self, ansicht: Ansicht) {
@@ -240,6 +330,9 @@ impl Lauf<'_> {
         if self.z.entwurf.is_some() || self.z.aktiv().is_none() || ansicht == self.z.ansicht {
             return;
         }
+        if ansicht == Ansicht::Aussuchen && self.ohne_ziel() {
+            return;
+        }
         if self.z.ansicht == Ansicht::Aussuchen {
             self.auswahl_und_bilder(|_| {});
         }
@@ -247,8 +340,8 @@ impl Lauf<'_> {
         self.z.ansicht = ansicht;
         if ansicht == Ansicht::Aussuchen {
             match self.aktuell() {
-                Some(foto) => self.laden(foto),
-                None => self.foto_pruefen(),
+                Some(foto) if self.dabei(&foto) != Dabei::Nein => self.laden(foto),
+                _ => self.foto_pruefen(),
             }
         }
     }
@@ -295,11 +388,15 @@ impl Lauf<'_> {
             | Befehl::Weitermachen(..)
             | Befehl::Umbenennen(..)
             | Befehl::AuswahlEntfernen(..) => self.befehl_start(befehl),
+            Befehl::OrdnerErsetzenSuchen { .. } | Befehl::OrdnerErsetzen { .. } => {
+                self.befehl_ersetzen(befehl);
+            }
             Befehl::VorgaengerUebernehmen => self.befehl_uebernahme(befehl),
             Befehl::OrdnerSuchen
             | Befehl::OrdnerHinzufuegen(..)
             | Befehl::OrdnerUmschalten(..)
             | Befehl::NurDiesenStarten(..)
+            | Befehl::OrdnerFotoZeigen { .. }
             | Befehl::OrdnerExportieren(..)
             | Befehl::NeinsNochmal(..)
             | Befehl::GanzVonVorn(..)
@@ -317,6 +414,7 @@ impl Lauf<'_> {
             | Befehl::AblaufSetzen(..)
             | Befehl::ZielordnerSuchen
             | Befehl::ZielordnerSetzen(..)
+            | Befehl::NochEinmalAblegen
             | Befehl::AblageSetzen(..) => self.befehl_angaben(befehl),
             Befehl::VorlageMerken(..)
             | Befehl::VorlageAnwenden(..)
@@ -324,6 +422,7 @@ impl Lauf<'_> {
             Befehl::Entscheiden(..)
             | Befehl::Rueckgaengig
             | Befehl::FotoZeigen(..)
+            | Befehl::VorschauFotoZeigen(..)
             | Befehl::ZuOrdnerSpringen(..)
             | Befehl::Vollansicht(..) => self.befehl_aussuchen(befehl),
             Befehl::VergleichOeffnen

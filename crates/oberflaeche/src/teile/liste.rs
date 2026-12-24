@@ -1,15 +1,12 @@
 //! Auswahlliste. Sie öffnet sich in einem [`Aufklappfeld`].
 
-use egui::{
-    Align, Color32, EventFilter, Key, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
-    vec2,
-};
+use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
-use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster};
+use super::{Bild, Schrift, Stand, fokusring, gefaerbt, menue::zeilentasten, mit_hinweis, taster};
 use crate::{
     Aussehen,
     aufklapp::Aufklappfeld,
-    farben::rund,
+    farben::{Tiefe, flaeche, rund},
     kennung::{Merkmal, melden},
     schrift::{GRUND, Schnitt},
     symbole::Symbol,
@@ -31,6 +28,7 @@ pub struct Auswahlliste<'a> {
     eintraege: &'a [Eintrag<'a>],
     gewaehlt: usize,
     breite: Option<f32>,
+    in_karte: bool,
 }
 
 const HOEHE: f32 = 36.0;
@@ -50,7 +48,14 @@ impl<'a> Auswahlliste<'a> {
             eintraege,
             gewaehlt,
             breite: None,
+            in_karte: false,
         }
+    }
+
+    /// Neben einer Überschrift in einer Karte: etwas niedriger, mit eigener Fläche.
+    pub fn in_karte(mut self) -> Self {
+        self.in_karte = true;
+        self
     }
 
     /// Breite der aufgeklappten Liste.
@@ -62,7 +67,7 @@ impl<'a> Auswahlliste<'a> {
     /// Gibt die Stelle zurück, die gerade neu gewählt wurde.
     pub fn zeige(self, ui: &mut Ui) -> Option<usize> {
         let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
-        let antwort = feld(ui, self.teil, self.name, gezeigt);
+        let antwort = feld(ui, self.teil, self.name, gezeigt, self.in_karte);
         let breite = self.breite.unwrap_or_else(|| {
             if self.eintraege.iter().any(|e| e.erklaerung.is_some()) {
                 290.0
@@ -86,39 +91,7 @@ impl<'a> Auswahlliste<'a> {
             .map(|(i, e)| zeile(ui, e, i == self.gewaehlt))
             .collect();
         // Beim Öffnen steht die Tastatur auf dem gewählten Eintrag
-        let im_blick = antworten.iter().position(Response::has_focus);
-        match im_blick {
-            None => {
-                if ui.is_enabled()
-                    && let Some(a) = antworten.get(self.gewaehlt).or(antworten.first())
-                {
-                    a.request_focus();
-                }
-            }
-            Some(i) => {
-                let pfeile = EventFilter {
-                    vertical_arrows: true,
-                    ..Default::default()
-                };
-                ui.memory_mut(|m| m.set_focus_lock_filter(antworten[i].id, pfeile));
-                let druecke = |taste| ui.input_mut(|e| e.consume_key(Modifiers::NONE, taste));
-                let letzte = antworten.len() - 1;
-                let neu = if druecke(Key::ArrowDown) {
-                    (i + 1).min(letzte)
-                } else if druecke(Key::ArrowUp) {
-                    i.saturating_sub(1)
-                } else if druecke(Key::Home) {
-                    0
-                } else if druecke(Key::End) {
-                    letzte
-                } else {
-                    i
-                };
-                if neu != i {
-                    antworten[neu].request_focus();
-                }
-            }
-        }
+        zeilentasten(ui, &antworten, self.gewaehlt);
         let geklickt = antworten.iter().position(Response::clicked);
         if geklickt.is_some() {
             ui.close();
@@ -127,9 +100,14 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str) -> Response {
+fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
-    let (_, lage) = ui.allocate_space(vec2(ui.available_width(), HOEHE));
+    let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
+        (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)
+    } else {
+        (HOEHE, TEXT, 12.0, farben.flaeche, Tiefe::Flach)
+    };
+    let (_, lage) = ui.allocate_space(vec2(ui.available_width(), hoehe));
     let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), name);
     info.current_text_value = Some(gezeigt.to_owned());
     let antwort = taster(ui, teil, lage, Sense::click(), info);
@@ -137,27 +115,41 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str) -> Response {
     let grund = if stand.ueberfahren {
         farben.druck
     } else {
-        farben.flaeche
+        ruhe
     };
     let maler = ui.painter();
     let jetzt = gefaerbt(ui.ctx(), antwort.id, grund);
-    maler.rect_filled(lage, rund(12.0), jetzt);
-    melden(ui.ctx(), || {
-        Merkmal::neu(teil, lage).grund(grund).ecken(12.0)
-    });
-    let pfeil = pos2(lage.right() - 12.0 - 6.0, lage.center().y);
+    flaeche(maler, lage, 12.0, jetzt, tiefe, &farben);
+    let schrift = Schrift::neu(groesse, Schnitt::Mittel, farben.text);
+    if in_karte {
+        // Die Vorlage führt Fläche und Auswahlfeld einzeln
+        melden(ui.ctx(), || {
+            Merkmal::neu("wl klein", lage).grund(grund).ecken(12.0)
+        });
+        let innen = lage.with_max_x(lage.right() - 3.0);
+        melden(ui.ctx(), || {
+            schrift.nennen(Merkmal::neu("feld", innen).ecken(12.0), gezeigt)
+        });
+    } else {
+        melden(ui.ctx(), || {
+            Merkmal::neu(teil, lage).grund(grund).ecken(12.0)
+        });
+    }
+    let pfeil = pos2(lage.right() - 12.0 - zeichen / 2.0, lage.center().y);
     let kasten = Rect::from_min_max(
         lage.left_top() + vec2(12.0, 0.0),
-        pos2(pfeil.x - 6.0 - 6.0, lage.bottom()),
+        pos2(pfeil.x - zeichen / 2.0 - 6.0, lage.bottom()),
     );
-    let gekuerzt = Schrift::neu(TEXT, Schnitt::Mittel, farben.text).schreiben(
-        ui,
-        maler,
-        kasten,
-        Align::Min,
-        gezeigt,
-    );
-    Bild::Symbol(Symbol::Aufklappen).zeichnen(ui, maler, pfeil, 12.0, farben.text);
+    let gekuerzt = if in_karte {
+        let satz = schrift.zeile(ui, gezeigt, kasten.width());
+        let gekuerzt = satz.elided;
+        let ecke = pos2(kasten.left(), kasten.center().y - satz.size().y / 2.0);
+        schrift.malen(ui, maler, ecke, satz);
+        gekuerzt
+    } else {
+        schrift.schreiben(ui, maler, kasten, Align::Min, gezeigt)
+    };
+    Bild::Symbol(Symbol::Aufklappen).zeichnen(ui, maler, pfeil, zeichen, farben.text);
     if stand.tastatur {
         fokusring(ui, lage, 12.0, 2.0);
     }

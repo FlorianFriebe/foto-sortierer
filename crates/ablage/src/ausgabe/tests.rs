@@ -11,6 +11,8 @@ use kern::auswahl::{AuswahlId, FotoStand};
 use super::*;
 use crate::stand::Ablage;
 
+mod geaendert;
+
 const TAG: i64 = 24 * 3600;
 
 fn uhr() -> NaiveDateTime {
@@ -29,6 +31,7 @@ struct Test {
     ordner: tempfile::TempDir,
     a: Auswahl,
     bilder: Vec<Bild>,
+    raus: BTreeSet<FotoId>,
     jetzt: i64,
 }
 
@@ -50,6 +53,7 @@ impl Test {
                     // die Zeit läuft den Namen entgegen
                     zeit: uhr() - chrono::Duration::hours(n.into()),
                     aufnahme_bekannt: true,
+                    geaendert: 0,
                     aehnlich: None,
                     verwackelt: false,
                     vorschlag: None,
@@ -64,6 +68,7 @@ impl Test {
             ordner,
             a,
             bilder,
+            raus: BTreeSet::new(),
             jetzt: 1_800_000_000,
         }
     }
@@ -99,13 +104,21 @@ impl Test {
             gleichzeitig: 2,
         };
         let noch = Cell::new(schritte.unwrap_or(usize::MAX));
-        mit_halt(&self.a, &self.bilder, neu_zaehlen, &umgebung, &mut || {
+        let halt = &mut || {
             if noch.get() == 0 {
                 return Err(io::Error::other("Strom weg"));
             }
             noch.set(noch.get() - 1);
             Ok(())
-        })
+        };
+        mit_halt(
+            &self.a,
+            &self.bilder,
+            &self.raus,
+            neu_zaehlen,
+            &umgebung,
+            halt,
+        )
     }
 
     /// So wie `kern` die Meldungen verarbeitet.
@@ -318,7 +331,7 @@ fn rueckgaengig_holt_aus_dem_papierkorb() {
         jetzt: t.jetzt,
         gleichzeitig: 1,
     };
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     t.melden(&e);
     t.pruefen(&BTreeMap::new());
     assert_eq!(t.papierkorb(), 0);
@@ -371,26 +384,118 @@ fn fehlt_die_liste_gilt_nichts_als_geloescht() {
         fs::remove_file(t.ziel().join(name)).unwrap();
     }
     fs::remove_file(t.ziel().join(t.stand(1).datei.clone().unwrap())).unwrap();
+    let ohne_beleg = t.dateien();
     assert_eq!(t.los(false).geloescht, []);
-    t.pruefen(&BTreeMap::new());
+    t.pruefen(&ohne_beleg);
+    assert_eq!(t.papierkorb(), 0);
+    assert!(t.los(false).abgelegt.is_empty());
 }
 
 #[test]
-fn von_hand_geaendertes_geht_nicht_verloren() {
+fn andere_karte_mit_gleichem_pfad_bleibt_unberuehrt() {
+    for behalten in [true, false] {
+        let mut t = Test::neu();
+        t.ja(0);
+        t.los(false);
+        let pfad = t.stand(0).datei.clone().unwrap();
+        fs::rename(t.ziel(), t.ordner.path().join("erste Karte")).unwrap();
+        fs::create_dir_all(t.ziel().join("Quer")).unwrap();
+        let fremd = include_bytes!("../../../../tests/fotos/ausrichtung-2.jpg");
+        fs::write(t.ziel().join(&pfad), fremd).unwrap();
+        if !behalten {
+            t.nein(0);
+        }
+        t.los(false);
+        let original = BTreeMap::from([(pfad, fremd.to_vec())]);
+        t.pruefen(&original);
+        t.jetzt += 15 * TAG;
+        t.los(false);
+        t.pruefen(&original);
+        assert_eq!(t.papierkorb(), 0);
+    }
+}
+
+#[test]
+fn fremde_zwischendateien_bleiben_auch_bei_namenskollision() {
     let mut t = Test::neu();
+    fs::create_dir_all(t.ziel()).unwrap();
+    let teil = format!(".foto-sortierer-{}.teil", kennzahl("Quer/bild0.jpg"));
+    let arbeit = t.ziel().join(".foto-sortierer-arbeit");
+    fs::create_dir(&arbeit).unwrap();
+    let belegt = arbeit.join(format!("{}-0.teil", kennzahl("Quer/bild0.jpg")));
+    fs::write(&belegt, "gleichnamig").unwrap();
+    let fremd = BTreeMap::from([
+        (".foto-sortierer-privat.teil".to_owned(), b"privat".to_vec()),
+        (teil, b"belegt".to_vec()),
+        (
+            ziel::zwischenname(&t.a.id, &t.bilder[0].info.id),
+            b"fremd".to_vec(),
+        ),
+    ]);
+    for (name, inhalt) in &fremd {
+        fs::write(t.ziel().join(name), inhalt).unwrap();
+    }
     t.ja(0);
+    t.ja(2);
     t.los(false);
-    let pfad = t.ziel().join(t.stand(0).datei.clone().unwrap());
-    fs::write(&pfad, "von Hand bearbeitet").unwrap();
+    t.pruefen(&fremd);
+    t.a.ablage.name.teile = vec![Baustein::Ordner];
+    t.bilder[0].ordner = "bild1".into();
+    t.bilder[2].ordner = "bild0".into();
     t.los(false);
-    assert_eq!(fs::read(&pfad).unwrap(), b"von Hand bearbeitet");
-    t.bilder[0].bearbeitung.zoom = 2.0;
-    t.los(false);
-    t.pruefen(&BTreeMap::new());
-    let im_papierkorb = fs::read_dir(t.ziel().join(".papierkorb"))
-        .unwrap()
-        .map(|e| fs::read(e.unwrap().path()).unwrap());
-    assert!(im_papierkorb.eq([b"von Hand bearbeitet".to_vec()]));
+    t.pruefen(&fremd);
+    assert_eq!(t.stand(0).datei.as_deref(), Some("Quer/bild1.jpg"));
+    assert_eq!(fs::read(belegt).unwrap(), b"gleichnamig");
+}
+
+fn austauschen(pfad: &Path) -> Vec<u8> {
+    let daten = fs::metadata(pfad).unwrap();
+    let fremd = vec![b'X'; daten.len() as usize];
+    let mut datei = fs::File::create(pfad).unwrap();
+    std::io::Write::write_all(&mut datei, &fremd).unwrap();
+    datei.set_modified(daten.modified().unwrap()).unwrap();
+    fremd
+}
+
+#[test]
+fn gleiche_groesse_und_zeit_sind_kein_beleg() {
+    for fall in [
+        "nein",
+        "bearbeiten",
+        "umbenennen",
+        "papierkorb",
+        "zurueckholen",
+    ] {
+        let mut t = Test::neu();
+        t.ja(0);
+        t.los(false);
+        let mut pfad = t.stand(0).datei.clone().unwrap();
+        if matches!(fall, "papierkorb" | "zurueckholen") {
+            t.nein(0);
+            t.los(false);
+            pfad = ".papierkorb/bild0.jpg".into();
+        }
+        let ort = t.ziel().join(&pfad);
+        let fremd = austauschen(&ort);
+        match fall {
+            "nein" => t.nein(0),
+            "bearbeiten" => t.bilder[0].bearbeitung.zoom = 2.0,
+            "umbenennen" => t.a.ablage.getrennt = false,
+            "papierkorb" => t.jetzt += 15 * TAG,
+            _ => t.ja(0),
+        }
+        t.los(false);
+        assert_eq!(fs::read(&ort).ok().as_ref(), Some(&fremd), "{fall}");
+        if pfad.starts_with(".papierkorb/") {
+            t.pruefen(&BTreeMap::new());
+        } else if fall == "umbenennen" {
+            // Gilt als von Hand geändert: kein Umzug, aber auch kein zweites Bild.
+            assert_eq!(t.namen(), [pfad.clone()]);
+            assert_eq!(t.stand(0).datei.as_ref(), Some(&pfad));
+        } else {
+            t.pruefen(&BTreeMap::from([(pfad, fremd)]));
+        }
+    }
 }
 
 #[test]
@@ -409,6 +514,49 @@ fn unbekannte_fotos_und_ganz_von_vorn_lassen_bilder_liegen() {
     t.stand(0).bleibt = false;
     t.los(false);
     assert_eq!(t.namen().len(), 1);
+}
+
+/// Zeitraum eingegrenzt oder Ordner abgewählt: Das Bild geht, die Entscheidung bleibt.
+#[test]
+fn nicht_mehr_dabei_kommt_in_den_papierkorb_und_zurueck() {
+    let mut t = Test::neu();
+    let fremd = fremdes(&t);
+    for nr in 0..4 {
+        t.ja(nr);
+    }
+    t.los(false);
+    let vorher = t.dateien();
+    let datei = |t: &Test, nr: usize| t.a.fotos[&t.bilder[nr].info.id].datei.clone().unwrap();
+    let (raus, von_hand) = (datei(&t, 0), datei(&t, 1));
+    fs::write(t.ziel().join(&von_hand), "von Hand").unwrap();
+
+    // Zwei gehören nicht mehr dazu, der Ordner des dritten fehlt nur gerade.
+    let alle = t.bilder.clone();
+    t.raus = alle[..2].iter().map(|b| b.info.id.clone()).collect();
+    t.bilder.drain(..3);
+    t.los(false);
+    let mut soll = vorher.clone();
+    soll.remove(&raus);
+    soll.insert(von_hand, b"von Hand".to_vec());
+    assert_eq!(t.dateien(), soll);
+    assert_eq!(t.papierkorb(), 1);
+    assert!(
+        alle[..4]
+            .iter()
+            .all(|b| t.a.entscheidung(&b.info.id) == Some(Entscheidung::Ja))
+    );
+
+    t.raus.clear();
+    t.bilder = alle;
+    t.los(false);
+    soll.insert(raus.clone(), vorher[&raus].clone());
+    assert_eq!(t.dateien(), soll);
+    assert_eq!(t.papierkorb(), 0);
+    assert!(
+        fremd
+            .iter()
+            .all(|(name, inhalt)| soll.get(name) == Some(inhalt))
+    );
 }
 
 #[test]
@@ -469,18 +617,18 @@ fn stoerungen_werden_verstaendlich_gemeldet() {
         jetzt: t.jetzt,
         gleichzeitig: 4,
     };
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(matches!(e.fehler, Some(Fehler::Voll)));
     assert_eq!(t.namen().len(), 0);
     umgebung.frei = &|_| Some(RESERVE + 100);
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(e.fehler.is_none());
     assert_eq!(e.misslungen.len(), 1);
     t.melden(&e);
     assert_eq!(t.namen().len(), 1);
 
     fs::rename(t.ziel(), t.ordner.path().join("weg")).unwrap();
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(matches!(e.fehler, Some(Fehler::Fehlt(_))));
     assert!(e.geloescht.is_empty() && e.abgelegt.is_empty());
     assert!(!t.ziel().exists());
@@ -527,4 +675,36 @@ fn fertige_bilder_zaehlen_beim_suchen_nicht_als_fotos() {
     let fund = crate::suche::ordner_lesen(&t.ziel(), &[], &mut || true).unwrap();
     let namen: Vec<_> = fund.fotos.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(namen, ["urlaub"]);
+}
+
+#[test]
+fn angefangener_umzug_nimmt_keinen_fremden_inhalt_mit() {
+    let mut t = Test::neu();
+    t.ja(0);
+    t.los(false);
+    let ort = t.stand(0).datei.clone().unwrap();
+    t.nein(0);
+    // Die Liste ist geschrieben, die Bewegung in den Papierkorb steht noch aus.
+    assert!(t.roh(false, Some(1)).fehler.is_some());
+    let fremd = austauschen(&t.ziel().join(&ort));
+    t.los(false);
+    t.jetzt += 15 * TAG;
+    t.los(false);
+    t.pruefen(&BTreeMap::from([(ort, fremd)]));
+}
+
+#[test]
+fn ersetzte_fassung_bleibt_nach_abbruch_im_papierkorb_bekannt() {
+    let mut t = Test::neu();
+    t.ja(0);
+    t.los(false);
+    t.bilder[0].bearbeitung.zoom = 2.0;
+    // Beide Dateien sind angekommen, nur die Bestätigung in der Liste fehlt.
+    assert!(t.roh(false, Some(5)).fehler.is_some());
+    t.pruefen(&BTreeMap::new());
+    assert_eq!(t.papierkorb(), 1);
+    t.jetzt += 15 * TAG;
+    t.los(false);
+    t.pruefen(&BTreeMap::new());
+    assert_eq!(t.papierkorb(), 0);
 }
