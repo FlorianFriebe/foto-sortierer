@@ -56,6 +56,8 @@ pub enum Fehler {
     Fehlt(PathBuf),
     Voll,
     Schreibschutz(PathBuf),
+    /// Hier legt der Bilderrahmen-Swiper ab. Seine Bilder und sein Stand bleiben unberührt.
+    Vorgaenger(PathBuf),
     Stand(datei::Fehler),
     /// Dort liegt ein fremder Stand. Verändert ist noch nichts.
     Fremd(Fremd),
@@ -70,6 +72,7 @@ impl std::fmt::Display for Fehler {
             Self::Schreibschutz(ort) => {
                 write!(f, "In {} darf nichts gespeichert werden.", ort.display())
             }
+            Self::Vorgaenger(ort) => vorgaenger(ort, f),
             Self::Stand(e) => e.fmt(f),
             Self::Fremd(_) => write!(f, "Im Zielordner liegt ein anderer Stand."),
             Self::Datei(pfad, e) => write!(f, "{}: {e}", pfad.display()),
@@ -78,6 +81,14 @@ impl std::fmt::Display for Fehler {
 }
 
 impl std::error::Error for Fehler {}
+
+fn vorgaenger(ort: &Path, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let ort = ort.display();
+    write!(
+        f,
+        "In {ort} liegen die Bilder aus dem Bilderrahmen-Swiper. Wähl einen anderen Ordner."
+    )
+}
 
 impl Fehler {
     fn aus(pfad: &Path, e: io::Error) -> Self {

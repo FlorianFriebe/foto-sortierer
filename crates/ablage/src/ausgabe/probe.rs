@@ -5,12 +5,16 @@ use std::io;
 use std::path::Path;
 
 use super::{Fehler, RESERVE};
+use crate::uebernahme::gehoert_vorgaenger;
 
 /// Ließe sich hier gerade etwas ablegen? Fehlt nur der Ordner selbst, entsteht er beim ersten Bild,
 /// dann zählt der darüber.
 ///
 /// `frei` nennt freie Bytes. Fragt den Datenträger und kann dauern, also nicht im Fenster aufrufen.
 pub fn pruefen(ort: &Path, frei: &dyn Fn(&Path) -> Option<u64>) -> Result<(), Fehler> {
+    if gehoert_vorgaenger(ort) {
+        return Err(Fehler::Vorgaenger(ort.to_owned()));
+    }
     let fehlt = || Fehler::Fehlt(ort.to_owned());
     let hier = if ort.is_dir() {
         ort
@@ -60,6 +64,19 @@ mod tests {
             1,
             "die Probe ist wieder weg"
         );
+    }
+
+    #[test]
+    fn im_zielordner_des_vorgaengers_entsteht_nicht_einmal_die_probe() {
+        let ordner = tempfile::tempdir().unwrap();
+        let da = ordner.path();
+        fs::write(da.join(".bilderrahmen_status.json"), "{}").unwrap();
+        for ort in [da.to_owned(), da.join("Quer"), da.join("hochkant")] {
+            let ergebnis = pruefen(&ort, &|_| None);
+            assert!(matches!(ergebnis, Err(Fehler::Vorgaenger(_))), "{ort:?}");
+        }
+        assert_eq!(fs::read_dir(da).unwrap().count(), 1);
+        assert!(pruefen(&da.join("eigener"), &|_| None).is_ok());
     }
 
     /// Ein Ordner, in den man nur hineinsehen darf.

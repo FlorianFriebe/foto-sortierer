@@ -34,6 +34,8 @@ pub enum Fehler {
     Fehlt(PathBuf),
     Voll(PathBuf),
     Schreibschutz(PathBuf),
+    /// Dort legt der Bilderrahmen-Swiper ab.
+    Vorgaenger(PathBuf),
     Datei(PathBuf, io::Error),
 }
 
@@ -49,6 +51,7 @@ impl fmt::Display for Fehler {
             Self::Schreibschutz(ort) => {
                 write!(f, "In {} darf nichts gespeichert werden.", ort.display())
             }
+            Self::Vorgaenger(ort) => super::vorgaenger(ort, f),
             Self::Datei(ort, e) => {
                 write!(f, "In {} lässt sich nichts speichern: {e}.", ort.display())
             }
@@ -64,6 +67,7 @@ impl Fehler {
         match fehler {
             super::Fehler::Voll => Self::Voll(ort),
             super::Fehler::Schreibschutz(_) => Self::Schreibschutz(ort),
+            super::Fehler::Vorgaenger(_) => Self::Vorgaenger(ort),
             super::Fehler::Datei(_, e) => Self::Datei(ort, e),
             _ => Self::Fehlt(ort),
         }
