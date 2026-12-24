@@ -173,9 +173,10 @@ mod tests {
         assert!(zug[0].distance(pos2(0.0, 1.0)) < 1e-4, "{}", zug[0]);
         let schritte = zug.windows(2).map(|p| p[0].distance(p[1]));
         assert!(schritte.fold(0.0, f32::max) < 0.12);
-        // Sie endet dort, wo sich die beiden Linien des Goldenen Schnitts am nächsten kommen
+        // Der erste Bogen endet am Goldenen Schnitt, die Spitze liegt daneben
+        assert!(zug[16].distance(pos2(1.0 / PHI, 0.0)) < 1e-4, "{}", zug[16]);
         let ende = *zug.last().unwrap();
-        assert!(ende.distance(pos2(0.7236, 0.2764)) < 0.01, "{ende}");
+        assert!(ende.distance(pos2(0.7236, 0.7236)) < 0.01, "{ende}");
     }
 
     #[test]

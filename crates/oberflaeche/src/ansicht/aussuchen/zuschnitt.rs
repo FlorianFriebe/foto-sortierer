@@ -89,6 +89,8 @@ struct Merk {
     /// Wozu die Texte gehören. Ändert es sich anderswo, folgen sie
     zu: Option<(FotoId, [f32; 2], bool)>,
     tippt: bool,
+    /// Gerade aufgeklappt, das erste Feld ist noch nicht markiert
+    neu: bool,
     /// Dieses Format ist zuletzt ins Bild gerollt
     gezeigt: Option<String>,
 }
@@ -212,6 +214,7 @@ fn formate(
             merk.zu = Some((foto.clone(), form, b.lage == Lage::Hochkant));
             merk.offen = Some(foto.clone());
             merk.seit = ctx.cumulative_frame_nr();
+            merk.neu = true;
             blatt.befehl(Befehl::FormSetzen(Some(form)));
             ctx.memory_mut(|m| m.request_focus(teile::id("efb")));
         }
@@ -252,12 +255,15 @@ fn reihe_zum_rollen(
                         .innen(9.0)
                         .bild(bild)
                         .an(an)
+                        .schmale_ziffern()
                         .vorlesen(&name);
                     let knopf = match hinweis {
                         Some(hinweis) => knopf.hinweis(hinweis),
                         None => knopf,
                     };
-                    let antwort = ui.add(knopf);
+                    // Der Platz ist nicht begrenzt, die Reihe rollt
+                    let breite = knopf.bedarf(ui);
+                    let antwort = ui.add(knopf.breite(breite));
                     if an && merk.gezeigt.as_deref() != Some(teil) {
                         merk.gezeigt = Some(teil.to_owned());
                         if erstes {
@@ -350,7 +356,9 @@ fn eigenes(
             .mittig()
             .hoechstens(5);
         let antwort = bei(ui, zeile, x, ZAHL, KNOPF).add(feld);
-        if antwort.gained_focus() {
+        // Beim Aufklappen ist es schon gewählt, bevor es zum ersten Mal da ist
+        let aufgeklappt = nr == 0 && std::mem::take(&mut merk.neu);
+        if antwort.gained_focus() || aufgeklappt {
             alles_markieren(ui, antwort.id, text);
         }
         geaendert |= antwort.changed();
