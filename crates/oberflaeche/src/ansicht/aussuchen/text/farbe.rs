@@ -11,6 +11,7 @@ use super::{Gruppe, Pfeile, TITEL, wandern};
 use crate::{
     Aussehen,
     ansicht::Blatt,
+    aufklapp::Aufklappfeld,
     bewegung::{Uebergang, bewegt},
     farben::rund,
     kennung::{Merkmal, melden},
@@ -223,7 +224,8 @@ impl Farbpunkt<'_> {
         let info = WidgetInfo::selected(Role::Button, ui.is_enabled(), self.an, self.name);
         let antwort = taster_mit(ui, kennung, self.teil, lage, Sense::click(), info);
         let stand = Stand::von(ui.ctx(), &antwort);
-        let faktor = if stand.ueberfahren { 1.1 } else { 1.0 };
+        let gross = stand.ueberfahren || Aufklappfeld::ist_offen(&antwort);
+        let faktor = if gross { 1.1 } else { 1.0 };
         let faktor = bewegt(
             ui.ctx(),
             kennung.with("groesse"),
@@ -479,13 +481,14 @@ fn farbwert(ui: &mut Ui, farbe: Farbe, neu: &mut Option<Farbe>) -> Response {
 
     let merker = id("fhex").with("getippt");
     let getippt: Option<String> = ui.data(|d| d.get_temp(merker));
+    let beginnt = getippt.is_none();
     let mut text = getippt.unwrap_or_else(|| als_text(farbe).to_uppercase());
     let feld = Textfeld::neu("fhex", "Farbwert", &mut text)
         .ohne_beschriftung()
         .hoehe(38.0)
         .hoechstens(7);
     let antwort = ui.put(lage.with_min_x(muster.right() + 8.0), feld);
-    if antwort.gained_focus() {
+    if antwort.has_focus() && beginnt {
         alles_markieren(ui, antwort.id, &text);
     }
     if antwort.changed()

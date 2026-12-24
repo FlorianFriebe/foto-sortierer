@@ -11,7 +11,7 @@ use kern::{
     textstil::NAMENSLAENGE,
 };
 
-use super::{Gruppe, Pfeile, ordner, rollliste, stil, wandern};
+use super::{Gruppe, Pfeile, mitrollen, ordner, rollliste, stil, wandern};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -40,7 +40,8 @@ enum Seite {
     Liste,
     /// was sich mit einem Stil machen lässt
     Menue(Welcher),
-    Umbenennen(usize),
+    /// Nummer und ob es gerade erst beginnt
+    Umbenennen(usize, bool),
 }
 
 /// Was das offene Feld gerade zeigt.
@@ -64,7 +65,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     match stand.seite {
         Seite::Liste => liste(ui, blatt, &mut stand),
         Seite::Menue(welcher) => menue(ui, blatt, &mut stand, welcher),
-        Seite::Umbenennen(nr) => umbenennen(ui, blatt, &mut stand, nr),
+        Seite::Umbenennen(nr, beginnt) => umbenennen(ui, blatt, &mut stand, (nr, beginnt)),
     }
     ui.data_mut(|d| d.insert_temp(merker, stand));
 }
@@ -117,6 +118,7 @@ fn liste(ui: &mut Ui, blatt: &mut Blatt<'_>, stand: &mut Stand) {
             ui.close();
         }
         zeilen.push(einlesen);
+        mitrollen(ui, &zeilen);
         zeilen
     });
     let (feld, knopf) = namensfeld(ui, &mut stand.name, "stilneu", "Merken", 79.5);
@@ -221,7 +223,7 @@ fn menue(ui: &mut Ui, blatt: &mut Blatt<'_>, stand: &mut Stand, welcher: Welcher
         }
         (Some(2), Welcher::Eigener(nr)) => {
             stand.name = gemeint.name;
-            stand.seite = Seite::Umbenennen(nr);
+            stand.seite = Seite::Umbenennen(nr, true);
         }
         (Some(3), Welcher::Eigener(nr)) => {
             blatt.befehl(Befehl::StilAusgeben(nr));
@@ -251,10 +253,12 @@ fn kopfzeile(ui: &mut Ui, stil: &BenannterStil) {
     schrift.schreiben(ui, ui.painter(), innen, Align::Min, &stil.name);
 }
 
-fn umbenennen(ui: &mut Ui, blatt: &mut Blatt<'_>, stand: &mut Stand, nr: usize) {
+fn umbenennen(ui: &mut Ui, blatt: &mut Blatt<'_>, stand: &mut Stand, (nr, beginnt): (usize, bool)) {
     let (feld, knopf) = namensfeld(ui, &mut stand.name, "stil-name", "Ändern", 79.5);
-    if feld.gained_focus() {
+    if beginnt {
+        feld.request_focus();
         alles_markieren(ui, feld.id, &stand.name);
+        stand.seite = Seite::Umbenennen(nr, false);
     }
     if knopf.clicked() || eingegeben(ui, &feld) {
         let name = std::mem::take(&mut stand.name);

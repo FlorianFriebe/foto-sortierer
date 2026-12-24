@@ -6,7 +6,9 @@ use kern::{
     befehl::Befehl,
 };
 
-use super::{farbe::Farbpunkt, farbwahl, hier, reihe, rollliste, stil, stile, ueberschrift};
+use super::{
+    farbe::Farbpunkt, farbwahl, hier, mitrollen, reihe, rollliste, stil, stile, ueberschrift,
+};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -146,8 +148,9 @@ fn liste(ui: &mut Ui, jetzt: usize, grossbuchstaben: &mut bool) -> Option<usize>
         let mut zeilen: Vec<Response> = ARTEN.iter().enumerate().map(zeile).collect();
         let geklickt = zeilen.iter().position(Response::clicked);
         let innen = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 0));
-        let schalter = Schalter::neu("tgross", "Großbuchstaben", grossbuchstaben);
+        let schalter = Schalter::neu("tgross", "Großbuchstaben", grossbuchstaben).rollt();
         zeilen.push(innen.show(ui, |ui| ui.add(schalter)).inner);
+        mitrollen(ui, &zeilen);
         zeilentasten(ui, &zeilen, jetzt);
         if geklickt.is_some() {
             ui.close();

@@ -10,7 +10,7 @@ pub mod textbox;
 
 use bild::text::{Angaben, Satz};
 use egui::{
-    Align, Color32, Context, EventFilter, Key, Modifiers, Rect, Response, ScrollArea, Ui,
+    Align, Color32, Context, EventFilter, Id, Key, Modifiers, Rect, Response, ScrollArea, Ui,
     UiBuilder, Vec2, pos2, vec2,
 };
 use kern::{
@@ -114,6 +114,21 @@ fn rollliste<R>(ui: &mut Ui, hoehe: f32, inhalt: impl FnOnce(&mut Ui) -> R) -> R
         liste.show(ui, inhalt).inner
     };
     ui.scope(rollen).inner
+}
+
+/// Rollt eine [`rollliste`] zu der Zeile, auf der die Tastatur neu steht.
+fn mitrollen(ui: &Ui, zeilen: &[Response]) {
+    let merker = Id::unique("mitrollen");
+    let bild = ui.ctx().cumulative_pass_nr();
+    let vorher: Option<(u64, Id)> = ui.data(|d| d.get_temp(merker));
+    let vorher = vorher.filter(|(zuletzt, _)| zuletzt + 1 >= bild);
+    let Some(zeile) = zeilen.iter().find(|z| z.has_focus()) else {
+        return;
+    };
+    if vorher.is_none_or(|(_, id)| id != zeile.id) {
+        zeile.scroll_to_me(None);
+    }
+    ui.data_mut(|d| d.insert_temp(merker, (bild, zeile.id)));
 }
 
 /// Was die Pfeiltasten in einer [`Gruppe`] tun.
