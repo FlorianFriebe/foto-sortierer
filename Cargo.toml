@@ -27,7 +27,7 @@ hypher = { version = "0.1", default-features = false, features = ["alloc", "germ
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 jpeg-encoder = "0.7"
 kamadak-exif = "0.6"
-moxcms = "0.8"
+moxcms = "0.9"
 parley = "0.14"
 rayon = "1"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
