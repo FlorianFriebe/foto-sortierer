@@ -456,7 +456,10 @@ impl Lauf<'_> {
             | Befehl::AblageSetzen(..) => self.befehl_angaben(befehl),
             Befehl::VorlageMerken(..)
             | Befehl::VorlageAnwenden(..)
-            | Befehl::VorlageEntfernen(..) => self.befehl_vorlagen(befehl),
+            | Befehl::VorlageUmbenennen(..)
+            | Befehl::VorlageEntfernen(..)
+            | Befehl::VorgabeZielordnerSuchen
+            | Befehl::VorgabeZielordnerSetzen(..) => self.befehl_vorlagen(befehl),
             Befehl::Entscheiden(..)
             | Befehl::Rueckgaengig
             | Befehl::FotoZeigen(..)

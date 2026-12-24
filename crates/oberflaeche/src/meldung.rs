@@ -289,6 +289,11 @@ impl Inhalt {
                 format!("„{name}“ ist entfernt."),
                 false,
             ),
+            Hinweis::VorlageUebernommen(name) => {
+                (kopie, format!("Vorlage „{name}“ übernommen."), false)
+            }
+            Hinweis::VorlageUmbenannt(name) => (kopie, format!("Sie heißt jetzt „{name}“."), false),
+            Hinweis::VorlageEntfernt(name) => (kopie, format!("„{name}“ ist entfernt."), false),
             Hinweis::FormUngueltig => (
                 Bild::Symbol(Symbol::Zuschnitt),
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),

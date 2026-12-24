@@ -212,7 +212,7 @@ pub struct Programm {
     pub z: Zustand,
     pub arbeiter: Arbeiter,
     beginn: Instant,
-    /// Antworten auf die beiden Dialoge
+    /// Antworten auf die Dialoge
     fotos: Vec<PathBuf>,
     pub ziel: PathBuf,
     befehle: Vec<Befehl>,
@@ -268,6 +268,10 @@ impl Programm {
                 Auftrag::ZielordnerSuchen => {
                     let ziel = self.ziel.to_string_lossy().into_owned();
                     self.befehl(Befehl::ZielordnerSetzen(ziel));
+                }
+                Auftrag::VorgabeZielordnerSuchen => {
+                    let ziel = self.ziel.to_string_lossy().into_owned();
+                    self.befehl(Befehl::VorgabeZielordnerSetzen(ziel));
                 }
                 Auftrag::Hinweis(hinweis) => hinweise.push(hinweis),
                 Auftrag::OrdnerOeffnen(ort) => self.geoeffnet.push(ort),

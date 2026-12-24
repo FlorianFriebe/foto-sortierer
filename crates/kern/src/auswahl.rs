@@ -473,6 +473,11 @@ impl Default for TextEinst {
 }
 
 impl TextEinst {
+    pub(crate) fn begrenzen(&mut self) {
+        self.platz = self.platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
+        self.stil.begrenzen();
+    }
+
     pub fn hat(&self, teil: TextTeil) -> bool {
         match teil {
             TextTeil::Datum => self.datum,
@@ -704,7 +709,8 @@ impl FotoStand {
     }
 }
 
-/// Was von einer Auswahl als Vorlage oder für „Wie zuletzt beginnen“ übernommen wird.
+/// Was „Wie zuletzt beginnen“ von der letzten Auswahl übernimmt. Eine
+/// [`Vorlage`](crate::einstellungen::Vorlage) enthält dazu Text und Zielmenge.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Vorgaben {
@@ -713,6 +719,8 @@ pub struct Vorgaben {
     pub volle_aufloesung: bool,
     pub ablauf: Ablauf,
     pub ablage: AblageEinst,
+    #[serde(flatten)]
+    pub mehr: Mehr,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -879,8 +887,7 @@ impl Auswahl {
         self.ziel = self.ziel.map(|menge| menge.clamp(1, 9999));
         self.ziel_zuletzt = self.ziel_zuletzt.clamp(1, 9999);
         self.ablage.begrenzen();
-        self.text.platz = self.text.platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
-        self.text.stil.begrenzen();
+        self.text.begrenzen();
         for stil in self.ordner.iter_mut().filter_map(|o| o.stil.as_mut()) {
             stil.begrenzen();
         }
@@ -902,6 +909,7 @@ impl Auswahl {
             volle_aufloesung: self.volle_aufloesung,
             ablauf: self.ablauf,
             ablage: self.ablage.clone(),
+            mehr: Mehr::new(),
         }
     }
 

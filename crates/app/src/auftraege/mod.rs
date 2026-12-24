@@ -82,6 +82,7 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         Auftrag::OrdnerSuchen => ordner::suchen(w),
         Auftrag::OrdnerErsetzenSuchen { auswahl, alt } => start::ersatz_suchen(auswahl, alt, w),
         Auftrag::ZielordnerSuchen => ordner::ziel_suchen(w),
+        Auftrag::VorgabeZielordnerSuchen => ordner::vorgabe_suchen(w),
         Auftrag::ZielPruefen { auswahl, ort } => ordner::ziel_pruefen(auswahl, ort, w),
         Auftrag::OrdnerOeffnen(pfad) => ordner::oeffnen(&pfad, w),
         Auftrag::Exportieren(fotos) => export::exportieren(fotos, w),

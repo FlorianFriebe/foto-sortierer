@@ -94,6 +94,7 @@ pub enum Befehl {
     /// (N9). `None` nimmt die aktive Auswahl, `Some` eine bestimmte von der Startseite.
     VorlageMerken(Option<AuswahlId>, String),
     VorlageAnwenden(usize),
+    VorlageUmbenennen(usize, String),
     VorlageEntfernen(usize),
 
     // ---- Aussuchen ----
@@ -236,6 +237,11 @@ pub enum Befehl {
     DiashowAnhalten(bool),
     /// (S54)
     ZielordnerOeffnen,
+
+    // ---- Vorgaben für neue Auswahlen ----
+    /// Windows-Dialog für den Zielordner, mit dem neue Auswahlen beginnen (N27)
+    VorgabeZielordnerSuchen,
+    VorgabeZielordnerSetzen(String),
 
     // ---- Rund ums Programm ----
     /// (G13, G5, G7, N26)
@@ -395,6 +401,8 @@ pub enum Auftrag {
     OrdnerSuchen,
     /// Windows-Dialog für den Zielordner
     ZielordnerSuchen,
+    /// Derselbe Dialog für den Vorschlag in den Einstellungen
+    VorgabeZielordnerSuchen,
     /// Aufnahmedaten, Ähnlichkeit, Vorschläge
     Auswerten(String),
     HorizontSuchen(FotoId),
@@ -493,6 +501,9 @@ pub enum Hinweis {
     },
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
+    VorlageUebernommen(String),
+    VorlageUmbenannt(String),
+    VorlageEntfernt(String),
     FormUngueltig,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.
