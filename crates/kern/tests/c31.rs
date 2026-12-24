@@ -261,3 +261,203 @@ fn zuruecksetzen_laesst_den_zuschnitt_und_automatisch_die_regler() {
     };
     assert_eq!(t.b("D:\\Meer", 3), soll);
 }
+
+/// Meldet Maße und Vorschlag nach, wie es das Laden im Hintergrund tut.
+fn nachladen(t: &mut Test, infos: Vec<FotoInfo>) {
+    t.los(Befehl::Gemeldet(Meldung::FotosAusgewertet(infos)));
+}
+
+fn mit_vorschlag(ordner: &str, n: u32, (breite, hoehe): (u32, u32), mitte: [f32; 2]) -> FotoInfo {
+    FotoInfo {
+        breite,
+        hoehe,
+        vorschlag: Some(kern::zustand::Vorschlag::neu(&Rahmen::default(), mitte)),
+        ..foto(ordner, n)
+    }
+}
+
+/// „Meer“ wie sonst, aber von Foto 1 bis 5 sind noch nicht einmal die Maße bekannt.
+fn ungeladen() -> Test {
+    let mut t = Test::neu();
+    for info in t.z.bestand.values_mut().flatten() {
+        if info.name != "IMG_0" {
+            (info.breite, info.hoehe) = (0, 0);
+        }
+    }
+    t
+}
+
+/// Übertragenes Licht darf nicht festlegen, wie die anderen Fotos zugeschnitten sind. Ihr
+/// Vorschlag kommt oft erst danach.
+#[test]
+fn licht_auf_den_ordner_laesst_den_vorschlag_noch_nicht_geladener_fotos() {
+    let mut t = ungeladen();
+    // Foto 1 ist schon behalten, bevor es geladen ist
+    t.zeigen("D:\\Meer", 1);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.zeigen("D:\\Meer", 0);
+    t.los(Befehl::LichtSetzen(LICHT));
+    t.los(Befehl::LichtAufOrdner);
+    // Foto 2 wird erst nach dem Übertragen behalten
+    t.zeigen("D:\\Meer", 2);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+
+    let hoch = |n| mit_vorschlag("D:\\Meer", n, (2000, 3000), [0.5, 0.2]);
+    nachladen(&mut t, (1..5).map(hoch).collect());
+    let quer = mit_vorschlag("D:\\Meer", 5, (3000, 2000), [0.7, 0.5]);
+    nachladen(&mut t, vec![quer]);
+    for n in 1..6 {
+        let b = t.b("D:\\Meer", n);
+        let (lage, mitte) = match n {
+            5 => (Lage::Quer, [0.7, 0.5]),
+            _ => (Lage::Hochkant, [0.5, 0.2]),
+        };
+        assert_eq!(b.licht, LICHT, "Foto {n}");
+        assert_eq!((b.lage, b.mitte), (lage, mitte), "Foto {n}");
+    }
+}
+
+/// Dasselbe für das Foto selbst: Licht und Notiz sind kein Zuschnitt.
+#[test]
+fn licht_und_notiz_legen_den_ausschnitt_nicht_fest() {
+    let mut t = ungeladen();
+    t.zeigen("D:\\Meer", 5);
+    t.los(Befehl::LichtSetzen(LICHT));
+    t.los(Befehl::NotizSetzen("Oma".into()));
+    let info = mit_vorschlag("D:\\Meer", 5, (2000, 3000), [0.5, 0.2]);
+    nachladen(&mut t, vec![info]);
+    let b = t.b("D:\\Meer", 5);
+    assert_eq!((b.licht, b.notiz.as_str()), (LICHT, "Oma"));
+    assert_eq!((b.lage, b.mitte), (Lage::Hochkant, [0.5, 0.2]));
+
+    // Ab dem ersten eigenen Zuschnitt bleibt, was eingestellt ist
+    t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+    t.los(Befehl::ZoomSetzen(2.0));
+    let eigen = t.b("D:\\Meer", 5);
+    let info = mit_vorschlag("D:\\Meer", 5, (2000, 3000), [0.5, 0.8]);
+    nachladen(&mut t, vec![info]);
+    assert_eq!(t.b("D:\\Meer", 5), eigen);
+}
+
+/// Ist nur das Licht geändert, gibt es keinen Zuschnitt zu übertragen.
+#[test]
+fn auf_aehnliche_nur_mit_licht_laesst_jedem_seinen_vorschlag() {
+    let mut t = ungeladen();
+    let info = |n| mit_vorschlag("D:\\Meer", n, (3000, 2000), [0.1 * n as f32, 0.5]);
+    nachladen(&mut t, vec![info(3)]);
+    t.zeigen("D:\\Meer", 3);
+    t.los(Befehl::LichtSetzen(LICHT));
+    t.los(Befehl::AufAehnlicheUebertragen);
+    nachladen(&mut t, vec![info(2), info(4)]);
+    for n in [2, 3, 4] {
+        let b = t.b("D:\\Meer", n);
+        assert_eq!((b.licht, b.mitte), (LICHT, [0.1 * n as f32, 0.5]));
+    }
+}
+
+/// „Ganz“ zeigt Rand, also gehört er zum übertragenen Zuschnitt.
+#[test]
+fn auf_aehnliche_nimmt_bei_ganz_den_rand_mit() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 3);
+    t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+    t.los(Befehl::LageSetzen(Lage::Ganz));
+    t.los(Befehl::RandSetzen(Rand::Schwarz));
+    t.los(Befehl::AufAehnlicheUebertragen);
+    for n in [2, 3, 4] {
+        let b = t.b("D:\\Meer", n);
+        assert_eq!((b.lage, b.rand), (Lage::Ganz, Rand::Schwarz), "Foto {n}");
+    }
+}
+
+/// Zurück nimmt nur, was das Übertragen gebracht hat. Was danach eingestellt wurde, bleibt.
+#[test]
+fn zurueck_nach_dem_uebertragen_laesst_spaeteres_stehen() {
+    for befehl in [Befehl::AufAehnlicheUebertragen, Befehl::LichtAufOrdner] {
+        let mut t = Test::neu();
+        t.zeigen("D:\\Meer", 3);
+        t.los(Befehl::LichtSetzen(LICHT));
+        let schritte = t.a().verlauf.len();
+        t.los(befehl.clone());
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+
+        t.zeigen("D:\\Meer", 2);
+        t.los(Befehl::NotizSetzen("Oma".into()));
+        t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+        t.los(Befehl::ZoomSetzen(2.0));
+        t.los(Befehl::WerkzeugOeffnen(Werkzeug::Anpassen));
+        t.los(Befehl::LichtSetzen(Licht { hell: 33, ..LICHT }));
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+
+        while t.a().verlauf.len() > schritte {
+            t.los(Befehl::Rueckgaengig);
+        }
+        let b = t.b("D:\\Meer", 2);
+        assert_eq!((b.notiz.as_str(), b.zoom), ("Oma", 2.0), "{befehl:?}");
+        let nur_hell = Licht {
+            hell: 33,
+            ..Licht::default()
+        };
+        assert_eq!(b.licht, nur_hell, "nur Helligkeit ist selbst eingestellt");
+        assert_eq!(t.b("D:\\Meer", 4), Bearbeitung::default());
+        assert_eq!(t.b("D:\\Meer", 3).licht, LICHT);
+    }
+}
+
+/// Mit Zuschnitt: Unverändertes geht zurück, ein danach eigener Ausschnitt bleibt.
+#[test]
+fn zurueck_nimmt_den_uebertragenen_zuschnitt_nur_unveraendert() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 3);
+    t.bearbeiten();
+    let schritte = t.a().verlauf.len();
+    t.los(Befehl::AufAehnlicheUebertragen);
+    t.zeigen("D:\\Meer", 2);
+    t.los(Befehl::NotizSetzen("Oma".into()));
+    t.zeigen("D:\\Meer", 4);
+    t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+    t.los(Befehl::ZoomSetzen(2.0));
+    let eigen = t.b("D:\\Meer", 4);
+    while t.a().verlauf.len() > schritte {
+        t.los(Befehl::Rueckgaengig);
+    }
+    let nur_notiz = Bearbeitung {
+        notiz: "Oma".into(),
+        ..Bearbeitung::default()
+    };
+    assert_eq!(t.b("D:\\Meer", 2), nur_notiz);
+    let ohne_licht = Bearbeitung {
+        licht: Licht::default(),
+        ..eigen
+    };
+    assert_eq!(t.b("D:\\Meer", 4), ohne_licht);
+}
+
+/// Gespeicherte Stände von früher nennen nicht, was übertragen wurde. Notizen bleiben trotzdem.
+#[test]
+fn zurueck_geht_auch_mit_einem_aelteren_stand() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 3);
+    t.bearbeiten();
+    let schritte = t.a().verlauf.len();
+    t.los(Befehl::AufAehnlicheUebertragen);
+    t.zeigen("D:\\Meer", 2);
+    t.los(Befehl::NotizSetzen("Oma".into()));
+
+    let mut alt = serde_json::to_value(&t.a().verlauf).unwrap();
+    for schritt in alt.as_array_mut().unwrap() {
+        for inhalt in schritt.as_object_mut().unwrap().values_mut() {
+            inhalt.as_object_mut().map(|i| i.remove("werte"));
+        }
+    }
+    t.z.auswahlen[0].verlauf = serde_json::from_value(alt).unwrap();
+    while t.a().verlauf.len() > schritte {
+        t.los(Befehl::Rueckgaengig);
+    }
+    let nur_notiz = Bearbeitung {
+        notiz: "Oma".into(),
+        ..Bearbeitung::default()
+    };
+    assert_eq!(t.b("D:\\Meer", 2), nur_notiz);
+    assert_eq!(t.b("D:\\Meer", 4), Bearbeitung::default());
+}

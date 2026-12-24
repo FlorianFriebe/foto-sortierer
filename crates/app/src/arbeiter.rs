@@ -848,7 +848,7 @@ impl Arbeiter {
             let bearbeitet = a
                 .fotos
                 .get(&info.id)
-                .is_some_and(|f| f.bearbeitung.is_some());
+                .is_some_and(|f| f.zugeschnitten_als().is_some());
             let ausgewertet = self.ausgewertet.get(*erster);
             if info.breite == 0 && bearbeitet && ausgewertet.is_none() {
                 // Die Aufnahmezeit kommt noch, erst mit ihr steht der Name fest. Danach geht es
