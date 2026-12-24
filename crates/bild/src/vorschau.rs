@@ -21,7 +21,7 @@ pub fn neutral(licht: &Licht) -> bool {
 /// Das ganze Foto mit Licht und Farbe.
 pub fn belichtet(foto: &RgbImage, licht: &Licht) -> RgbImage {
     let mut bild = foto.clone();
-    licht::anwenden(&mut bild, licht, Tonwerte::aus(foto));
+    licht::anwenden(&mut bild, licht, Tonwerte::fuer(foto, licht));
     bild
 }
 

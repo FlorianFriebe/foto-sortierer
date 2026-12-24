@@ -10,8 +10,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ablage::zwischen::Vorschau;
 use bild::laden::Foto;
+use bild::licht::schreiben;
 use bild::vorschau::{belichtet, dahinter, neutral, rand};
-use eframe::egui::{ColorImage, Context};
+use eframe::egui::{Color32, ColorImage, Context};
 use image::RgbImage;
 use kern::auswahl::{Bearbeitung, FotoId, Licht, Rahmen};
 use kern::einstellungen::NaechstesFoto;
@@ -312,7 +313,10 @@ fn belichten(bestellungen: &Receiver<Vec<Belichten>>, fertig: &Sender<Belichtet>
             if naechste.is_some() {
                 break;
             }
-            let bild = als_bild(&belichtet(&b.bild.bild, &b.licht));
+            let foto = &b.bild.bild;
+            let groesse = [foto.width() as usize, foto.height() as usize];
+            let mut bild = ColorImage::filled(groesse, Color32::BLACK);
+            schreiben(foto, &b.licht, bild.as_raw_mut());
             if fertig.send((b.foto, b.licht, bild)).is_err() {
                 return;
             }
