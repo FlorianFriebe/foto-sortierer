@@ -648,7 +648,10 @@ impl Arbeiter {
         let Some(info) = z.foto(foto) else {
             return Vec::new();
         };
-        let (name, bekannt) = (info.name.clone(), info.breite > 0);
+        let name = info.name.clone();
+        // Dasselbe Foto kann in mehreren Ordnern liegen, von denen erst einer ausgewertet ist.
+        let mut kopien = z.bestand.values().flatten().filter(|f| f.id == *foto);
+        let bekannt = kopien.all(|f| f.breite > 0);
         // Ohne neue Angaben nur einmal, sonst liefe das im Kreis.
         if self.unlesbar.insert(foto.clone()) || bekannt {
             self.wartende_abgleichen(z, foto);
