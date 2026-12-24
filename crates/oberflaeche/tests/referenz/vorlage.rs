@@ -97,6 +97,7 @@ fn name(teil: &str, hat_text: bool, hat_grund: bool) -> String {
     match teil {
         // Im Prototyp heißt der Knopf wie der Hinweis, den er zeigt.
         _ if teil.starts_with("toast:Hier öffnet sich") => "zielordner",
+        _ if teil.starts_with("toast:Im Programm drückst du") => "tastenaendern",
         "KBD" => "taste",
         "I" => "form",
         "U" => "strichgriff",
