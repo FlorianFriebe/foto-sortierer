@@ -112,11 +112,7 @@ pub fn setzen(text: &str, stil: &TextStil, platz: [f32; 2], verhaeltnis: f32) ->
         masse.breite,
         masse.zeilen.len() as f32 * ZEILE * groesse,
     ];
-    let ausrichtung = stil.ausrichtung.unwrap_or(match platz[0] {
-        x if x < 0.34 => Ausrichtung::Links,
-        x if x > 0.66 => Ausrichtung::Rechts,
-        _ => Ausrichtung::Mitte,
-    });
+    let ausrichtung = stil.ausrichtung_bei(platz[0]);
     let zeilen = gemessen
         .setzen(masse.zeilen)
         .into_iter()
