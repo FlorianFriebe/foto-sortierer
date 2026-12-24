@@ -152,27 +152,36 @@ impl Lauf<'_> {
 
     /// Fiel ein Ja, bevor das Foto geladen war, steht erst jetzt fest, womit es beginnt. Das gilt
     /// dann. Sonst käme das fertige Bild mit dem nächsten Vorschlag noch einmal anders heraus.
-    pub(super) fn fruehes_ja_festhalten<'f>(&mut self, infos: impl Iterator<Item = &'f FotoInfo>) {
-        let vermessen: Vec<_> = infos
-            .filter(|i| i.breite > 0)
-            .map(|i| (&i.id, self.z.vorschlag(Some(i))))
-            .collect();
+    /// Wartet eine Auswahl noch auf den Vorschlag für ihren Rahmen, bleibt es bei ihr offen.
+    pub(super) fn fruehes_ja_festhalten<'f>(
+        &mut self,
+        infos: impl Iterator<Item = &'f FotoInfo> + Clone,
+    ) {
+        let schlau = self.z.einstellungen.bedienung.schlauer_ausschnitt;
         for nr in 0..self.z.auswahlen.len() {
+            let a = &self.z.auswahlen[nr];
+            let offen = |i: &&FotoInfo| {
+                let stand = a.fotos.get(&i.id);
+                i.breite > 0
+                    && stand.is_some_and(|s| {
+                        s.entscheidung == Some(Entscheidung::Ja) && s.bearbeitung.is_none()
+                    })
+                    && (!schlau || i.mitte(&a.rahmen).is_some())
+            };
+            let fest: Vec<_> = infos
+                .clone()
+                .filter(offen)
+                .map(|i| (&i.id, self.z.vorschlag(&a.rahmen, Some(i))))
+                .collect();
+            if fest.is_empty() {
+                continue;
+            }
             let a = &mut self.z.auswahlen[nr];
-            let mut neu = false;
-            for (foto, vorschlag) in &vermessen {
-                if let Some(stand) = a.fotos.get_mut(*foto)
-                    && stand.entscheidung == Some(Entscheidung::Ja)
-                    && stand.bearbeitung.is_none()
-                {
-                    stand.bearbeitung = Some(vorschlag.clone());
-                    neu = true;
-                }
+            for (foto, vorschlag) in fest {
+                a.fotos.entry(foto.clone()).or_default().bearbeitung = Some(vorschlag);
             }
-            if neu {
-                let id = a.id.clone();
-                self.auftrag(Auftrag::StandSichern(id));
-            }
+            let id = a.id.clone();
+            self.auftrag(Auftrag::StandSichern(id));
         }
     }
 }

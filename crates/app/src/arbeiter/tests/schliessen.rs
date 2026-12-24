@@ -221,6 +221,8 @@ fn nach_der_kopie_geht_es_mit_denselben_bildern_weiter() {
     t.arbeiter().start_ordner_lesen(&t.z);
     t.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
     t.los(Befehl::Weitermachen(id.clone()));
+    // Ist es beim Beenden noch nicht geladen, holt erst der nächste Start das Bild nach.
+    t.bis("Foto", |t| t.arbeiter().foto(&t.aktuell()).is_some());
     t.los(Befehl::Entscheiden(Entscheidung::Ja));
     t.los(Befehl::Startseite);
     t.beenden(Duration::from_secs(20));
