@@ -17,6 +17,7 @@ use eframe::egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
     auftraege::{Rueckweg, Werkzeug, export, foto::Anzeige},
+    vorerst,
 };
 use image::{Rgb, RgbImage};
 use kern::{
@@ -96,17 +97,12 @@ struct Test {
     zurueck: Receiver<Befehl>,
     hinweise: Vec<Hinweis>,
     geoeffnet: Vec<String>,
+    /// Was spätere Pakete bauen, sagt wie im Programm nur Bescheid.
+    vorerst: bool,
 }
 
 impl Test {
-    /// Zwei Fotos vom Meer und eins aus den Bergen, alle behalten. „Aussuchen“ ist offen.
-    fn neu() -> Self {
-        let ordner = tempfile::tempdir().unwrap();
-        let fotos = ordner.path().join("Fotos");
-        foto(&fotos.join("Meer"), "IMG_1.jpg", 40, 12);
-        foto(&fotos.join("Meer"), "IMG_2.jpg", 120, 13);
-        foto(&fotos.join("Berge"), "IMG_3.jpg", 220, 14);
-
+    fn starten(ordner: tempfile::TempDir) -> Self {
         let ctx = Context::default();
         oberflaeche::einrichten(&ctx, Default::default());
         kennung::aufzeichnen(&ctx);
@@ -115,11 +111,15 @@ impl Test {
         geladen.einstellungen.einfuehrung_gesehen = true;
         geladen.einstellungen.aussehen.uebergaenge = Uebergaenge::Aus;
         let (sender, zurueck) = channel();
-        let mut t = Self {
+        Self {
             fenster: Fenster::neu(false),
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone()).unwrap(),
-            z: Zustand::neu(geladen.einstellungen, vec![], zeit(Instant::now())),
+            z: Zustand::neu(
+                geladen.einstellungen,
+                geladen.auswahlen,
+                zeit(Instant::now()),
+            ),
             arbeiter: Arbeiter::starten(&orte, ablage, Echt, || {}).unwrap(),
             beginn: Instant::now(),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
@@ -127,8 +127,31 @@ impl Test {
             hinweise: vec![],
             geoeffnet: vec![],
             ordner,
+            vorerst: false,
             ctx,
-        };
+        }
+    }
+
+    /// Beendet das Programm und öffnet es wieder.
+    fn neu_starten(mut self) -> Self {
+        let beginn = self.beginn;
+        self.arbeiter
+            .beenden(&mut self.z, || zeit(beginn), Duration::from_secs(20));
+        let mut t = Self::starten(self.ordner);
+        t.vorerst = self.vorerst;
+        t.warten();
+        t
+    }
+
+    /// Zwei Fotos vom Meer und eins aus den Bergen, alle behalten. „Aussuchen“ ist offen.
+    fn neu() -> Self {
+        let ordner = tempfile::tempdir().unwrap();
+        let fotos = ordner.path().join("Fotos");
+        foto(&fotos.join("Meer"), "IMG_1.jpg", 40, 12);
+        foto(&fotos.join("Meer"), "IMG_2.jpg", 120, 13);
+        foto(&fotos.join("Berge"), "IMG_3.jpg", 220, 14);
+
+        let mut t = Self::starten(ordner);
         t.befehl(Befehl::NeueAuswahl);
         let wahl = ["Meer", "Berge"].map(|o| fotos.join(o)).to_vec();
         t.befehl(Befehl::OrdnerHinzufuegen(wahl));
@@ -239,6 +262,11 @@ impl Test {
             befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
         });
         ausgabe.textures_delta.clear();
+        if self.vorerst {
+            let (erlaubt, hinweise) = vorerst::gebaut(&self.z, befehle);
+            self.hinweise.extend(hinweise);
+            befehle = erlaubt;
+        }
         for befehl in befehle {
             self.befehl(befehl);
         }
@@ -431,4 +459,65 @@ fn kachelmenue_exportiert_einen_ordner() {
     t.export_abwarten(1);
     let da = dateien(&t.stick(), true);
     assert_eq!(namen(&da), ["2025-07-14_IMG_3.jpg"]);
+}
+
+/// Der ganze Weg im Programm: aussuchen, ansehen, entfernen, zurückholen, exportieren, neu starten.
+#[test]
+fn vom_aussuchen_bis_nach_dem_neustart() {
+    let mut t = Test::neu();
+    t.vorerst = true;
+    let originale = dateien(&t.fotos(), true);
+    t.links("go:ansehen");
+    t.bis("drei fertige Bilder", |t| {
+        dateien(&t.ziel(), false).len() == 3 && !t.arbeiter.gleicht_ab(&t.a().id)
+    });
+    let fertige = dateien(&t.ziel(), false);
+
+    // Was andere Pakete bauen, öffnet nichts Leeres.
+    for (teil, was) in [
+        ("gross:0", "Groß ansehen"),
+        ("dia", "Diashow"),
+        ("nach:0", "Zuschnitt"),
+    ] {
+        t.links(teil);
+        assert_eq!(t.hinweise.last(), Some(&Hinweis::NochNichtGebaut(was)));
+        assert_eq!(t.z.ansicht, Ansicht::Ansehen);
+        assert!(t.z.ansehen.gross.is_none() && t.z.werkzeug.is_none());
+    }
+
+    t.links("raus:0");
+    t.bis("eins weniger", |t| dateien(&t.ziel(), false).len() == 2);
+    t.taste(Key::Z, STRG);
+    t.bis("wieder da", |t| dateien(&t.ziel(), false) == fertige);
+    t.links("raus:2");
+    t.bis("Berge entfernt", |t| dateien(&t.ziel(), false).len() == 2);
+    t.taste(Key::A, STRG);
+    t.links("export");
+    t.export_abwarten(2);
+    assert_eq!(dateien(&t.stick(), true).len(), 2);
+
+    let geblieben = dateien(&t.ziel(), false);
+    let mut t = t.neu_starten();
+    assert_eq!(t.z.ansicht, Ansicht::Start);
+    let auswahl = t.z.auswahlen[0].id.clone();
+    t.arbeiter.start_ordner_lesen(&t.z);
+    t.befehl(Befehl::Weitermachen(auswahl));
+    t.taste(Key::G, OHNE);
+    assert_eq!(t.z.ansicht, Ansicht::Ansehen);
+    t.bis("zwei Bilder zu sehen", |t| t.z.gezeigte(t.a()).len() == 2);
+    t.bis("fertig", |t| !t.arbeiter.gleicht_ab(&t.a().id));
+    assert_eq!(
+        dateien(&t.ziel(), false),
+        geblieben,
+        "nichts neu geschrieben"
+    );
+    // Es geht weiter wie vorher, und beim zweiten Export kommt nichts um.
+    let vorher = dateien(&t.stick(), true);
+    t.taste(Key::A, STRG);
+    t.links("export");
+    t.export_abwarten(2);
+    let danach = dateien(&t.stick(), true);
+    assert_eq!(danach.len(), 4);
+    assert!(vorher.iter().all(|(name, datei)| danach[name] == *datei));
+    assert_eq!(dateien(&t.fotos(), true), originale);
 }
