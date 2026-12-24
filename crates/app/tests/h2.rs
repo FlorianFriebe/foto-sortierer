@@ -22,10 +22,11 @@ use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
     auftraege::{foto::Anzeige, gleiches::Gleiches},
+    vorerst,
 };
 use image::{Rgb, RgbImage};
 use kern::{
-    auswahl::{Auswahl, Entscheidung},
+    auswahl::Auswahl,
     befehl::{Auftrag, Befehl, Hinweis},
     einstellungen::{Einstellungen, Thema},
     zustand::{Ansicht, Zeit, Zustand},
@@ -122,6 +123,8 @@ struct Programm {
     ziel: PathBuf,
     befehle: Vec<Befehl>,
     hinweise: Vec<Hinweis>,
+    /// Ordner, die im Explorer aufgingen
+    geoeffnet: Vec<String>,
 }
 
 impl Programm {
@@ -146,6 +149,7 @@ impl Programm {
             ziel: wurzel.join("Bilderrahmen"),
             befehle: vec![],
             hinweise: vec![],
+            geoeffnet: vec![],
         }
     }
 
@@ -167,6 +171,7 @@ impl Programm {
                     self.befehl(Befehl::ZielordnerSetzen(ziel));
                 }
                 Auftrag::Hinweis(hinweis) => hinweise.push(hinweis),
+                Auftrag::OrdnerOeffnen(ort) => self.geoeffnet.push(ort),
                 _ => {}
             }
         }
@@ -184,6 +189,9 @@ impl Programm {
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);
         let befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
+        let (befehle, hinweise) = vorerst::gebaut(&self.z, befehle);
+        self.hinweise.extend(hinweise.iter().cloned());
+        self.fenster.melden(hinweise);
         for befehl in befehle {
             self.befehl(befehl);
         }
@@ -392,6 +400,20 @@ impl Test {
         }
     }
 
+    fn hinweise_leeren(&mut self) {
+        self.h.state_mut().as_mut().unwrap().hinweise.clear();
+    }
+
+    /// Legt das Fenster genau so ab, wie es in diesem Augenblick aussieht.
+    fn schuss_jetzt(&mut self, was: &str) {
+        self.bilder += 1;
+        if let Some(ordner) = std::env::var_os("H2_BILDER").map(PathBuf::from) {
+            fs::create_dir_all(&ordner).unwrap();
+            let datei = format!("{}-{:02}-{was}.png", self.name, self.bilder);
+            self.h.render().unwrap().save(ordner.join(datei)).unwrap();
+        }
+    }
+
     /// Legt das Fenster als Bild ab, wenn danach gefragt ist.
     fn schuss(&mut self, was: &str) {
         self.bilder += 1;
@@ -449,122 +471,298 @@ impl Test {
 
 const FOTO: Pos2 = pos2(640.0, 330.0);
 
-#[test]
-fn erkunden_mit_der_maus() {
-    let mut t = Test::neu("maus", GROSS);
-    let originale = dateien(&t.ordner.path().join("Fotos"));
-    t.schuss("start");
-    t.klick("neu");
-    t.schuss("ordner-leer");
-    t.klick("pop:dazu");
-    t.gelesen();
-    t.schuss("ordner-da");
-    t.klick("los");
-    t.schuss("ziel-fehlt");
-    t.klick("zort");
-    t.ruhen();
-    t.schuss("ablage");
-    for (tab, name) in [("gtab:bild", "rahmen"), ("gtab:quali", "qualitaet")] {
-        if t.ort(tab).is_some() {
-            t.klick(tab);
-            t.schuss(name);
-        } else {
-            println!(
-                "{tab} fehlt {:?}",
-                kennung::aufgezeichnet(&t.h.ctx)
-                    .iter()
-                    .map(|m| m.teil.clone())
-                    .filter(|t| t.starts_with("gtab"))
-                    .collect::<Vec<_>>()
+impl Test {
+    /// Bis zum ersten Foto, nur mit der Maus.
+    fn mit_maus_starten(&mut self) {
+        self.schuss("start");
+        self.klick("neu");
+        self.schuss("ordner-leer");
+        self.klick("pop:dazu");
+        self.gelesen();
+        self.schuss("ordner-da");
+        // Ohne Zielordner führt der Knopf dorthin, wo er zu wählen ist.
+        self.klick("los");
+        assert_eq!(self.z().ansicht, Ansicht::Ordner);
+        self.schuss("ziel-fehlt");
+        self.klick("zort");
+        self.schuss("ablage");
+        for (reiter, name) in [("gtab:bild", "rahmen"), ("gtab:quali", "qualitaet")] {
+            self.klick(reiter);
+            self.schuss(name);
+        }
+        self.klick("los");
+        assert_eq!(self.z().ansicht, Ansicht::Aussuchen);
+        self.geladen();
+        self.schuss("aussuchen");
+    }
+
+    /// Entscheidungen, Bearbeitung und Text. Wo ein fertiges Bild liegt, ändert sich nebenbei.
+    fn stand(&self) -> Auswahl {
+        let mut a = self.a().clone();
+        (a.geaendert, a.dauer_ms) = (Default::default(), 0);
+        a.fotos.values_mut().for_each(|f| f.datei = None);
+        a
+    }
+
+    fn originale(&self) -> BTreeMap<String, Vec<u8>> {
+        dateien(&self.ordner.path().join("Fotos"))
+    }
+
+    fn vorerst(&self, was: &'static str) -> bool {
+        self.p().hinweise.last() == Some(&Hinweis::NochNichtGebaut(was))
+    }
+
+    /// Zähler, Ordnerliste, Leiste und Abschluss rechnen alle mit denselben Fotos.
+    #[track_caller]
+    fn zahlen_stimmen(&mut self) {
+        let (z, a) = (self.z(), self.a());
+        let zahlen = z.zahlen(a);
+        let ja = zahlen.ja.to_string();
+        let je_ordner: Vec<_> = a
+            .ordner
+            .iter()
+            .map(|o| {
+                let fotos = &z.bestand[&o.pfad];
+                let fertig = fotos.iter().filter(|f| a.entscheidung(&f.id).is_some());
+                format!("{} von {} entschieden", fertig.count(), fotos.len())
+            })
+            .collect();
+        assert!(self.sichtbar(&ja), "Zähler: {ja} in {:?}", self.texte());
+        self.klick("pop:ordner");
+        for zeile in je_ordner {
+            let texte = self.texte();
+            assert!(
+                texte.iter().any(|t| t.ends_with(&zeile)),
+                "{zeile}: {texte:?}"
             );
         }
+        self.taste(Key::Escape);
+        assert!(!self.sichtbar("Grundeinstellung ändern"));
     }
-    t.klick("los");
-    assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
-    t.geladen();
-    t.schuss("aussuchen");
-    println!("erstes {}", t.aktuell());
-    // Wischen
+}
+
+/// Ohne Vorwissen vom ersten Start bis in den Ordner mit den fertigen Bildern.
+#[test]
+fn mit_der_maus_vom_ersten_start_bis_zu_den_fertigen_bildern() {
+    let mut t = Test::neu("maus", GROSS);
+    let originale = t.originale();
+    t.mit_maus_starten();
+
+    // Wischen nach rechts ist ein Ja, auch beim allerersten Start.
     t.ziehen(FOTO, vec2(260.0, 0.0));
     t.schuss("wischen-ja");
     t.knopf(FOTO + vec2(260.0, 0.0), PointerButton::Primary, false);
-    println!("nach Wischen: ja {} aktuell {}", t.ja(), t.aktuell());
-    for _ in 0..10 {
+    assert_eq!((t.ja(), t.aktuell()), (1, "IMG_02"));
+    for _ in 0..12 {
         t.h.step();
     }
-    if let Some(o) = std::env::var_os("H2_BILDER") {
-        t.h.render()
-            .unwrap()
-            .save(PathBuf::from(o).join("maus-flug.png"))
-            .unwrap();
-    }
+    t.schuss_jetzt("flug");
     t.ruhen();
-    t.klick("ja");
-    println!("nach Ja: ja {} aktuell {}", t.ja(), t.aktuell());
+    t.zahlen_stimmen();
+    t.geladen();
+    t.ziehen(FOTO, vec2(-260.0, 0.0));
+    t.schuss("wischen-nein");
+    t.knopf(FOTO - vec2(260.0, 0.0), PointerButton::Primary, false);
+    t.ruhen();
+    assert_eq!((t.ja(), t.aktuell()), (1, "IMG_03"));
     t.geladen();
     t.schuss("serie");
-    let vor = (t.ja(), t.aktuell().to_owned(), t.a().verlauf.len());
-    let leiste = t.ort("foto:3").unwrap();
-    for i in 0..30 {
-        t.rad(
-            leiste,
-            vec2(if i % 2 == 0 { 0.0 } else { -1.0 }, -2.0),
-            Modifiers::NONE,
-        );
-    }
-    t.ruhen();
-    assert_eq!(vor, (t.ja(), t.aktuell().to_owned(), t.a().verlauf.len()));
-    t.schuss("gerollt");
-    t.klick("pop:ordner");
-    t.schuss("ordnerliste");
-    let vor = t.a().verlauf.len();
-    t.taste(Key::ArrowRight);
-    println!(
-        "Pfeil bei offener Ordnerliste: {} -> {}",
-        vor,
-        t.a().verlauf.len()
-    );
-    t.taste(Key::Escape);
-    println!("Esc: {:?}", t.sichtbar("Grundeinstellung ändern"));
-    for (teil, name) in [
-        ("crop", "zuschnitt"),
-        ("licht", "anpassen"),
-        ("text", "text"),
-        ("serie", "vergleich"),
-        ("voll", "vollansicht"),
-        ("einst", "einstellungen"),
-    ] {
-        if t.ort(teil).is_none() {
-            println!("{teil} fehlt");
-            continue;
-        }
-        t.klick(teil);
-        t.schuss(name);
-        println!(
-            "{name}: werkzeug {:?} vergleich {} voll {} einst {:?}",
-            t.z().werkzeug,
-            t.z().vergleich.is_some(),
-            t.z().vollansicht,
-            t.z().einstellungen_offen
-        );
-        t.taste(Key::Escape);
-    }
-    for _ in 0..12 {
-        if t.z().aktuell().is_none() {
-            break;
-        }
+
+    while t.z().aktuell().is_some() {
         t.geladen();
-        let name = t.aktuell().to_owned();
-        t.schuss(&format!("foto-{name}"));
+        t.schuss(&format!("foto-{}", t.aktuell().to_owned()));
         t.klick("ja");
     }
+    assert!(t.sichtbar("Alles entschieden"), "{:?}", t.texte());
+    assert!(t.sichtbar("8 Ja, 1 Nein. Deine Originale sind unverändert."));
     t.schuss("fertig");
-    t.bis("fertige Bilder", |t| t.ziel().len() == t.ja());
-    println!("{:?}", t.ziel().keys());
+    t.klick("undo");
+    assert_eq!((t.ja(), t.aktuell()), (7, "IMG_12"));
+    t.geladen();
+    t.klick("ja");
+    t.zahlen_stimmen();
+
+    t.bis("fertige Bilder", |t| t.ziel().len() == 8);
+    t.klick("ziel:auf");
+    assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
     t.klick("go:ansehen");
+    assert_eq!(t.z().ansicht, Ansicht::Ansehen);
+    assert!(t.sichtbar("8 Bilder behalten"));
     t.schuss("ansehen");
+    t.klick("ziel:auf");
+    assert_eq!(t.p().geoeffnet.len(), 2);
+    t.klick("Weiter aussuchen");
+    assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     t.klick("heim");
     t.schuss("start-danach");
-    assert_eq!(dateien(&t.ordner.path().join("Fotos")), originale);
-    println!("{:?}", t.p().hinweise);
+    assert!(t.sichtbar("9 von 9 entschieden") && t.sichtbar("8 Bilder"));
+    assert_eq!(t.originale(), originale);
+}
+
+/// Derselbe Weg im kleinsten Fenster, ohne die Maus einmal anzufassen.
+#[test]
+fn nur_mit_der_tastatur_bis_zu_den_fertigen_bildern() {
+    let mut t = Test::neu("tasten", KLEIN);
+    let originale = t.originale();
+    t.tab("neu");
+    assert_eq!(t.z().ansicht, Ansicht::Ordner);
+    t.tab("pop:dazu");
+    t.gelesen();
+    t.tab("los");
+    t.tab("zort");
+    t.schuss("ablage");
+    t.tab("los");
+    assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
+    t.geladen();
+    t.schuss("aussuchen");
+    for i in 0..9 {
+        t.geladen();
+        t.taste(if i == 1 {
+            Key::ArrowLeft
+        } else {
+            Key::ArrowRight
+        });
+        assert_eq!(t.a().verlauf.len(), i + 1);
+    }
+    assert!(t.sichtbar("8 Ja, 1 Nein. Deine Originale sind unverändert."));
+    t.schuss("fertig");
+    t.taste(Key::Backspace);
+    assert_eq!(t.aktuell(), "IMG_12");
+    t.geladen();
+    t.taste(Key::ArrowRight);
+    t.bis("fertige Bilder", |t| t.ziel().len() == 8);
+    t.taste(Key::G);
+    assert!(t.sichtbar("8 Bilder behalten"));
+    t.schuss("ansehen");
+    t.tab("ziel:auf");
+    assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
+    t.tab("heim");
+    assert_eq!(t.z().ansicht, Ansicht::Start);
+    assert_eq!(t.originale(), originale);
+}
+
+#[test]
+fn tasten_und_rad_wirken_nur_wo_man_es_erwartet() {
+    let mut t = Test::neu("ort", GROSS);
+    t.mit_maus_starten();
+    t.klick("ja");
+    t.geladen();
+    let vorher = t.stand();
+
+    let leiste = t.ort("foto:3").unwrap();
+    for i in 0..30 {
+        let quer = if i % 2 == 0 { 0.0 } else { -1.0 };
+        t.rad(leiste, vec2(quer, -2.0), Modifiers::NONE);
+    }
+    t.ruhen();
+    assert!(t.stand() == vorher, "Rollen über der Leiste entscheidet");
+
+    // Hinter der offenen Ordnerliste bleibt das Foto, wie es ist.
+    t.klick("pop:ordner");
+    t.schuss("ordnerliste");
+    for taste in [
+        Key::ArrowRight,
+        Key::ArrowLeft,
+        Key::Backspace,
+        Key::R,
+        Key::E,
+    ] {
+        t.taste(taste);
+        assert!(t.stand() == vorher, "{taste:?} wirkt hinter der Liste");
+    }
+    assert!(t.sichtbar("Grundeinstellung ändern"), "noch offen");
+    // Im Textfeld sind Buchstaben Text.
+    let ort = t.ort("Ort für „Sommer am Meer“").unwrap();
+    t.klick_auf(ort + vec2(0.0, 35.0));
+    t.ruhen();
+    for text in ["R", "e", "g"] {
+        t.h.event(Event::Text(text.into()));
+        t.h.step();
+    }
+    t.taste(Key::ArrowLeft);
+    assert_eq!(t.a().ordner[0].ort, "Reg");
+    assert_eq!(t.a().verlauf, vorher.verlauf);
+    t.schuss("ort-tippen");
+    t.taste(Key::Escape);
+    t.taste(Key::Escape);
+    assert!(!t.sichtbar("Grundeinstellung ändern"));
+
+    // Großes Bild, solange die rechte Taste gedrückt ist
+    let vorher = t.stand();
+    let bild = t.ort("foto:4").unwrap();
+    t.h.event(Event::PointerMoved(bild));
+    t.h.step();
+    t.knopf(bild, PointerButton::Secondary, true);
+    t.ruhen();
+    t.schuss_jetzt("grossbild");
+    t.taste(Key::ArrowRight);
+    t.schuss_jetzt("grossbild-weiter");
+    t.knopf(bild, PointerButton::Secondary, false);
+    t.ruhen();
+    assert!(
+        t.stand() == vorher,
+        "hinter dem großen Bild wird entschieden"
+    );
+
+    t.taste(Key::ArrowRight);
+    assert_eq!(t.ja(), 2, "danach entscheidet der Pfeil wieder");
+}
+
+/// Knöpfe und Tasten für spätere Pakete sagen Bescheid, statt eine leere Fläche zu öffnen.
+#[test]
+fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
+    let mut t = Test::neu("fehlt", GROSS);
+    t.mit_maus_starten();
+    for _ in 0..2 {
+        t.klick("ja");
+        t.geladen();
+    }
+    t.bis("Serie", |t| t.sichtbar("Vergleichen"));
+    t.ruhen();
+    let vorher = t.stand();
+    for (knopf, taste, was) in [
+        ("Zuschnitt", Key::Z, "Zuschnitt"),
+        ("Anpassen", Key::L, "Anpassen"),
+        ("Text", Key::T, "Text"),
+        ("Vergleichen", Key::S, "Vergleichen"),
+        ("voll", Key::V, "Vollansicht"),
+    ] {
+        // Die Meldung liegt kurz über dem Hinweis zur Serie, wie im Prototyp.
+        // Solange die Maus darauf steht, bleibt sie.
+        t.h.event(Event::PointerMoved(FOTO));
+        t.bis("Meldung fort", |t| {
+            !t.texte()
+                .iter()
+                .any(|x| x.ends_with("im fertigen Programm."))
+        });
+        t.klick(knopf);
+        assert!(t.vorerst(was), "{was}: {:?}", t.p().hinweise.last());
+        t.schuss(was);
+        t.hinweise_leeren();
+        t.taste(taste);
+        assert!(t.vorerst(was), "{taste:?}");
+        t.hinweise_leeren();
+        let z = t.z();
+        assert!(z.werkzeug.is_none() && z.vergleich.is_none() && !z.vollansicht);
+    }
+    t.taste(Key::X);
+    assert!(t.vorerst("Horizont zeichnen"));
+    // Doppelklick und Strg mit Rad gehören zum Zuschnitt.
+    t.hinweise_leeren();
+    t.klick_auf(FOTO);
+    t.klick_auf(FOTO);
+    t.ruhen();
+    assert!(t.vorerst("Zuschnitt"));
+    for _ in 0..5 {
+        t.rad(FOTO, vec2(0.0, 1.0), Modifiers::COMMAND);
+    }
+    t.ruhen();
+    assert!(t.z().werkzeug.is_none());
+    assert!(t.stand() == vorher, "am Foto hat sich etwas geändert");
+    t.klick("einst");
+    t.schuss("einstellungen");
+    t.taste(Key::ArrowRight);
+    assert!(t.stand() == vorher);
+    t.taste(Key::Escape);
+    assert!(t.z().einstellungen_offen.is_none());
 }
