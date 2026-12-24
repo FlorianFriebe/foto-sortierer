@@ -302,7 +302,7 @@ impl<'a> Werk<'a> {
         }
         // Grob Ausgesuchtes wartet noch auf den zweiten Durchgang.
         let grob = |foto: &&Path| ziel.bilder.get(*foto).is_some_and(|e| e.grob);
-        if a.ablauf == Ablauf::Zusammen && kennungen.keys().any(|f| grob(f)) {
+        if a.ablauf == Ablauf::Zusammen && kennungen.keys().any(&grob) {
             a.ablauf = Ablauf::Nacheinander;
             for (foto, id) in &kennungen {
                 if let Some(f) = a.fotos.get_mut(id) {

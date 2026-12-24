@@ -71,11 +71,13 @@ fn gelesen(z: &mut Zustand, alles: Uebernahme) -> Vec<Auftrag> {
 }
 
 fn hinweise(auftraege: &[Auftrag]) -> Vec<&Hinweis> {
-    let nur = |a| match a {
-        &Auftrag::Hinweis(ref h) => Some(h),
-        _ => None,
-    };
-    auftraege.iter().filter_map(nur).collect()
+    let mut alle = Vec::new();
+    for auftrag in auftraege {
+        if let Auftrag::Hinweis(hinweis) = auftrag {
+            alle.push(hinweis);
+        }
+    }
+    alle
 }
 
 fn namen(z: &Zustand) -> Vec<&str> {
