@@ -68,7 +68,7 @@ pub struct Farben {
     pub warn: Color32,
     kante_oben: Color32,
     kante_unten: Color32,
-    schatten_nah: Color32,
+    pub(crate) schatten_nah: Color32,
     pub(crate) schatten_weit: Color32,
 }
 

@@ -81,10 +81,15 @@ pub(crate) fn inhalt(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     an(ui, ganz, blatt, teil);
 }
 
+/// Ein großes Bild oder die Diashow liegt über der ganzen Ansicht samt Kopfzeile.
+pub(crate) fn verdeckt(z: &Zustand) -> bool {
+    z.ansicht == Ansicht::Ansehen && z.ansehen.gross.is_some()
+}
+
 /// Was die ganze Ansicht samt Kopfzeile überdeckt.
 pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let ganz = ui.ctx().content_rect();
-    if blatt.z.ansicht == Ansicht::Ansehen && blatt.z.ansehen.gross.is_some() {
+    if verdeckt(blatt.z) {
         let teil = if blatt.z.ansehen.diashow {
             ansehen::diashow::zeichnen
         } else {
