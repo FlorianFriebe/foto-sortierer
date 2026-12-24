@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use kern::befehl::{Befehl, Hinweis};
+use ablage::ausgabe::probe;
+use kern::auswahl::AuswahlId;
+use kern::befehl::{Befehl, Hinweis, Meldung};
 use rfd::FileDialog;
 
 use super::Werkzeug;
@@ -54,6 +56,19 @@ pub fn ziel_suchen(w: &Werkzeug<'_>) {
         if let Some(ordner) = dialog.pick_folder() {
             let ordner = ordner.to_string_lossy().into_owned();
             weg.befehl(Befehl::ZielordnerSetzen(ordner));
+        }
+    });
+}
+
+/// Sagt gleich nach der Wahl, wenn der Zielordner voll, gesperrt oder nicht da ist.
+pub fn ziel_pruefen(auswahl: AuswahlId, ort: String, w: &Werkzeug<'_>) {
+    w.rueckweg.im_hintergrund(move |weg| {
+        if let Err(fehler) = probe::pruefen(Path::new(&ort), &system::platz::frei) {
+            weg.befehl(Befehl::Gemeldet(Meldung::ZielGestoert {
+                auswahl,
+                ort,
+                grund: Some(fehler.to_string()),
+            }));
         }
     });
 }

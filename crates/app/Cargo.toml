@@ -25,6 +25,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 chrono.workspace = true
+egui_kittest.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

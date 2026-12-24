@@ -147,7 +147,7 @@ Ein Vorrat aus `min(Kerne − 1, 6)` Fäden, eine Warteschlange mit drei Stufen:
 | Ort | Inhalt |
 |---|---|
 | `%LOCALAPPDATA%\Foto-Sortierer\einstellungen.json` | Aussehen, Bedienung, Tasten, eigene Rahmen, Formate, Stile, Vorlagen |
-| `…\auswahlen\<id>.json` | eine Auswahl, dazu `<id>.vorher.json` |
+| `…\auswahlen\<id>.json` | eine Auswahl, dazu `<id>.vorher.json` und `<id>.sicherung-N.json`, wenn ein anderer Stand neuer war |
 | `…\zwischen\` | Vorschaubilder (höchstens 200 MB), Aufnahmedaten, Fingerabdrücke, darf jederzeit gelöscht werden |
 | `…\protokoll.log` | Fehler, ohne Bildinhalte |
 | `<Ziel>\Quer`, `\Hochkant` | fertige Bilder |
@@ -156,6 +156,10 @@ Ein Vorrat aus `min(Kerne − 1, 6)` Fäden, eine Warteschlange mit drei Stufen:
 
 Jede JSON-Datei hat `"version": 1`, wird neu geschrieben und dann umbenannt. Unlesbares wird zur Seite gelegt, die vorige Fassung geladen und gemeldet.
 Unbekannte Felder bleiben erhalten.
+
+Stand und Einstellungen sichert ein eigener Faden, Bilder und Kopie im Zielordner ein zweiter. Jede gesicherte Änderung erhöht `folge` in der Auswahl. Danach,
+nicht nach der Uhr, entscheidet sich, welcher Stand neuer ist. Ist es die Kopie, gilt sie beim Start. Lässt sich der Stand beim Schließen nicht sichern, bleibt
+das Fenster offen und fragt nach: „Noch einmal“ oder „Trotzdem schließen“.
 
 ## 4. Was übernommen wird
 
@@ -200,7 +204,7 @@ Die Prüfung ist nach Paketen geteilt, alles unter `crates/oberflaeche/tests`:
 
 - `referenz/bereiche.toml` ordnet jeden Behälter der Vorlage, zum Beispiel `bar unten dock` oder `pop`, genau einem Paket zu. Dazu gehört alles, was darin liegt.
 - `referenz/offen/<paket>.txt` nennt Zustand und Behälter, die noch fehlen. Sie werden nicht verglichen und sind im Bild grau. **Ein Paket ist fertig, wenn seine Datei gelöscht ist.** Zum Ausprobieren reicht es, einzelne Zeilen zu streichen.
-- `ausnahmen/<paket>.toml` nennt Abweichungen mit Grund, je mit einem Satz.
+- `ausnahmen/<paket>.toml` nennt Abweichungen mit Grund, je mit einem Satz. Mit `text` gilt eine nur für das Teil mit diesem Wortlaut.
 
 Zusätzlich entsteht ein Bild mit Vorlage, Nachbau und Unterschied nebeneinander, am Prüflauf als „Vergleich-mit-der-Vorlage“.
 Lokal liegt es in `target/referenz/zustaende`.
@@ -240,8 +244,8 @@ Der Vorgänger wird in Paket [A1](https://github.com/FlorianFriebe/foto-sortiere
 7. **Grenzen achten.** Ein Paket ändert nur die Dateien, die es nennt. Braucht es eine andere Schnittstelle, wird zuerst diese geändert, in einem eigenen kleinen Pull Request.
 8. **Keine Abkürzungen:** kein `unwrap` außerhalb von Tests, kein `todo!`, kein abgeschalteter Test, keine stillen Fehler.
 
-**Zusammenführen:** Pakete gehen in den Zweig `bau`, sobald alle Prüfungen grün sind und eine andere KI sie [gegengeprüft](#gegenseitige-kontrolle) hat. Danach wird das Issue von Hand geschlossen, weil GitHub das nur bei `main` selbst tut.
-An jedem [Haltepunkt](#haltepunkte) mit dem Besitzer geht `bau` als ein Pull Request nach `main`, mit einer `.exe` zum Ausprobieren. Den gibt der Besitzer frei.
+**Zusammenführen:** Pakete gehen in den Zweig `bau`, sobald alle Prüfungen grün sind. Vor dem Pull Request liest die KI, die gebaut hat, ihre ganze Änderung selbst auf grobe Fehler durch. Eine andere KI prüft nur noch, was unter [Gegenseitige Kontrolle](#gegenseitige-kontrolle) steht. Danach wird das Issue von Hand geschlossen, weil GitHub das nur bei `main` selbst tut.
+An jedem [Haltepunkt](#haltepunkte) mit dem Besitzer geht `bau` als ein Pull Request nach `main`, mit einer `.exe` zum Ausprobieren. Den gibt der Besitzer frei. Bei H2, H4 und H5 wird auf `bau` weitergebaut, während er ausprobiert.
 
 ### Gleichzeitig bauen
 
@@ -265,7 +269,14 @@ Regeln ab dem Startpunkt, für jede KI gleich:
 
 ### Gegenseitige Kontrolle
 
-Kein Pull Request geht nach `bau`, bevor eine **andere KI** ihn geprüft hat als die, die ihn gebaut hat. Das gilt auch für „Schnittstelle: …“ und Korrekturen.
+Der Besitzer hat am 23.12.2026 entschieden, dass nicht mehr jedes Paket gegengeprüft wird, damit es schneller geht. Eine **andere KI** als die, die gebaut hat, prüft nur noch:
+
+- was Dateien verschiebt oder löscht oder den Stand sichert, auch bei „Schnittstelle: …“ und Korrekturen, vor dem Zusammenführen
+- an den [Haltepunkten](#haltepunkte) das Zusammenspiel, dort weiter zwei verschiedene KIs
+
+Alles andere geht nach der eigenen Durchsicht und mit grünen Prüfungen nach `bau`. Ob ein Pull Request gegengeprüft werden muss, sagt seine Beschreibung. Im Zweifel ja.
+
+So läuft eine Gegenprüfung ab:
 
 1. Wer prüft, liest zuerst das Issue und die Vorlage, erst danach die Änderung und den Bericht.
 2. Jeder Punkt der Abnahme wird selbst nachgeprüft, nicht dem Bericht geglaubt: Test lesen und laufen lassen, Vergleichsbilder ansehen, `python tools/pakete.py dateien`.
@@ -273,26 +284,38 @@ Kein Pull Request geht nach `bau`, bevor eine **andere KI** ihn geprüft hat als
 4. Das Ergebnis steht als Kommentar am Pull Request, erste Zeile `Gegenprüfung B19 durch Codex, Stand 1a2b3c4: bestanden` oder `… : nicht bestanden`. Darunter je Befund Datei, Zeile und was falsch ist.
 5. Wer gebaut hat, behebt die Befunde im selben Pull Request. Danach prüft dieselbe KI nach und schreibt einen neuen Kommentar.
 
-Zusammengeführt wird nur, wenn die Gegenprüfung für den letzten Stand bestanden ist und alle Prüfungen grün sind. Wurde danach nur `bau` ohne Konflikt hineingeholt, reichen grüne Prüfungen.
+Ein solcher Pull Request wird nur zusammengeführt, wenn die Gegenprüfung für den letzten Stand bestanden ist und alle Prüfungen grün sind. Wurde danach nur `bau` ohne Konflikt hineingeholt, reichen grüne Prüfungen.
 Sind sich zwei KIs nach zwei Runden nicht einig, entscheidet die Vorlage. Gibt sie nichts her, entscheidet der Besitzer.
 
 ### Haltepunkte
 
-Nach jedem Abschnitt steht ein Haltepunkt, damit eine falsche Richtung sofort auffällt. Es ist ein Issue wie ein Paket, und alles dahinter braucht es: Solange es offen ist, gibt `tools/pakete.py` nichts Weiteres frei.
+Nach jedem Abschnitt steht ein Haltepunkt, damit eine falsche Richtung sofort auffällt. Es ist ein Issue wie ein Paket, und alles dahinter braucht es: Solange es offen ist, gibt `tools/pakete.py` nichts Weiteres frei. Wie es bei H2, H4 und H5 trotzdem weitergeht, steht unten.
 
 1. Warten, bis alle Pakete davor in `bau` und ihre Zweige weg sind. Dann den Haltepunkt reservieren, zum Beispiel `python tools/pakete.py nehmen H1`.
 2. Alle Prüfungen auf dem Stand von `bau` laufen lassen.
 3. Zwei verschiedene KIs prüfen unabhängig das Zusammenspiel, nicht noch einmal jedes Paket für sich. Eine vergleicht Aussehen und Bedienung mit [design.md](design.md) und den Bildern, die andere Verhalten und Code mit [funktionen.md](funktionen.md) und diesem Bauplan.
-4. Befunde behebt ein eigener Pull Request je Sache, mit Gegenprüfung. Betrifft ein Befund spätere Pakete, wird er dort ins Issue geschrieben.
+4. Befunde behebt ein eigener Pull Request je Sache. Gegengeprüft wird er nur, wenn er Dateien verschiebt, löscht oder den Stand sichert. Betrifft ein Befund spätere Pakete, wird er dort ins Issue geschrieben.
 5. Der Bericht `docs/pakete/h1.md` sagt, was geprüft wurde, was gefunden wurde und was offen ist.
 
 **Nur KIs:** Ist alles sauber und keine Frage offen, wird das Issue geschlossen und es geht weiter. Der Besitzer bekommt eine kurze Meldung.
 
-**Mit dem Besitzer:** Die Berichte der Pakete werden in `CHANGELOG.md` und Funktionsliste übertragen. Dann bekommt der Besitzer den Link zur `.exe` und höchstens fünf Dinge zum Ausprobieren. Erst nach seinem „weiter“:
+**Mit dem Besitzer:** Die Berichte der Pakete werden in `CHANGELOG.md` und Funktionsliste übertragen. Dann bekommt der Besitzer den Link zur `.exe` und höchstens fünf Dinge zum Ausprobieren. Nach `main` geht es erst nach seinem „weiter“.
+
+Bei **H6** ruht der Bau so lange. Danach:
 
 1. Pull Request `bau` nach `main` zusammenführen. GitHub löscht `bau` dabei.
 2. `bau` neu anlegen: `git fetch origin`, dann `git push origin origin/main:refs/heads/bau`.
 3. Issue schließen.
+
+Bei **H2, H4 und H5** wird auf `bau` weitergebaut, während er ausprobiert. `bau` wird dabei nie gelöscht:
+
+1. Den geprüften Stand festhalten, zum Beispiel für H2: `git push origin <Commit>:refs/heads/abnahme/h2`. Von dort geht der Pull Request nach `main`, und daraus entsteht die `.exe`. So kommt nichts Neues hinein, das der Besitzer nicht gesehen hat.
+2. Issue schließen, damit `tools/pakete.py` die nächsten Pakete freigibt. Der Pull Request bleibt offen und wartet auf das „weiter“.
+3. Wünscht der Besitzer Änderungen, kommen sie zuerst nach `bau` und dann mit `git cherry-pick` nach `abnahme/h2`.
+4. Nach dem „weiter“ den Pull Request zusammenführen. Dann `git fetch origin` und nachsehen, dass `git diff <letzter Commit von abnahme/h2> origin/main` leer ist.
+5. `main` in `bau` vermerken, sonst gibt es beim nächsten Haltepunkt Konflikte: `git switch --detach origin/bau`, `git merge -s ours origin/main`, `git push origin HEAD:refs/heads/bau`. Das ändert keine Datei in `bau`.
+
+Der nächste Haltepunkt mit dem Besitzer geht erst nach `main`, wenn der vorige dort ist.
 
 ### Fertig heißt
 

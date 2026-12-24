@@ -120,7 +120,7 @@ pub fn bilddatei(nummer: usize) -> PathBuf {
         .join(format!("{}.jpg", FOTOS[nummer].1))
 }
 
-type Fassungen = [(Fassung, Arc<ColorImage>); 2];
+type Fassungen = [(Fassung, Arc<ColorImage>); 3];
 
 /// Alle Beispielfotos im Arbeitsspeicher. Gelesen werden sie nur einmal.
 fn gelesen() -> &'static [Fassungen] {
@@ -129,9 +129,15 @@ fn gelesen() -> &'static [Fassungen] {
         (0..FOTOS.len())
             .map(|i| {
                 let bild = image::open(bilddatei(i)).unwrap().into_rgb8();
+                let grau = bild::vorschau::dahinter(&bild, 0.0, false);
                 let blass = bild::vorschau::dahinter(&bild, 0.35, true);
                 // Eins für beide Größen spart Zeit
-                [(Fassung::Klein, bild), (Fassung::Dahinter, blass)].map(|(art, bild)| {
+                [
+                    (Fassung::Klein, bild),
+                    (Fassung::KleinGrau, grau),
+                    (Fassung::Dahinter, blass),
+                ]
+                .map(|(art, bild)| {
                     let groesse = [bild.width() as usize, bild.height() as usize];
                     (art, Arc::new(ColorImage::from_rgb(groesse, bild.as_raw())))
                 })

@@ -13,11 +13,11 @@ workspace = true
 
 [dependencies]
 bild.workspace = true
+chrono.workspace = true
 egui.workspace = true
 kern.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
 eframe.workspace = true
 egui-wgpu.workspace = true
 egui_kittest.workspace = true

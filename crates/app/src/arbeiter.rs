@@ -22,17 +22,17 @@ use std::time::{Duration, Instant};
 
 use ablage::ausgabe::{self, Bild};
 use ablage::orte::Orte;
-use ablage::stand::{Ablage, Takt, Was};
+use ablage::stand::{Ablage, Takt, Was, datei};
 use ablage::suche::Fund;
 use ablage::zwischen::{GRENZE, Gemerkt, Merkmal, Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::auswerten::Urteil;
 use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
-use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId};
+use kern::auswahl::{Auswahl, AuswahlId, Baustein, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::umzug::Zielkennungen;
-use kern::zustand::{Ansicht, FotoInfo, Zeit, Zustand, ist_offen};
+use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
 
 use aehnlich::Aehnlich;
 use lesen::Neueste;
@@ -46,6 +46,8 @@ pub const SEITE: u32 = 2048;
 const VORAUS: usize = 5;
 /// So viele Vorschaubilder bleiben im Speicher, zusammen etwa 80 MB.
 const VORSCHAUBILDER: usize = 300;
+/// Misslingt das Sichern beim Schließen, kommt so bald der nächste Versuch.
+const VERSUCH_ABSTAND: Duration = Duration::from_millis(50);
 /// Kurz vor Ablauf der Frist beim Beenden hört das Speichern von Bildern auf.
 const RESERVE: Duration = Duration::from_millis(1500);
 
@@ -54,7 +56,7 @@ enum Ergebnis {
     Gezeigt {
         foto: FotoId,
         bild: Result<Foto, Ladefehler>,
-        vorschlag: Option<[f32; 2]>,
+        vorschlag: Option<Vorschlag>,
     },
     Horizont(FotoId, Option<f32>),
     /// Zu jedem gewählten Pfad der Ordner, der gemeint ist
@@ -91,8 +93,22 @@ enum Ergebnis {
         bild: Result<Vorschau, Ladefehler>,
         kopf: Option<Kopf>,
     },
-    Masse(FotoId, Kopf),
+    /// `kopf` fehlt, wenn sich das Foto nicht laden ließ.
+    Masse {
+        foto: FotoId,
+        kopf: Option<Kopf>,
+        vorschlag: Option<Vorschlag>,
+    },
     Gesichert(Was, io::Result<()>),
+    /// Kopie des Stands im Zielordner
+    Kopie(AuswahlId, Result<(), datei::Fehler>),
+    /// Im Zielordner liegt ein fremder Stand, siehe [`Meldung::StandImZiel`]. Dort hat sich noch
+    /// nichts geändert.
+    Fremd {
+        stand: Box<Auswahl>,
+        sicherung: PathBuf,
+        abweichend: bool,
+    },
     Abgeglichen(AuswahlId, ausgabe::Ergebnis),
     Fehler(String),
 }
@@ -144,6 +160,52 @@ pub struct Arbeiter {
     gescheitert: BTreeSet<AuswahlId>,
     /// Gemeldete Störungen. Jede erscheint einmal, bis sie behoben ist.
     stoerungen: BTreeMap<String, String>,
+    /// Kopien, die misslangen, solange der Abgleich noch läuft. Er nennt die Ursache genauer.
+    kopie_gescheitert: BTreeMap<AuswahlId, String>,
+}
+
+/// Was sich beim Schließen nicht sichern ließ.
+#[derive(Default)]
+struct Versuche {
+    wieder_ab: BTreeMap<Was, Instant>,
+    /// Letzter Grund, bis es klappt
+    gruende: BTreeMap<Was, String>,
+}
+
+impl Versuche {
+    /// Merkt sich ein Misslingen und gibt alles andere zurück.
+    fn aufnehmen(&mut self, ergebnis: Ergebnis) -> Option<Ergebnis> {
+        match ergebnis {
+            Ergebnis::Gesichert(was, Err(e)) => {
+                let wann = Instant::now() + VERSUCH_ABSTAND;
+                self.gruende.insert(was.clone(), nicht_gesichert(&e));
+                self.wieder_ab.insert(was, wann);
+                None
+            }
+            Ergebnis::Gesichert(was, Ok(())) => {
+                self.wieder_ab.remove(&was);
+                self.gruende.remove(&was);
+                Some(Ergebnis::Gesichert(was, Ok(())))
+            }
+            anderes => Some(anderes),
+        }
+    }
+
+    /// Was jetzt noch einmal versucht wird.
+    fn faellig(&mut self, takt: &mut Takt) {
+        let jetzt = Instant::now();
+        self.wieder_ab.retain(|was, ab| {
+            let wartet = *ab > jetzt;
+            if !wartet {
+                takt.geaendert(was.clone());
+            }
+            wartet
+        });
+    }
+}
+
+fn nicht_gesichert(fehler: &io::Error) -> String {
+    format!("Der Stand lässt sich nicht sichern: {fehler}")
 }
 
 impl Arbeiter {
@@ -203,7 +265,15 @@ impl Arbeiter {
             unvollstaendig: BTreeSet::new(),
             gescheitert: BTreeSet::new(),
             stoerungen: BTreeMap::new(),
+            kopie_gescheitert: BTreeMap::new(),
         })
+    }
+
+    /// Auswahlen, die beim Laden gerettet wurden und noch nicht wieder gesichert sind.
+    pub fn nachsichern(&mut self, auswahlen: Vec<AuswahlId>) {
+        for id in auswahlen {
+            self.takt.geaendert(Was::Auswahl(id));
+        }
     }
 
     // ---- Für die Oberfläche ----
@@ -351,6 +421,40 @@ impl Arbeiter {
         }
     }
 
+    /// Sichert Stand und Einstellungen, bevor das Fenster zugeht, und wartet höchstens bis zur
+    /// Frist darauf. Bilder und Kopien halten hier nichts auf. `Err` sagt, warum es nicht ging, dann
+    /// läuft alles weiter wie vorher und wird später noch einmal versucht.
+    pub fn stand_sichern(
+        &mut self,
+        z: &mut Zustand,
+        uhr: impl Fn() -> Zeit,
+        frist: Duration,
+    ) -> (Vec<Auftrag>, Result<(), String>) {
+        let beginn = Instant::now();
+        let mut rest = self.entwurf_sichern(z, &uhr);
+        let mut versuche = Versuche::default();
+        loop {
+            self.versuchen(z, &uhr, &mut versuche, &mut rest);
+            // Erst fragen, dann nachsehen: Ein Ergebnis kommt, bevor die Post wieder leer ist.
+            if self.post.stand_leer() && versuche.wieder_ab.is_empty() {
+                match self.ergebnisse.try_recv() {
+                    Ok(ergebnis) => self.spaet(z, ergebnis, uhr(), &mut versuche, &mut rest),
+                    Err(_) => return (rest, Ok(())),
+                }
+            } else if beginn.elapsed() >= frist {
+                break;
+            } else {
+                self.warten(z, &uhr, beginn, frist, &mut versuche, &mut rest);
+            }
+        }
+        for was in versuche.wieder_ab.into_keys() {
+            self.takt.geaendert(was);
+        }
+        let grund = versuche.gruende.into_values().next();
+        let grund = grund.unwrap_or_else(|| "Der Datenträger antwortet nicht.".into());
+        (rest, Err(grund))
+    }
+
     /// Sichert alles und legt fertige Bilder noch ab, solange die Frist reicht. Was dann fehlt,
     /// holt der nächste Start nach. Scheiterndes Sichern wird bis zum Fristende wiederholt und
     /// gemeldet, damit kein Stand still verloren geht.
@@ -360,53 +464,28 @@ impl Arbeiter {
         uhr: impl Fn() -> Zeit,
         frist: Duration,
     ) -> Vec<Auftrag> {
-        const VERSUCH_ABSTAND: Duration = Duration::from_millis(50);
         let beginn = Instant::now();
-        let mut rest = Vec::new();
-        if z.entwurf.is_some() {
-            // Eine vorbereitete Auswahl bleibt, genau wie beim Klick aufs Haus.
-            rest = self.befehl(z, Befehl::Startseite, uhr());
+        let mut rest = self.entwurf_sichern(z, &uhr);
+        // Auch wer das Fenster mitten im Aussuchen schließt, verlässt es. Danach folgen die Nummern
+        // der Aufnahmezeit.
+        if z.ansicht == Ansicht::Aussuchen
+            && let Some(a) = z.aktiv()
+            && a.ablage.name.teile.contains(&Baustein::Nummer)
+        {
+            let id = a.id.clone();
+            self.abgleichen(z, &id, true);
         }
         self.schlange.beenden();
         self.post.eilen();
-        let mut wiederholen: BTreeMap<Was, Instant> = BTreeMap::new();
-        let mut gescheitert: BTreeMap<Was, String> = BTreeMap::new();
+        let mut versuche = Versuche::default();
         loop {
-            while let Ok(ergebnis) = self.ergebnisse.try_recv() {
-                self.spaet(
-                    z,
-                    ergebnis,
-                    uhr(),
-                    &mut wiederholen,
-                    &mut gescheitert,
-                    &mut rest,
-                    VERSUCH_ABSTAND,
-                );
+            self.versuchen(z, &uhr, &mut versuche, &mut rest);
+            if !versuche.gruende.is_empty() {
+                self.post.kopie_zuerst();
             }
-            let jetzt_zeit = Instant::now();
-            let faellig_wieder: Vec<_> = wiederholen
-                .iter()
-                .filter(|(_, ab)| **ab <= jetzt_zeit)
-                .map(|(was, _)| was.clone())
-                .collect();
-            for was in faellig_wieder {
-                wiederholen.remove(&was);
-                self.takt.geaendert(was);
-            }
-            let alles = self.takt.alles(uhr().ms);
-            self.schreiben(z, alles);
-            // Erst fragen, dann nachsehen: Ein Ergebnis kommt, bevor die Post wieder leer ist.
-            if self.post.leer() && wiederholen.is_empty() {
+            if self.post.leer() && versuche.wieder_ab.is_empty() {
                 match self.ergebnisse.try_recv() {
-                    Ok(ergebnis) => self.spaet(
-                        z,
-                        ergebnis,
-                        uhr(),
-                        &mut wiederholen,
-                        &mut gescheitert,
-                        &mut rest,
-                        VERSUCH_ABSTAND,
-                    ),
+                    Ok(ergebnis) => self.spaet(z, ergebnis, uhr(), &mut versuche, &mut rest),
                     Err(_) => break,
                 }
             }
@@ -417,22 +496,17 @@ impl Arbeiter {
             if vergangen + RESERVE.min(frist / 2) >= frist {
                 self.post.abbrechen();
             }
-            let warten = Duration::from_millis(20).min(frist.saturating_sub(vergangen));
-            if let Ok(ergebnis) = self.ergebnisse.recv_timeout(warten) {
-                self.spaet(
-                    z,
-                    ergebnis,
-                    uhr(),
-                    &mut wiederholen,
-                    &mut gescheitert,
-                    &mut rest,
-                    VERSUCH_ABSTAND,
-                );
-            }
+            self.warten(z, &uhr, beginn, frist, &mut versuche, &mut rest);
         }
         // Erst jetzt, denn eben kamen vielleicht noch fertige Messungen an.
-        self.aehnlich.sichern(z, &self.zwischen);
-        for text in gescheitert.into_values() {
+        self.aehnlich.vormerken(z);
+        self.merkmale_sichern(frist.saturating_sub(beginn.elapsed()));
+        let gescheitert = std::mem::take(&mut self.kopie_gescheitert);
+        for text in versuche
+            .gruende
+            .into_values()
+            .chain(gescheitert.into_values())
+        {
             let auftrag = Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(text));
             if !rest.contains(&auftrag) {
                 rest.push(auftrag);
@@ -441,31 +515,73 @@ impl Arbeiter {
         rest
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Eine vorbereitete Auswahl bleibt, genau wie beim Klick aufs Haus.
+    fn entwurf_sichern(&mut self, z: &mut Zustand, uhr: &impl Fn() -> Zeit) -> Vec<Auftrag> {
+        if z.entwurf.is_none() {
+            return Vec::new();
+        }
+        self.befehl(z, Befehl::Startseite, uhr())
+    }
+
+    /// Gibt alles zum Schreiben, was offen ist oder misslang.
+    fn versuchen(
+        &mut self,
+        z: &mut Zustand,
+        uhr: &impl Fn() -> Zeit,
+        versuche: &mut Versuche,
+        rest: &mut Vec<Auftrag>,
+    ) {
+        while let Ok(ergebnis) = self.ergebnisse.try_recv() {
+            self.spaet(z, ergebnis, uhr(), versuche, rest);
+        }
+        versuche.faellig(&mut self.takt);
+        let alles = self.takt.alles(uhr().ms);
+        self.schreiben(z, alles);
+    }
+
+    /// Wartet kurz auf das nächste Ergebnis.
+    fn warten(
+        &mut self,
+        z: &mut Zustand,
+        uhr: &impl Fn() -> Zeit,
+        beginn: Instant,
+        frist: Duration,
+        versuche: &mut Versuche,
+        rest: &mut Vec<Auftrag>,
+    ) {
+        let dauer = Duration::from_millis(20).min(frist.saturating_sub(beginn.elapsed()));
+        if let Ok(ergebnis) = self.ergebnisse.recv_timeout(dauer) {
+            self.spaet(z, ergebnis, uhr(), versuche, rest);
+        }
+    }
+
+    /// Gemessenes über Fotos erspart beim nächsten Start nur Zeit. Darauf wartet niemand länger als
+    /// bis zur Frist, auch wenn der Datenträger gerade hängt.
+    fn merkmale_sichern(&self, frist: Duration) {
+        let sicherung = self.aehnlich.sicherung.clone();
+        let zwischen = self.zwischen.clone();
+        let (sender, fertig) = channel();
+        let faden = std::thread::Builder::new().name("merkmale".into());
+        let gestartet = faden.spawn(move || {
+            sicherung.schreiben(&zwischen);
+            // Wartet niemand mehr, ist das Programm schon am Ende.
+            let _ = sender.send(());
+        });
+        if gestartet.is_ok() {
+            let _ = fertig.recv_timeout(frist);
+        }
+    }
+
     fn spaet(
         &mut self,
         z: &mut Zustand,
         ergebnis: Ergebnis,
         jetzt: Zeit,
-        wiederholen: &mut BTreeMap<Was, Instant>,
-        gescheitert: &mut BTreeMap<Was, String>,
+        versuche: &mut Versuche,
         rest: &mut Vec<Auftrag>,
-        abstand: Duration,
     ) {
-        match ergebnis {
-            Ergebnis::Gesichert(was, Ok(())) => {
-                wiederholen.remove(&was);
-                gescheitert.remove(&was);
-                rest.extend(self.einarbeiten(z, Ergebnis::Gesichert(was, Ok(())), jetzt));
-            }
-            Ergebnis::Gesichert(was, Err(e)) => {
-                let text = format!("Der Stand lässt sich nicht sichern: {e}");
-                gescheitert.insert(was.clone(), text);
-                wiederholen.insert(was, Instant::now() + abstand);
-            }
-            anderes => {
-                rest.extend(self.einarbeiten(z, anderes, jetzt));
-            }
+        if let Some(ergebnis) = versuche.aufnehmen(ergebnis) {
+            rest.extend(self.einarbeiten(z, ergebnis, jetzt));
         }
     }
 
@@ -475,7 +591,7 @@ impl Arbeiter {
             Ergebnis::Gezeigt {
                 foto, bild: Ok(_), ..
             }
-            | Ergebnis::Masse(foto, _) => Some(foto.clone()),
+            | Ergebnis::Masse { foto, .. } => Some(foto.clone()),
             _ => None,
         };
         let mut rest = Vec::new();
@@ -484,6 +600,12 @@ impl Arbeiter {
             rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         if let Some(foto) = vermessen {
+            // Beim Laden galt vielleicht noch ein anderer Rahmen.
+            if self.fotos.contains_key(&foto)
+                && let Some(arbeit) = self.zu_laden(z, &foto)
+            {
+                self.schlange.einreihen(Stufe::Gleich, arbeit);
+            }
             for id in self.unvollstaendig.clone() {
                 let wartet =
                     |a: &Auswahl| a.id == id && a.entscheidung(&foto) == Some(Entscheidung::Ja);
@@ -505,6 +627,7 @@ impl Arbeiter {
                 Auftrag::Laden(foto) => laden.push(foto),
                 Auftrag::Abgleichen(id) => self.abgleichen(z, &id, false),
                 Auftrag::Nummerieren(id) => self.abgleichen(z, &id, true),
+                Auftrag::NochEinmalAblegen => self.noch_einmal(z),
                 Auftrag::StandSichern(id) => self.takt.geaendert(Was::Auswahl(id)),
                 Auftrag::StandSofortSichern(id) => {
                     self.takt.geaendert(Was::Auswahl(id));
@@ -597,22 +720,25 @@ impl Arbeiter {
         wunsch.retain(|f| gesehen.insert(f.clone()));
 
         self.fotos.retain(|f, _| gesehen.contains(f));
-        let arbeiten = wunsch
-            .iter()
-            .filter(|f| !self.fotos.contains_key(f))
-            .filter_map(|f| z.foto(f))
-            .map(|info| Arbeit::Zeigen {
-                info: info.clone(),
-                rahmen: z
-                    .aktiv()
-                    .filter(|_| {
-                        z.einstellungen.bedienung.schlauer_ausschnitt && info.vorschlag.is_none()
-                    })
-                    .map(|a| a.rahmen.clone()),
-            })
-            .collect();
+        let arbeiten = wunsch.iter().filter_map(|f| self.zu_laden(z, f)).collect();
         self.schlange.zeigen(arbeiten);
         self.wunsch = wunsch;
+    }
+
+    /// Was für ein Foto noch fehlt: es selbst oder der Vorschlag für den Rahmen der offenen Auswahl.
+    fn zu_laden(&self, z: &Zustand, foto: &FotoId) -> Option<Arbeit> {
+        let info = z.foto(foto)?;
+        let schlau = z.einstellungen.bedienung.schlauer_ausschnitt;
+        let rahmen = z.aktiv().map(|a| &a.rahmen);
+        let rahmen = rahmen.filter(|r| schlau && info.mitte(r).is_none());
+        let fehlt = match self.fotos.get(foto) {
+            Some(bild) => bild.is_ok() && rahmen.is_some(),
+            None => true,
+        };
+        fehlt.then(|| Arbeit::Zeigen {
+            info: info.clone(),
+            rahmen: rahmen.cloned(),
+        })
     }
 
     fn abgleichen(&mut self, z: &Zustand, id: &AuswahlId, neu_zaehlen: bool) {
@@ -622,18 +748,14 @@ impl Arbeiter {
         if a.ablage.ort.is_empty() {
             return;
         }
-        let ordner: HashMap<_, _> = a
-            .ordner
-            .iter()
-            .filter(|o| o.gewaehlt)
-            .flat_map(|o| {
-                z.bestand
-                    .get(&o.pfad)
-                    .into_iter()
-                    .flatten()
-                    .map(move |f| (&f.id, o))
-            })
-            .collect();
+        // Liegt ein Foto in zwei gewählten Ordnern, kommen seine Angaben wie bei `Zustand::fotos` aus
+        // dem ersten. Nur dessen Auswertung sagt, ob sie vollständig sind.
+        let mut ordner: HashMap<_, (&str, _)> = HashMap::new();
+        for o in a.ordner.iter().filter(|o| o.gewaehlt) {
+            for f in z.bestand.get(&o.pfad).into_iter().flatten() {
+                ordner.entry(&f.id).or_insert((&o.pfad, o)).1 = o;
+            }
+        }
         self.unvollstaendig.remove(id);
         let mut zeiten_fehlen = false;
         let mut bilder = Vec::new();
@@ -641,14 +763,14 @@ impl Arbeiter {
             if a.entscheidung(&info.id) != Some(Entscheidung::Ja) {
                 continue;
             }
-            let Some(o) = ordner.get(&info.id) else {
+            let Some((erster, o)) = ordner.get(&info.id) else {
                 continue;
             };
             let bearbeitet = a
                 .fotos
                 .get(&info.id)
                 .is_some_and(|f| f.bearbeitung.is_some());
-            let ausgewertet = self.ausgewertet.get(&o.pfad);
+            let ausgewertet = self.ausgewertet.get(*erster);
             if info.breite == 0 && bearbeitet && ausgewertet.is_none() {
                 // Die Aufnahmezeit kommt noch, erst mit ihr steht der Name fest. Danach geht es
                 // von selbst weiter. Ein Bild, das schon im Zielordner liegt, bleibt solange so.
@@ -657,11 +779,18 @@ impl Arbeiter {
                 continue;
             }
             let angaben = ausgewertet.is_some_and(|fotos| fotos.contains(&info.id));
-            if info.breite == 0 && !(bearbeitet && angaben) {
+            let ohne_vorschlag = z.einstellungen.bedienung.schlauer_ausschnitt
+                && !bearbeitet
+                && info.mitte(&a.rahmen).is_none();
+            if ohne_vorschlag || info.breite == 0 && !(bearbeitet && angaben) {
                 // Ob Quer oder Hochkant, steht erst mit den Maßen fest. Ließen sich die Angaben
-                // nicht lesen, fehlt auch die Aufnahmezeit für den Namen.
+                // nicht lesen, fehlt auch die Aufnahmezeit für den Namen. Und nach einem frühen Ja
+                // entsteht das Bild erst mit dem Vorschlag für diesen Rahmen, sonst zweimal.
                 self.unvollstaendig.insert(id.clone());
-                let arbeit = Arbeit::Masse(info.clone());
+                let arbeit = Arbeit::Masse {
+                    info: info.clone(),
+                    rahmen: ohne_vorschlag.then(|| a.rahmen.clone()),
+                };
                 self.schlange.einreihen(Stufe::Gleich, arbeit);
                 continue;
             }
@@ -676,6 +805,7 @@ impl Arbeiter {
         self.post.abgleichen(Abgleich {
             auswahl: a.clone(),
             bilder,
+            raus: z.ausgeschlossen(a),
             neu_zaehlen,
             zeiten_fehlen,
         });
@@ -708,15 +838,8 @@ impl Arbeiter {
                 bild,
                 vorschlag,
             } => {
-                let mut meldungen = Vec::new();
-                if let (Ok(bild), Some(info)) = (&bild, z.foto(&foto)) {
-                    let mut neu = info.clone();
-                    Gemerkt::from(kopf(bild)).eintragen(&mut neu);
-                    neu.vorschlag = vorschlag.or(neu.vorschlag);
-                    if neu != *info {
-                        meldungen.push(Meldung::FotoAusgewertet(neu));
-                    }
-                }
+                let kopf = bild.as_ref().ok().map(kopf);
+                let meldungen = masse_melden(z, &foto, kopf, vorschlag);
                 if self.wunsch.contains(&foto) {
                     self.fotos.insert(foto, bild.map(Arc::new));
                 }
@@ -796,7 +919,7 @@ impl Arbeiter {
                 let betroffen: Vec<_> = z
                     .auswahlen
                     .iter()
-                    .filter(|a| a.ordner.iter().any(|o| o.gewaehlt && o.pfad == ordner))
+                    .filter(|a| a.ordner.iter().any(|o| o.pfad == ordner))
                     .filter(|a| {
                         let mut staende = a.fotos.values();
                         staende
@@ -818,11 +941,13 @@ impl Arbeiter {
                     },
                 );
                 self.vorschaubilder_begrenzen();
-                kopf.and_then(|kopf| masse_melden(z, &foto, kopf))
-                    .into_iter()
-                    .collect()
+                masse_melden(z, &foto, kopf, None)
             }
-            Ergebnis::Masse(foto, kopf) => masse_melden(z, &foto, kopf).into_iter().collect(),
+            Ergebnis::Masse {
+                foto,
+                kopf,
+                vorschlag,
+            } => masse_melden(z, &foto, kopf, vorschlag),
             Ergebnis::Gesichert(was, ergebnis) => {
                 let schluessel = format!("sichern {was:?}");
                 match ergebnis {
@@ -832,14 +957,59 @@ impl Arbeiter {
                     }
                     Err(e) => {
                         self.takt.geaendert(was);
-                        let text = format!("Der Stand lässt sich nicht sichern: {e}");
-                        self.stoerung(schluessel, text)
+                        self.stoerung(schluessel, nicht_gesichert(&e))
                     }
                 }
             }
+            Ergebnis::Kopie(id, ergebnis) => self.kopie_fertig(z, id, ergebnis),
+            Ergebnis::Fremd {
+                stand,
+                sicherung,
+                abweichend,
+            } => vec![Meldung::StandImZiel {
+                stand,
+                sicherung,
+                abweichend,
+            }],
             Ergebnis::Abgeglichen(id, ergebnis) => self.abgeglichen(z, id, ergebnis),
             Ergebnis::Fehler(text) => vec![Meldung::Fehler(text)],
         }
+    }
+
+    fn kopie_fertig(
+        &mut self,
+        z: &Zustand,
+        id: AuswahlId,
+        ergebnis: Result<(), datei::Fehler>,
+    ) -> Vec<Meldung> {
+        let name = z.auswahlen.iter().find(|a| a.id == id);
+        let name = name.map_or("", |a| a.name.as_str());
+        match ergebnis {
+            Ok(()) => {
+                self.kopie_gescheitert.remove(&id);
+                self.stoerungen.remove(&format!("kopie {}", id.0));
+                Vec::new()
+            }
+            Err(e) => {
+                let text = format!("Die Kopie von „{name}“ lässt sich nicht sichern: {e}");
+                self.kopie_gescheitert.insert(id.clone(), text);
+                if self.post.gleicht_ab(&id) {
+                    return Vec::new();
+                }
+                self.kopie_melden(&id)
+            }
+        }
+    }
+
+    /// Sagt, dass eine Kopie misslang, wenn das nicht schon der Abgleich getan hat.
+    fn kopie_melden(&mut self, id: &AuswahlId) -> Vec<Meldung> {
+        let Some(text) = self.kopie_gescheitert.remove(id) else {
+            return Vec::new();
+        };
+        if self.gescheitert.contains(id) {
+            return Vec::new();
+        }
+        self.stoerung(format!("kopie {}", id.0), text)
     }
 
     fn abgeglichen(
@@ -877,14 +1047,25 @@ impl Arbeiter {
             meldungen.extend(self.stoerung(format!("foto {}", foto.als_text()), text));
         }
         let schluessel = format!("ziel {}", id.0);
+        if let Some(a) = auswahl
+            && (ergebnis.fehler.is_some() || z.ziel_gestoert.contains_key(&id))
+        {
+            meldungen.push(Meldung::ZielGestoert {
+                auswahl: id.clone(),
+                ort: a.ablage.ort.clone(),
+                grund: ergebnis.fehler.as_ref().map(ToString::to_string),
+            });
+        }
         match ergebnis.fehler {
             Some(fehler) => {
+                self.kopie_gescheitert.remove(&id);
                 self.gescheitert.insert(id);
                 meldungen.extend(self.stoerung(schluessel, fehler.to_string()));
             }
             None => {
                 self.gescheitert.remove(&id);
                 self.stoerungen.remove(&schluessel);
+                meldungen.extend(self.kopie_melden(&id));
             }
         }
         meldungen
@@ -916,11 +1097,28 @@ impl Drop for Arbeiter {
     }
 }
 
-fn masse_melden(z: &Zustand, foto: &FotoId, kopf: Kopf) -> Option<Meldung> {
-    let info = z.foto(foto)?;
+fn masse_melden(
+    z: &Zustand,
+    foto: &FotoId,
+    kopf: Option<Kopf>,
+    vorschlag: Option<Vorschlag>,
+) -> Vec<Meldung> {
+    let Some(info) = z.foto(foto) else {
+        return Vec::new();
+    };
     let mut neu = info.clone();
-    Gemerkt::from(kopf).eintragen(&mut neu);
-    (neu != *info).then_some(Meldung::FotoAusgewertet(neu))
+    if let Some(kopf) = kopf {
+        Gemerkt::from(kopf).eintragen(&mut neu);
+    }
+    match (&mut neu.vorschlag, vorschlag) {
+        (Some(da), Some(dazu)) => da.dazu(dazu),
+        (leer @ None, dazu) => *leer = dazu,
+        (Some(_), None) => {}
+    }
+    if neu == *info {
+        return Vec::new();
+    }
+    vec![Meldung::FotoAusgewertet(neu)]
 }
 
 /// Zielordner aller Auswahlen. Fertige Bilder darin gelten nicht als Fotos.
