@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ablage::ausgabe::{self, Bild, Umgebung, abgleichen};
 use ablage::stand::{Ablage, Fremd, Was, datei::Fehler};
-use kern::auswahl::{Auswahl, AuswahlId};
+use kern::auswahl::{Auswahl, AuswahlId, FotoId};
 use kern::einstellungen::Einstellungen;
 
 use super::werkstatt::Werkstatt;
@@ -28,6 +28,8 @@ const KOPIE: Duration = Duration::from_secs(30);
 pub(super) struct Abgleich {
     pub auswahl: Auswahl,
     pub bilder: Vec<Bild>,
+    /// Fotos mit Ja, die nicht mehr zur Auswahl gehören
+    pub raus: BTreeSet<FotoId>,
     pub neu_zaehlen: bool,
     /// Manche Aufnahmezeit kommt noch. Durchgezählt wird erst danach, sonst stimmt die Reihenfolge
     /// nicht.
@@ -414,6 +416,7 @@ impl<W: Werkstatt> Schreiber<W> {
                 let Abgleich {
                     auswahl,
                     bilder,
+                    raus,
                     neu_zaehlen,
                     zeiten_fehlen,
                 } = *abgleich;
@@ -435,7 +438,7 @@ impl<W: Werkstatt> Schreiber<W> {
                     gleichzeitig: self.gleichzeitig,
                 };
                 let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
-                let mut ergebnis = abgleichen(&auswahl, &bilder, zaehlen, &umgebung);
+                let mut ergebnis = abgleichen(&auswahl, &bilder, &raus, zaehlen, &umgebung);
                 if let Some(ausgabe::Fehler::Fremd(fremd)) = ergebnis.fehler {
                     match self.klaeren(merker, &auswahl, fremd) {
                         Ok(frage) => return Some(frage),

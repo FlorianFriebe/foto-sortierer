@@ -94,6 +94,7 @@ pub struct Knopf<'a> {
     /// lässt sich ein- und ausschalten, statt nur einmal zu wirken
     schaltet: bool,
     gezeigt: bool,
+    schmale_ziffern: bool,
     auf: Untergrund,
     grund: Option<Color32>,
     breite: Option<f32>,
@@ -114,6 +115,7 @@ impl<'a> Knopf<'a> {
             an: false,
             schaltet: false,
             gezeigt: false,
+            schmale_ziffern: false,
             auf: Untergrund::Karte,
             grund: None,
             breite: None,
@@ -164,6 +166,12 @@ impl<'a> Knopf<'a> {
     /// Bei `Haken`: Zu diesem Wort ist gerade das Feld zu sehen.
     pub fn gezeigt(mut self, gezeigt: bool) -> Self {
         self.gezeigt = gezeigt;
+        self
+    }
+
+    /// Ziffern so breit, wie sie aussehen, für feste Beschriftungen wie „16:9“.
+    pub(crate) fn schmale_ziffern(mut self) -> Self {
+        self.schmale_ziffern = true;
         self
     }
 
@@ -235,25 +243,25 @@ impl<'a> Knopf<'a> {
     }
 }
 
-impl Widget for Knopf<'_> {
-    fn ui(self, ui: &mut Ui) -> Response {
-        let Aussehen { farben, tasten, .. } = Aussehen::von(ui.ctx());
+impl Knopf<'_> {
+    fn schrift(&self, farbe: Color32) -> Schrift {
+        let groesse = match self.art {
+            Art::Haken => NEBEN,
+            Art::Start => 15.0,
+            _ => GRUND,
+        };
+        let schnitt = match self.art {
+            Art::Haupt | Art::Gross | Art::Start => Schnitt::Halbfett,
+            _ => Schnitt::Mittel,
+        };
+        Schrift::neu(groesse, schnitt, farbe).schmale_ziffern(self.schmale_ziffern)
+    }
+
+    /// Breite ohne den Text und die des Textes.
+    fn breiten(&self, ui: &Ui) -> (f32, f32) {
         let masse = self.art.masse();
         let innen = self.innen.unwrap_or(masse.innen);
-        let schrift = |farbe| {
-            let groesse = match self.art {
-                Art::Haken => NEBEN,
-                Art::Start => 15.0,
-                _ => GRUND,
-            };
-            let schnitt = match self.art {
-                Art::Haupt | Art::Gross | Art::Start => Schnitt::Halbfett,
-                _ => Schnitt::Mittel,
-            };
-            Schrift::neu(groesse, schnitt, farbe)
-        };
-
-        let taste = self.taste.filter(|_| tasten);
+        let taste = self.taste.filter(|_| Aussehen::von(ui.ctx()).tasten);
         let mut fest = Vec2::ZERO;
         let mut stuecke = 0;
         let mut dazu = |groesse: f32| {
@@ -269,12 +277,29 @@ impl Widget for Knopf<'_> {
         if let Some(taste) = taste {
             dazu(tastenbreite(ui, taste, false));
         }
-        let text = schrift(farben.text).breite(ui, self.text);
+        let text = self.schrift(Color32::BLACK).breite(ui, self.text);
         if !self.text.is_empty() {
             stuecke += 1;
         }
         let luft = masse.abstand * (stuecke.max(1) - 1) as f32;
-        let ohne_text = fest.x + luft + 2.0 * innen;
+        (fest.x + luft + 2.0 * innen, text)
+    }
+
+    /// So breit wird er, wenn genug Platz ist.
+    pub(crate) fn bedarf(&self, ui: &Ui) -> f32 {
+        let (ohne_text, text) = self.breiten(ui);
+        ohne_text + text
+    }
+}
+
+impl Widget for Knopf<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let Aussehen { farben, tasten, .. } = Aussehen::von(ui.ctx());
+        let masse = self.art.masse();
+        let innen = self.innen.unwrap_or(masse.innen);
+        let schrift = |farbe| self.schrift(farbe);
+        let taste = self.taste.filter(|_| tasten);
+        let (ohne_text, text) = self.breiten(ui);
         let breite = self.breite.unwrap_or_else(|| {
             let frei = ui.available_width();
             let ganz = ohne_text + text;

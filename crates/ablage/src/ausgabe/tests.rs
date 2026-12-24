@@ -31,6 +31,7 @@ struct Test {
     ordner: tempfile::TempDir,
     a: Auswahl,
     bilder: Vec<Bild>,
+    raus: BTreeSet<FotoId>,
     jetzt: i64,
 }
 
@@ -67,6 +68,7 @@ impl Test {
             ordner,
             a,
             bilder,
+            raus: BTreeSet::new(),
             jetzt: 1_800_000_000,
         }
     }
@@ -102,13 +104,21 @@ impl Test {
             gleichzeitig: 2,
         };
         let noch = Cell::new(schritte.unwrap_or(usize::MAX));
-        mit_halt(&self.a, &self.bilder, neu_zaehlen, &umgebung, &mut || {
+        let halt = &mut || {
             if noch.get() == 0 {
                 return Err(io::Error::other("Strom weg"));
             }
             noch.set(noch.get() - 1);
             Ok(())
-        })
+        };
+        mit_halt(
+            &self.a,
+            &self.bilder,
+            &self.raus,
+            neu_zaehlen,
+            &umgebung,
+            halt,
+        )
     }
 
     /// So wie `kern` die Meldungen verarbeitet.
@@ -321,7 +331,7 @@ fn rueckgaengig_holt_aus_dem_papierkorb() {
         jetzt: t.jetzt,
         gleichzeitig: 1,
     };
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     t.melden(&e);
     t.pruefen(&BTreeMap::new());
     assert_eq!(t.papierkorb(), 0);
@@ -506,6 +516,49 @@ fn unbekannte_fotos_und_ganz_von_vorn_lassen_bilder_liegen() {
     assert_eq!(t.namen().len(), 1);
 }
 
+/// Zeitraum eingegrenzt oder Ordner abgewählt: Das Bild geht, die Entscheidung bleibt.
+#[test]
+fn nicht_mehr_dabei_kommt_in_den_papierkorb_und_zurueck() {
+    let mut t = Test::neu();
+    let fremd = fremdes(&t);
+    for nr in 0..4 {
+        t.ja(nr);
+    }
+    t.los(false);
+    let vorher = t.dateien();
+    let datei = |t: &Test, nr: usize| t.a.fotos[&t.bilder[nr].info.id].datei.clone().unwrap();
+    let (raus, von_hand) = (datei(&t, 0), datei(&t, 1));
+    fs::write(t.ziel().join(&von_hand), "von Hand").unwrap();
+
+    // Zwei gehören nicht mehr dazu, der Ordner des dritten fehlt nur gerade.
+    let alle = t.bilder.clone();
+    t.raus = alle[..2].iter().map(|b| b.info.id.clone()).collect();
+    t.bilder.drain(..3);
+    t.los(false);
+    let mut soll = vorher.clone();
+    soll.remove(&raus);
+    soll.insert(von_hand, b"von Hand".to_vec());
+    assert_eq!(t.dateien(), soll);
+    assert_eq!(t.papierkorb(), 1);
+    assert!(
+        alle[..4]
+            .iter()
+            .all(|b| t.a.entscheidung(&b.info.id) == Some(Entscheidung::Ja))
+    );
+
+    t.raus.clear();
+    t.bilder = alle;
+    t.los(false);
+    soll.insert(raus.clone(), vorher[&raus].clone());
+    assert_eq!(t.dateien(), soll);
+    assert_eq!(t.papierkorb(), 0);
+    assert!(
+        fremd
+            .iter()
+            .all(|(name, inhalt)| soll.get(name) == Some(inhalt))
+    );
+}
+
 #[test]
 fn zwei_auswahlen_im_selben_ordner() {
     let mut t = Test::neu();
@@ -564,18 +617,18 @@ fn stoerungen_werden_verstaendlich_gemeldet() {
         jetzt: t.jetzt,
         gleichzeitig: 4,
     };
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(matches!(e.fehler, Some(Fehler::Voll)));
     assert_eq!(t.namen().len(), 0);
     umgebung.frei = &|_| Some(RESERVE + 100);
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(e.fehler.is_none());
     assert_eq!(e.misslungen.len(), 1);
     t.melden(&e);
     assert_eq!(t.namen().len(), 1);
 
     fs::rename(t.ziel(), t.ordner.path().join("weg")).unwrap();
-    let e = abgleichen(&t.a, &t.bilder, false, &umgebung);
+    let e = abgleichen(&t.a, &t.bilder, &t.raus, false, &umgebung);
     assert!(matches!(e.fehler, Some(Fehler::Fehlt(_))));
     assert!(e.geloescht.is_empty() && e.abgelegt.is_empty());
     assert!(!t.ziel().exists());
