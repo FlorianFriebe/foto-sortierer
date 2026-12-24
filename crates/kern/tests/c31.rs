@@ -70,10 +70,7 @@ impl Test {
     /// Alles, was eine Bearbeitung ändern kann. Die Zeit läuft immer weiter.
     fn stand(&self) -> (HashMap<FotoId, FotoStand>, Vec<Schritt>) {
         let a = self.a();
-        (
-            a.fotos.clone().into_iter().collect(),
-            a.verlauf.clone().into(),
-        )
+        (a.fotos.clone().into_iter().collect(), a.verlauf.clone())
     }
 
     fn zeigen(&mut self, ordner: &str, n: u32) {
@@ -110,7 +107,7 @@ fn foto(ordner: &str, n: u32) -> FotoInfo {
 
 fn hinweise(auftraege: &[Auftrag]) -> Vec<&Hinweis> {
     let nur = |a| match a {
-        &Auftrag::Hinweis(ref h) => Some(h),
+        Auftrag::Hinweis(h) => Some(h),
         _ => None,
     };
     auftraege.iter().filter_map(nur).collect()
