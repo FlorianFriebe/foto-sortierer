@@ -442,6 +442,29 @@ fn oeffnen_und_weiterblaettern_nehmen_die_tastatur_nicht() {
     assert_eq!(feld(&p), TextTeil::Notiz);
 }
 
+/// Wischen entscheidet auch, während getippt wird. Danach heißen → und ← wieder Ja und Nein, und
+/// nichts landet unbemerkt im Ort des Ordners.
+#[test]
+fn das_naechste_foto_nimmt_dem_feld_die_tastatur() {
+    for (teil, chip) in [("text-ort", "chip:ort"), ("text-notiz", "chip:notiz")] {
+        let mut p = offen();
+        klick(&mut p, chip);
+        assert!(hat_tastatur(&p, teil), "{teil}");
+        let ordner = ordner_von(&p, &p.aktuell()).pfad.clone();
+        let naechstes = foto(8).id;
+        assert_eq!(ordner_von(&p, &naechstes).pfad, ordner, "selber Ordner");
+        p.tun(Befehl::FotoZeigen(naechstes.clone()));
+        warten(&mut p);
+        assert!(!hat_tastatur(&p, teil), "{teil}");
+        let vorher = ordner_von(&p, &naechstes).ort.clone();
+        schreiben(&mut p, "q");
+        assert_eq!(ordner_von(&p, &naechstes).ort, vorher);
+        druecken(&mut p, Key::ArrowRight);
+        let ja = kern::auswahl::Entscheidung::Ja;
+        assert_eq!(p.auswahl().entscheidung(&naechstes), Some(ja), "{teil}");
+    }
+}
+
 // ---- Hintergrund ----
 
 #[test]

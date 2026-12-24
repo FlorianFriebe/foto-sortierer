@@ -1,7 +1,7 @@
 //! Zuschnitt, Drehung, Horizont, Hilfslinien.
 
 use super::{Lauf, entfernen};
-use crate::auswahl::{Bearbeitung, Lage, Licht, LinienArt, begrenzt};
+use crate::auswahl::{Auswahl, Bearbeitung, Lage, Licht, LinienArt, begrenzt};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::einstellungen::{FORMATE, form_gueltig};
 use crate::verlauf::Schritt;
@@ -158,21 +158,40 @@ impl Lauf<'_> {
         self.hinweis(Hinweis::Begradigt(zehntel));
     }
 
+    /// Beim Anpassen das Licht, sonst Drehung und Ausschnitt, in einem Schritt, der sich
+    /// zurücknehmen lässt.
     pub(super) fn werte_zuruecksetzen(&mut self) {
-        if self.z.werkzeug == Some(Werkzeug::Anpassen) {
-            return self.bearbeiten(|b| b.licht = Licht::default());
-        }
-        let Some(foto) = self.aktuell() else {
+        let Some((foto, a)) = self.aktuell().zip(self.z.aktiv()) else {
             return;
         };
+        let eigene = |a: &Auswahl| a.fotos.get(&foto).and_then(|f| f.bearbeitung.clone());
+        let (vorher, phase) = (eigene(a), a.phase);
+        let licht = self.z.werkzeug == Some(Werkzeug::Anpassen);
         let lage = self.z.anfangslage(&foto);
         self.bearbeiten(|b| {
+            if licht {
+                b.licht = Licht::default();
+                return;
+            }
             b.drehung = 0;
             b.begradigen = 0.0;
             b.lage = lage;
             b.form = None;
             b.zoom = 1.0;
             b.mitte = [0.5; 2];
+        });
+        let nachher = self.z.aktiv().and_then(eigene);
+        let Some(nachher) = nachher.filter(|b| vorher.as_ref() != Some(b)) else {
+            return;
+        };
+        self.auswahl(|a| {
+            a.verlauf.push(Schritt::Zurueckgesetzt {
+                foto,
+                vorher,
+                nachher,
+                licht,
+                phase,
+            });
         });
     }
 }

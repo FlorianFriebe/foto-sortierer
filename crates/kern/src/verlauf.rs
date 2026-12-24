@@ -43,6 +43,14 @@ pub enum Schritt {
         nachher: Bearbeitung,
         phase: Phase,
     },
+    /// Mit 0 oder Knopf zurückgesetzt, `licht` beim Anpassen, sonst Drehung und Ausschnitt
+    Zurueckgesetzt {
+        foto: FotoId,
+        vorher: Option<Bearbeitung>,
+        nachher: Bearbeitung,
+        licht: bool,
+        phase: Phase,
+    },
 }
 
 impl Schritt {
@@ -50,7 +58,7 @@ impl Schritt {
     pub(crate) fn kennungen(&mut self, tun: &mut dyn FnMut(&mut FotoId)) {
         match self {
             Self::Entschieden { vorher, .. } => tun(&mut vorher.foto),
-            Self::Begradigt { foto, .. } => tun(foto),
+            Self::Begradigt { foto, .. } | Self::Zurueckgesetzt { foto, .. } => tun(foto),
             Self::Gruppe(schritte) => schritte.iter_mut().for_each(|s| s.kennungen(tun)),
             Self::Entfernt { vorher } | Self::OrdnerZurueck { vorher, .. } => {
                 vorher.iter_mut().for_each(|v| tun(&mut v.foto));
@@ -130,6 +138,23 @@ fn ohne_uebertragenes(
     (!war_leer || b != unberuehrt).then_some(b)
 }
 
+/// Stellt her, was das Zurücksetzen genommen hat. Alles andere bleibt, wie es inzwischen ist.
+fn ohne_zuruecksetzen(b: &mut Bearbeitung, alt: Option<Bearbeitung>, licht: bool) {
+    let alt = alt.unwrap_or_else(|| Bearbeitung {
+        zuschnitt_offen: true,
+        ..Bearbeitung::default()
+    });
+    if licht {
+        b.licht = alt.licht;
+        return;
+    }
+    // Der Rand gehört nicht dazu
+    let rand = b.rand;
+    b.drehung = alt.drehung;
+    b.zuschnitt_von(&alt);
+    b.rand = rand;
+}
+
 /// Nimmt einen Schritt zurück. Liefert das Foto, das danach zu zeigen ist.
 fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
     match schritt {
@@ -175,6 +200,22 @@ fn zuruecknehmen(auswahl: &mut Auswahl, schritt: Schritt) -> Option<FotoId> {
                 Some(b) if *b != nachher => {
                     b.begradigen = vorher.map_or(0.0, |v| v.begradigen);
                 }
+                b => *b = vorher,
+            }
+            auswahl.aufraeumen(&foto);
+            auswahl.phase = phase;
+            Some(foto)
+        }
+        Schritt::Zurueckgesetzt {
+            foto,
+            vorher,
+            nachher,
+            licht,
+            phase,
+        } => {
+            let stand = auswahl.fotos.entry(foto.clone()).or_default();
+            match &mut stand.bearbeitung {
+                Some(b) if *b != nachher => ohne_zuruecksetzen(b, vorher, licht),
                 b => *b = vorher,
             }
             auswahl.aufraeumen(&foto);

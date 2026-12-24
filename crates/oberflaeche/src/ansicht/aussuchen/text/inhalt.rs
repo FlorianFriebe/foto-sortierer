@@ -82,9 +82,8 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         pos2(spalte.left(), oben.bottom() + LUECKE),
         vec2(spalte.width(), FELD),
     );
-    gehoert_noch_dazu(ui.ctx(), NOTIZ, foto.als_text());
-    if let Some(ordner) = ordner(z, foto) {
-        gehoert_noch_dazu(ui.ctx(), ORT, &ordner.pfad);
+    for feld in [NOTIZ, ORT] {
+        gehoert_zum_foto(ui.ctx(), feld, foto);
     }
     gleich_tippen(ui.ctx(), foto, gezeigt, text.an && text.hat(gezeigt));
     gehaltene_schlucken(ui.ctx());
@@ -95,13 +94,14 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     });
 }
 
+/// Beim nächsten Foto gibt das Feld die Tastatur ab, sonst entschieden → und ← dort nichts. Und
 /// Strg+Z soll nicht zurückholen, was zu einem anderen Foto oder Ordner gehört.
-fn gehoert_noch_dazu(ctx: &Context, feld: &str, wozu: &str) {
-    let merker = id(feld).with("wozu");
-    let zuletzt: Option<String> = ctx.data(|d| d.get_temp(merker));
-    if zuletzt.as_deref() != Some(wozu) {
+fn gehoert_zum_foto(ctx: &Context, feld: &str, foto: &FotoId) {
+    let merker = id(feld).with("foto");
+    let zuletzt: Option<FotoId> = ctx.data(|d| d.get_temp(merker));
+    if zuletzt.as_ref() != Some(foto) {
         feld_vergessen(ctx, feld);
-        ctx.data_mut(|d| d.insert_temp(merker, wozu.to_owned()));
+        ctx.data_mut(|d| d.insert_temp(merker, foto.clone()));
     }
 }
 
