@@ -104,6 +104,8 @@ const GRUPPEN: [(&str, &[Aktion]); 5] = {
 struct Stand {
     /// Wann sie zuletzt gezeichnet wurde. War sie weg, beginnt sie wieder mit der Übersicht.
     bild: u64,
+    /// Sie verblasst gerade, weil die Einstellungen zugehen.
+    zu: bool,
     aendern: bool,
     /// eben erst umgeschaltet
     frisch: bool,
@@ -118,12 +120,15 @@ impl Stand {
         Id::unique("einstellungen::tasten")
     }
 
-    fn holen(ctx: &Context) -> Self {
-        let bild = ctx.cumulative_pass_nr();
-        let stand: Self = ctx.data(|d| d.get_temp(Self::platz())).unwrap_or_default();
-        let zu_sehen = stand.bild + 1 >= bild;
+    fn holen(ui: &Ui) -> Self {
+        let bild = ui.ctx().cumulative_pass_nr();
+        let stand: Self = ui.data(|d| d.get_temp(Self::platz())).unwrap_or_default();
+        let zu = !ui.is_enabled();
+        // Wer sie gleich wieder öffnet, während sie noch verblasst, beginnt auch neu
+        let zu_sehen = stand.bild + 1 >= bild && (zu || !stand.zu);
         Self {
             bild,
+            zu,
             ..if zu_sehen { stand } else { Self::default() }
         }
     }
@@ -159,7 +164,7 @@ fn feldname(aktion: Aktion, platz: usize) -> String {
 /// Platz: rechts neben der Navigation, rollt.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let ctx = ui.ctx().clone();
-    let mut stand = Stand::holen(&ctx);
+    let mut stand = Stand::holen(ui);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     if stand.aendern {
         aendern(ui, blatt, &mut stand);
