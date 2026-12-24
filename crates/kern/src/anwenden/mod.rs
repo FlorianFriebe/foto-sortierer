@@ -463,11 +463,14 @@ impl Lauf<'_> {
             | Befehl::DatumsformatSetzen(..)
             | Befehl::NotizSetzen(..)
             | Befehl::StilSetzen(..)
+            | Befehl::StilAnwenden(..)
             | Befehl::StilMerken(..)
+            | Befehl::StilUmbenennen(..)
             | Befehl::StilEntfernen(..)
             | Befehl::StilFuerOrdner(..)
             | Befehl::StilAusgeben(..)
             | Befehl::StilEinlesen
+            | Befehl::StilEingelesen(..)
             | Befehl::TextplatzSetzen(..)
             | Befehl::FarbeMerken(..) => self.befehl_text(befehl),
             Befehl::FilterSetzen(..)

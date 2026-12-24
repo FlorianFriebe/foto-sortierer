@@ -2,7 +2,10 @@
 
 use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, Vec2, Widget, WidgetInfo, pos2, vec2};
 
-use super::{Bild, Schrift, Stand, Untergrund, fokusring, id, maler_auf, mit_hinweis, taster};
+use super::{
+    Bild, Schrift, Stand, Untergrund, fokusring, id, liste::zu_sehen, maler_auf, mit_hinweis,
+    taster,
+};
 use crate::{
     Aussehen,
     bewegung::{Uebergang, bewegt},
@@ -303,6 +306,7 @@ pub struct Schalter<'a> {
     an: &'a mut bool,
     nur: bool,
     symbol: Option<Symbol>,
+    rollt: bool,
 }
 
 impl<'a> Schalter<'a> {
@@ -313,12 +317,20 @@ impl<'a> Schalter<'a> {
             an,
             nur: false,
             symbol: None,
+            rollt: false,
         }
     }
 
     /// Symbol vor dem Text.
     pub fn symbol(mut self, symbol: Symbol) -> Self {
         self.symbol = Some(symbol);
+        self
+    }
+
+    /// Steht in einer Liste, die rollt. Ganz aus dem Blick wird er nicht gezeichnet, bleibt aber mit
+    /// der Tastatur zu erreichen.
+    pub(crate) fn rollt(mut self) -> Self {
+        self.rollt = true;
         self
     }
 
@@ -345,6 +357,9 @@ impl Widget for Schalter<'_> {
         if antwort.clicked() {
             *self.an = !*self.an;
             antwort.mark_changed();
+        }
+        if self.rollt && !zu_sehen(ui, lage) {
+            return antwort;
         }
         let an = *self.an;
         let stand = Stand::von(ui.ctx(), &antwort);

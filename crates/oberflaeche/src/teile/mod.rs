@@ -16,6 +16,7 @@ mod umschaltung;
 
 pub use anzeige::{Faecher, Fortschritt, KleinesBild, Ring};
 pub use entscheiden::Entscheidungsknopf;
+pub(crate) use feld::alles_markieren;
 pub use feld::{Textfeld, Zahlenfeld};
 pub use fertig::{FertigesBild, Sicht};
 pub use karte::Auswahlkarte;
@@ -38,12 +39,14 @@ use egui::{
     vec2,
 };
 
+use kern::auswahl::Schriftart;
+
 use crate::{
     Aussehen,
     bewegung::{Uebergang, bewegt},
     farben::{Farben, rund},
     kennung::{self, Merkmal, kennung, melden},
-    schrift::{Schnitt, schmale_ziffern, schrift},
+    schrift::{Schnitt, fotoschrift, grundlinie, schmale_ziffern, schrift},
     symbole::{Symbol, Zeilen, symbol, zeilen},
 };
 
@@ -195,11 +198,10 @@ pub(crate) struct Schrift {
     zeile: f32,
     /// zusätzlicher Abstand zwischen Buchstaben im Verhältnis zur Größe
     sperrung: f32,
+    /// Schrift vom Foto statt der des Programms
+    art: Schriftart,
     schmale_ziffern: bool,
 }
-
-/// So weit liegt die Grundlinie von Inter unter der Mitte der Zeile, im Verhältnis zur Größe.
-const GRUNDLINIE: f32 = (0.96875 - 0.2412) / 2.0;
 
 impl Schrift {
     pub(crate) fn neu(groesse: f32, schnitt: Schnitt, farbe: Color32) -> Self {
@@ -209,8 +211,14 @@ impl Schrift {
             farbe,
             zeile: 1.45,
             sperrung: 0.0,
+            art: Schriftart::Klar,
             schmale_ziffern: false,
         }
+    }
+
+    /// In einer Schrift, die es für den Text auf dem Foto gibt.
+    pub(crate) fn in_art(self, art: Schriftart) -> Self {
+        Self { art, ..self }
     }
 
     pub(crate) fn zeile_hoch(self, zeile: f32) -> Self {
@@ -236,15 +244,17 @@ impl Schrift {
     }
 
     fn format(self) -> TextFormat {
-        let schrift = if self.schmale_ziffern {
+        let schriftart = if self.schmale_ziffern {
             schmale_ziffern(self.groesse)
-        } else {
+        } else if self.art == Schriftart::Klar {
             schrift(self.groesse, self.schnitt)
+        } else {
+            fotoschrift(self.groesse, self.art)
         };
         TextFormat {
             line_height: Some(self.hoehe()),
             extra_letter_spacing: self.sperrung * self.groesse,
-            ..TextFormat::simple(schrift, self.farbe)
+            ..TextFormat::simple(schriftart, self.farbe)
         }
     }
 
@@ -303,9 +313,9 @@ impl Schrift {
             .rows
             .first()
             .and_then(|reihe| Some(reihe.pos.y + reihe.glyphs.first()?.pos.y));
-        erste.map_or(0.0, |grundlinie| {
-            let soll = oben + self.hoehe() / 2.0 + GRUNDLINIE * self.groesse;
-            runden(soll) - runden(grundlinie) - oben
+        erste.map_or(0.0, |ist| {
+            let soll = oben + self.hoehe() / 2.0 + grundlinie(self.art) * self.groesse;
+            runden(soll) - runden(ist) - oben
         })
     }
 

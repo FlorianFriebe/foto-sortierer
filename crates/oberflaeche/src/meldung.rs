@@ -63,6 +63,7 @@ impl From<Hinweis> for Inhalt {
         let haken = Bild::Voll(Symbol::Haken);
         let ordner = Bild::Symbol(Symbol::OrdnerOffen);
         let kopie = Bild::Voll(Symbol::Kopie);
+        let schrift = Bild::Symbol(Symbol::Text);
         let warnung = Bild::Voll(Symbol::Warnung);
         let (bild, text, ruecknehmbar) = match hinweis {
             Hinweis::Pausiert(name) => (
@@ -246,6 +247,27 @@ impl From<Hinweis> for Inhalt {
             }
             Hinweis::SchonGerade => (haken, "Das Foto ist schon gerade.".into(), false),
             Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
+            Hinweis::StilUebernommen(name) => {
+                (schrift, format!("Stil „{name}“ übernommen."), false)
+            }
+            Hinweis::StilUmbenannt(name) => (schrift, format!("Er heißt jetzt „{name}“."), false),
+            Hinweis::StilEntfernt(name) => (schrift, format!("„{name}“ ist gelöscht."), false),
+            Hinweis::StilAusgegeben(name) => (
+                schrift,
+                format!("„{name}“ liegt jetzt als Datei da."),
+                false,
+            ),
+            Hinweis::OrdnerStil {
+                ordner,
+                eigener: true,
+            } => {
+                let text = format!("Dieser Stil gilt jetzt nur für „{ordner}“.");
+                (schrift, text, false)
+            }
+            Hinweis::OrdnerStil { ordner, .. } => {
+                let text = format!("„{ordner}“ hat wieder denselben Stil wie die anderen Ordner.");
+                (schrift, text, false)
+            }
             Hinweis::RahmenEntfernt(name) => (
                 Bild::Symbol(Symbol::Rahmen),
                 format!("„{name}“ ist entfernt."),

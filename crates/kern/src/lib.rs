@@ -10,6 +10,7 @@ pub mod groesse;
 pub mod gruppen;
 pub mod namen;
 pub mod rahmen;
+pub mod textstil;
 pub mod uebergabe;
 pub mod umzug;
 pub mod verlauf;
