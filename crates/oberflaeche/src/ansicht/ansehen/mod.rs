@@ -106,6 +106,8 @@ struct Merk {
     gleiten: Option<Gleiten>,
     /// Bild, auf dem die Tastatur liegt. Es wird auch gezeichnet, wenn es weggerollt ist.
     wahl: Option<FotoId>,
+    /// Bild, das gleich ganz zu sehen sein soll
+    rollen: Option<FotoId>,
     aus_dem_stapel: bool,
 }
 
@@ -179,7 +181,7 @@ impl Merk {
                 .eq(seite.bilder.iter().map(|b| &b.foto.id));
         if blatt.fluege.neu() || self.auswahl.as_ref() != Some(&auswahl.id) {
             self.gleiten = None;
-            self.wahl = None;
+            (self.wahl, self.rollen) = (None, None);
             self.aus_dem_stapel = blatt.fluege.neu() && self.fliegen(ctx, blatt, seite, ursprung);
         } else if !gleiche {
             let da: HashSet<_> = seite.bilder.iter().map(|b| &b.foto.id).collect();
@@ -293,6 +295,8 @@ impl Merk {
         }
         let sicht = fenster.expand2(vec2(0.0, VORAUS));
         let mut wahl = None;
+        let rollen = self.rollen.take();
+        let mut dorthin = None;
         let mut stelle_nr = 0;
         for (nr, bild) in seite.bilder.iter().enumerate() {
             let foto = &bild.foto.id;
@@ -326,7 +330,8 @@ impl Merk {
             if gewaehlt.fokus {
                 wahl = Some(nr);
             }
-            if gewaehlt.neu {
+            if gewaehlt.neu || rollen.as_ref() == Some(foto) {
+                let lage = bild.lage.translate(ursprung);
                 let platz = Rect::from_min_max(
                     pos2(lage.left(), lage.top() - OBEN - LUFT),
                     pos2(lage.right(), lage.bottom() + UNTEN),
@@ -340,17 +345,21 @@ impl Merk {
                 } else {
                     nr.checked_sub(1)
                 };
-                if let Some(danach) = danach {
-                    ctx.memory_mut(|m| m.request_focus(bild_id(&seite.bilder[danach].foto.id)));
-                }
+                dorthin = danach;
                 wahl = danach;
             }
         }
         if let Some(nr) = wahl
             && let Some(ziel) = pfeile(ui, seite, nr, fenster.height())
         {
-            ctx.memory_mut(|m| m.request_focus(bild_id(&seite.bilder[ziel].foto.id)));
+            dorthin = Some(ziel);
+        }
+        if let Some(ziel) = dorthin {
+            // egui meldet eine Wahl, die es erst nach dem Zeichnen erfährt, nicht als neu.
+            let foto = &seite.bilder[ziel].foto.id;
+            ctx.memory_mut(|m| m.request_focus(bild_id(foto)));
             ctx.request_repaint();
+            self.rollen = Some(foto.clone());
             wahl = Some(ziel);
         }
         self.wahl = wahl.map(|nr| seite.bilder[nr].foto.id.clone());
