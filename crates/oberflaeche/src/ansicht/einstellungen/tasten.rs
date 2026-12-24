@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// Spalte der Bedienteile und Abstand zum Text davor
-const SPALTE: f32 = 296.0;
+pub(in crate::ansicht) const SPALTE: f32 = 296.0;
 const LUFT: f32 = 24.0;
 /// Zwischen den beiden Plätzen einer Handlung
 const ZWISCHEN: f32 = 8.0;
@@ -283,7 +283,7 @@ fn eintrag(ui: &Ui, lage: Rect, titel: &str, aktionen: &[Aktion], einstellungen:
 
 /// Eine Zeile der Einstellungen: links der Text, rechts die Bedienteile in ihrer festen Spalte.
 /// `klein` steht unter dem Text und wird vorgelesen, sobald es sich ändert.
-fn zeile(
+pub(in crate::ansicht) fn zeile(
     ui: &mut Ui,
     titel: &str,
     schnitt: Schnitt,
