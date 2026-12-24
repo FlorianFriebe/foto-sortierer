@@ -67,12 +67,12 @@ fn fenster<'a, Z: 'a>(
         .build_ui_state(zeichnen, zustand)
 }
 
-fn mitte<Z>(fenster: &Harness<'_, Z>, teil: &str) -> Option<egui::Pos2> {
+fn lage<Z>(fenster: &Harness<'_, Z>, teil: &str) -> Option<egui::Rect> {
     let knoten = fenster
         .root()
         .children_recursive()
         .find(|k| k.accesskit_node().author_id() == Some(teil))?;
-    Some(knoten.rect().center())
+    Some(knoten.rect())
 }
 
 /// `false`, wenn es das Teil noch nicht gibt.
@@ -82,8 +82,13 @@ fn ausfuehren<Z>(fenster: &mut Harness<'_, Z>, handgriff: Handgriff) -> bool {
         Handgriff::Ziehen(teil, weg) => (teil, Some(Vec2::from(weg))),
         Handgriff::Zeigen(teil) => (teil, None),
     };
-    let Some(ort) = mitte(fenster, teil) else {
+    let Some(lage) = lage(fenster, teil) else {
         return false;
+    };
+    let ort = match weg {
+        // Dort setzt auch das Werkzeug an, das die Vorlage misst
+        Some(_) => lage.left_center() + Vec2::new(lage.width() * 0.35, 0.0),
+        None => lage.center(),
     };
     fenster.hover_at(ort);
     fenster.run();
@@ -522,7 +527,10 @@ fn kennung_steht_am_bauteil() {
     };
     let mut fenster = fenster(vec2(300.0, 200.0), "hell", zeichnen, beispiel::start());
     fenster.run();
-    assert_eq!(mitte(&fenster, "ja"), Some(pos2(83.0, 57.0)));
+    assert_eq!(
+        lage(&fenster, "ja").map(|l| l.center()),
+        Some(pos2(83.0, 57.0))
+    );
     let knoten = fenster.root().children_recursive();
     let namen: Vec<_> = knoten.filter_map(|k| k.accesskit_node().label()).collect();
     assert!(namen.contains(&"Behalten".to_owned()), "{namen:?}");
