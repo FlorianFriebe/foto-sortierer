@@ -3,30 +3,13 @@
 
 mod programm;
 
-use eframe::egui::{Key, Pos2, Rect, pos2};
-use image::RgbImage;
+use eframe::egui::{Key, Pos2, Rect};
 use kern::{
     auswahl::{Hintergrund, TextTeil},
     zustand::Werkzeug,
 };
 use oberflaeche::{ansicht::aussuchen::karte, kennung};
-use programm::{Test, nah};
-
-/// Wo sich zwei fertige Bilder deutlich unterscheiden, als Anteil des Bildes.
-fn unterschied(a: &RgbImage, b: &RgbImage) -> Rect {
-    assert_eq!(a.dimensions(), b.dimensions());
-    let mut wo = Rect::NOTHING;
-    for ((x, y, a), b) in a.enumerate_pixels().zip(b.pixels()) {
-        if a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 60) {
-            wo.extend_with(pos2(x as f32, y as f32));
-        }
-    }
-    let (b, h) = (a.width() as f32, a.height() as f32);
-    Rect::from_min_max(
-        pos2(wo.min.x / b, wo.min.y / h),
-        pos2(wo.max.x / b, wo.max.y / h),
-    )
-}
+use programm::{Test, nah, unterschied};
 
 /// Wo dieser Text auf dem Foto im Fenster steht, als Anteil des Bildes.
 fn auf_dem_foto(t: &Test, text: &str) -> Rect {
