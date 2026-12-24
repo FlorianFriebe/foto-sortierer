@@ -148,8 +148,8 @@ fn ohne_zuruecksetzen(b: &mut Bearbeitung, alt: Option<Bearbeitung>, licht: bool
         b.licht = alt.licht;
         return;
     }
-    // Der Rand gehört nicht dazu
-    let rand = b.rand;
+    // Der Rand gehört nicht dazu. Gilt gerade der Vorschlag, steht dort nur ein Platzhalter.
+    let rand = if b.zuschnitt_offen { alt.rand } else { b.rand };
     b.drehung = alt.drehung;
     b.zuschnitt_von(&alt);
     b.rand = rand;

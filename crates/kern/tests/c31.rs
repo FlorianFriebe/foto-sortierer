@@ -335,31 +335,71 @@ fn zuruecksetzen_an_einem_unberuehrten_foto_ist_kein_schritt() {
     assert!(t.a().verlauf.is_empty() && t.a().fotos.is_empty());
 }
 
-/// Zurückgenommen gilt wieder der schlaue Vorschlag, nicht seine Kopie.
+/// Vorher lag der Ausschnitt danach in der Mitte, und ein Gesicht oben war angeschnitten.
 #[test]
-fn zuruecknehmen_bringt_den_vorschlag_wieder() {
+fn zuruecksetzen_bringt_den_vorschlag_wieder() {
     let mut t = Test::neu();
     let info = mit_vorschlag("D:\\Meer", 0, (3000, 3000), [0.5, 0.2]);
     nachladen(&mut t, vec![info]);
     t.zeigen("D:\\Meer", 0);
-    assert_eq!(t.b("D:\\Meer", 0).mitte, [0.5, 0.2]);
+    let anfang = t.b("D:\\Meer", 0);
+    assert_eq!(anfang.mitte, [0.5, 0.2]);
     t.los(Befehl::Zuruecksetzen);
-    assert_eq!(t.b("D:\\Meer", 0).mitte, [0.5; 2]);
-    t.los(Befehl::Rueckgaengig);
-    assert_eq!(t.b("D:\\Meer", 0).mitte, [0.5, 0.2]);
-    assert!(t.a().fotos.is_empty(), "gilt wieder als unbearbeitet");
+    assert!(t.a().verlauf.is_empty(), "es gibt nichts zurückzusetzen");
 
-    // Auch wenn danach noch eine Notiz dazukam
+    zuschneiden(&mut t);
+    let eigenes = t.b("D:\\Meer", 0);
     t.los(Befehl::Zuruecksetzen);
-    t.los(Befehl::NotizSetzen("Oma".into()));
+    assert_eq!(t.b("D:\\Meer", 0), anfang);
+    // Kommt später ein anderer Vorschlag, gilt der. Es ist wieder wie am Anfang.
+    let info = mit_vorschlag("D:\\Meer", 0, (3000, 3000), [0.5, 0.3]);
+    nachladen(&mut t, vec![info]);
+    assert_eq!(t.b("D:\\Meer", 0).mitte, [0.5, 0.3]);
     t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.b("D:\\Meer", 0), eigenes);
+}
+
+/// Was behalten ist, bleibt, wie es zu sehen war, auch wenn noch ein anderer Vorschlag kommt.
+#[test]
+fn zurueckgesetztes_behaltenes_foto_haelt_seinen_vorschlag_fest() {
+    let mut t = Test::neu();
+    let info = |mitte| mit_vorschlag("D:\\Meer", 0, (3000, 3000), mitte);
+    nachladen(&mut t, vec![info([0.5, 0.2])]);
+    t.zeigen("D:\\Meer", 0);
+    zuschneiden(&mut t);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.zeigen("D:\\Meer", 0);
+    let vorher = t.stand();
+    assert_eq!(abgleiche(&t.los(Befehl::Zuruecksetzen)), 1);
+    assert_eq!(t.b("D:\\Meer", 0).mitte, [0.5, 0.2]);
+    nachladen(&mut t, vec![info([0.5, 0.3])]);
+    t.los(Befehl::RandFuerNeue(Rand::Schwarz));
     let b = t.b("D:\\Meer", 0);
-    assert_eq!((b.mitte, b.notiz.as_str()), ([0.5, 0.2], "Oma"));
+    assert_eq!((b.mitte, b.rand), ([0.5, 0.2], Rand::default()));
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.stand(), vorher);
+}
+
+/// Der eigene Rand gehört wie im Prototyp nicht dazu. Der Vorschlag gilt trotzdem.
+#[test]
+fn zuruecksetzen_laesst_den_eigenen_rand() {
+    let mut t = Test::neu();
+    let info = mit_vorschlag("D:\\Meer", 0, (3000, 3000), [0.5, 0.2]);
+    nachladen(&mut t, vec![info]);
+    t.zeigen("D:\\Meer", 0);
+    t.los(Befehl::GanzUmschalten);
+    t.los(Befehl::RandSetzen(Rand::Schwarz));
+    t.los(Befehl::MitteSetzen([0.9; 2]));
+    t.los(Befehl::Zuruecksetzen);
+    let b = t.b("D:\\Meer", 0);
+    let soll = (Lage::Quer, [0.5, 0.2], Rand::Schwarz);
+    assert_eq!((b.lage, b.mitte, b.rand), soll);
 }
 
 #[test]
 fn was_nach_dem_zuruecksetzen_kam_bleibt() {
     let mut t = Test::neu();
+    t.los(Befehl::RandFuerNeue(Rand::Schwarz));
     t.zeigen("D:\\Meer", 1);
     zuschneiden(&mut t);
     let alt = t.b("D:\\Meer", 1);
