@@ -74,7 +74,7 @@ impl Lauf<'_> {
                 grad: Some(grad),
             } => {
                 if self.aktuell() == Some(foto) {
-                    self.begradigen(grad);
+                    self.gerade_richten(|_| grad);
                 }
             }
             Meldung::Abgelegt {

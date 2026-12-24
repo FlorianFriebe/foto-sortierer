@@ -37,6 +37,7 @@ use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
 use aehnlich::Aehnlich;
 use lesen::Neueste;
 use schlange::{Arbeit, Faeden, Schlange, Stufe, kopf};
+pub use schreiber::Exportlauf;
 use schreiber::{Abgleich, Post, Schreiber};
 use werkstatt::Werkstatt;
 
@@ -414,6 +415,16 @@ impl Arbeiter {
         self.post.gleicht_ab(id)
     }
 
+    /// Hält den Zielordner fest, solange daraus kopiert wird. Siehe [`Exportlauf`].
+    pub fn export_beginnen(&self, id: &AuswahlId) -> Option<Exportlauf> {
+        self.post.export_beginnen(id)
+    }
+
+    /// Hört nach dem Bild auf, das gerade kopiert wird.
+    pub fn export_abbrechen(&self) {
+        self.post.export_abbrechen();
+    }
+
     /// Hat das Ablegen fertiger Bilder zuletzt nicht geklappt?
     pub fn gestoert(&self) -> bool {
         !self.gescheitert.is_empty()
@@ -462,7 +473,7 @@ impl Arbeiter {
     }
 
     /// Sichert alles und legt fertige Bilder noch ab, solange die Frist reicht. Was dann fehlt,
-    /// holt der nächste Start nach. Scheiterndes Sichern wird bis zum Fristende wiederholt und
+    /// holt der nächste Start nach. Ein Export bringt nur das Bild in Arbeit zu Ende. Scheiterndes Sichern wird bis zum Fristende wiederholt und
     /// gemeldet, damit kein Stand still verloren geht.
     pub fn beenden(
         mut self,
@@ -482,6 +493,7 @@ impl Arbeiter {
             self.abgleichen(z, &id, true);
         }
         self.schlange.beenden();
+        self.post.export_abbrechen();
         self.post.eilen();
         let mut versuche = Versuche::default();
         loop {

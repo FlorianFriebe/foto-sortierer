@@ -1,11 +1,12 @@
 """Erzeugt die Schriften der Oberfläche in crates/oberflaeche/schriften.
 
 Aufruf: python tools/schriften.py <Ordner von Inter 4.1> <Ordner von @phosphor-icons/web 2.1.1>
-Braucht fonttools. Quellen:
-  https://github.com/rsms/inter/releases/tag/v4.1
-  https://www.npmjs.com/package/@phosphor-icons/web
+Braucht fonttools. Quellen und Lizenzen, die Texte liegen danach neben den Schriften:
+  Inter 4.1, SIL Open Font License 1.1: https://github.com/rsms/inter/releases/tag/v4.1
+  Phosphor 2.1.1, MIT: https://www.npmjs.com/package/@phosphor-icons/web
 
-Inter bekommt gleich breite Ziffern als Vorgabe. Phosphor behält nur die Zeichen, die
+Inter bekommt gleich breite Ziffern als Vorgabe. Inter-Medium-Ziffern enthält nur Ziffern, die
+verschieden breit sind, für kurze Beschriftungen wie „16:9“. Phosphor behält nur die Zeichen, die
 crates/oberflaeche/src/symbole.rs nennt. Ein neues Symbol: dort eintragen, hier neu erzeugen.
 """
 
@@ -48,6 +49,12 @@ def inter(quelle, schnitt):
     schrift.save(ZIEL / f"Inter-{schnitt}.ttf")
 
 
+def ziffern(quelle, schnitt):
+    schrift = TTFont(quelle / f"extras/ttf/Inter-{schnitt}.ttf")
+    sparen(schrift, [ord(z) for z in "0123456789:,"], ["kern"])
+    schrift.save(ZIEL / f"Inter-{schnitt}-Ziffern.ttf")
+
+
 def phosphor(quelle, schnitt, namen):
     ordner = quelle / "src" / schnitt.lower()
     codes = {}
@@ -71,6 +78,7 @@ def main():
     ZIEL.mkdir(exist_ok=True)
     for schnitt in ("Regular", "Medium", "SemiBold"):
         inter(quelle_inter, schnitt)
+    ziffern(quelle_inter, "Medium")
     text = (WURZEL / "src/symbole.rs").read_text(encoding="utf-8")
     namen = {n: int(c, 16) for c, n in re.findall(r"'\\u\{(\w+)\}',\s*// ([a-z-]+)", text)}
     assert namen, "keine Symbole gefunden"

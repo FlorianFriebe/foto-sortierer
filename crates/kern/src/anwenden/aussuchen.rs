@@ -211,10 +211,15 @@ impl Lauf<'_> {
             Some(Schritt::Entfernt { vorher }) => Some(vorher.len()),
             _ => None,
         };
+        let begradigt = matches!(letzter, Some(Schritt::Begradigt { .. }));
         let mut foto = None;
         self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
         if let Some(anzahl) = entfernt {
             self.hinweis(Hinweis::WiederDa(anzahl));
+        }
+        if begradigt && foto == self.aktuell() {
+            // Es liegt schon da, Werkzeug und Ansicht bleiben
+            foto = None;
         }
         match (self.z.ansicht, foto) {
             (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {

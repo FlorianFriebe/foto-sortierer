@@ -66,6 +66,29 @@ struct Merker {
     vorsorglich: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
 }
 
+/// Ein Export kopiert fertige Bilder dieser Auswahl.
+struct Kopierend {
+    auswahl: AuswahlId,
+    abbrechen: bool,
+}
+
+/// Solange es das gibt, bleibt der Zielordner der Auswahl, wie er ist: Ihr Abgleich wartet, sonst
+/// gehörte ein Dateiname mitten im Export plötzlich zu einem anderen Bild.
+pub struct Exportlauf(Arc<Post>);
+
+impl Exportlauf {
+    /// `false`, sobald nach dem Bild in Arbeit Schluss sein soll.
+    pub fn weiter(&self) -> bool {
+        self.0.fach().export.as_ref().is_some_and(|e| !e.abbrechen)
+    }
+}
+
+impl Drop for Exportlauf {
+    fn drop(&mut self) {
+        self.0.mit(|f| f.export = None);
+    }
+}
+
 enum Posten {
     Einstellungen(Box<Einstellungen>),
     Auswahl(Box<Auswahl>),
@@ -87,6 +110,7 @@ struct Fach {
     ziel_arbeitet: bool,
     /// Diese Auswahl wird gerade abgeglichen.
     gleicht_ab: Option<AuswahlId>,
+    export: Option<Kopierend>,
     /// nicht mehr warten, das Programm endet gleich
     eilig: bool,
     /// laufenden Abgleich nach den Bildern in Arbeit beenden
@@ -149,6 +173,7 @@ impl Fach {
             let frueheste = self
                 .abgleiche
                 .iter()
+                .filter(|(id, _)| self.export.as_ref().is_none_or(|e| e.auswahl != **id))
                 .min_by_key(|(_, w)| w.ab)
                 .map(|(id, w)| (id.clone(), w.ab));
             if let Some((id, ab)) = frueheste {
@@ -240,6 +265,30 @@ impl Post {
         });
     }
 
+    /// Hält den Zielordner dieser Auswahl für einen Export fest. `None`, solange dort noch etwas
+    /// entsteht oder schon ein Export läuft.
+    pub fn export_beginnen(self: &Arc<Self>, id: &AuswahlId) -> Option<Exportlauf> {
+        let mut f = self.fach();
+        let belegt = f.abgleiche.contains_key(id) || f.gleicht_ab.as_ref() == Some(id);
+        if belegt || f.export.is_some() {
+            return None;
+        }
+        f.export = Some(Kopierend {
+            auswahl: id.clone(),
+            abbrechen: false,
+        });
+        Some(Exportlauf(self.clone()))
+    }
+
+    /// Der Export hört nach dem Bild auf, das gerade kopiert wird.
+    pub fn export_abbrechen(&self) {
+        self.mit(|f| {
+            if let Some(export) = &mut f.export {
+                export.abbrechen = true;
+            }
+        });
+    }
+
     pub fn eilen(&self) {
         self.mit(|f| f.eilig = true);
     }
@@ -264,6 +313,7 @@ impl Post {
         let f = self.fach();
         f.stand_leer()
             && !f.ziel_arbeitet
+            && f.export.is_none()
             && (f.abbrechen || f.abgleiche.is_empty())
             && f.kopien.is_empty()
     }

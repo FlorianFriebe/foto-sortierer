@@ -8,7 +8,11 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::mpsc::{Receiver, channel},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{Receiver, Sender, channel},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -267,7 +271,7 @@ impl Test {
         });
         ausgabe.textures_delta.clear();
         if self.vorerst {
-            let (erlaubt, hinweise) = vorerst::gebaut(&self.z, befehle);
+            let (erlaubt, hinweise) = vorerst::gebaut(befehle);
             self.hinweise.extend(hinweise);
             befehle = erlaubt;
         }
@@ -276,6 +280,23 @@ impl Test {
         }
         self.anzeige
             .nachliefern(&self.ctx, &self.z, &mut self.arbeiter, &mut self.bilder);
+    }
+
+    /// Ab jetzt bleibt der Export stehen, sobald so viele Bilder kopiert sind. Weiter geht es mit
+    /// einer Nachricht an den Rückgabewert.
+    pub fn export_anhalten(&mut self, nach: usize) -> Sender<()> {
+        let (auf, zu) = channel();
+        let (zu, rufe) = (Mutex::new(zu), AtomicUsize::new(0));
+        let ctx = Context::default();
+        // Der Export meldet, dass er bereit ist, dass er beginnt, und dann jedes Bild.
+        ctx.set_repaint_observer(move |_| {
+            if rufe.fetch_add(1, Ordering::SeqCst) == nach + 1 {
+                let _ = zu.lock().unwrap().recv();
+            }
+        });
+        let (sender, zurueck) = channel();
+        (self.rueckweg, self.zurueck) = (Rueckweg::neu(sender, ctx), zurueck);
+        auf
     }
 
     pub fn warten(&mut self) {

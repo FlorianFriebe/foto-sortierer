@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use kern::namen::eindeutig;
 
@@ -18,6 +19,8 @@ pub struct Export<'a> {
     pub nach: &'a Path,
     /// Freier Platz in Bytes, `None` wenn unbekannt
     pub frei: &'a dyn Fn(&Path) -> Option<u64>,
+    /// Gibt einer Datei einen neuen Namen, ersetzt dabei aber nie eine andere
+    pub umbenennen: &'a dyn Fn(&Path, &Path) -> io::Result<()>,
     /// `false` hört vor dem nächsten Bild auf
     pub weiter: &'a dyn Fn() -> bool,
     /// So viele Bilder sind durch
@@ -107,7 +110,7 @@ pub fn exportieren(dateien: &[Option<String>], e: &Export<'_>) -> Ergebnis {
         // Erst ganz lesen: Fehlt das Bild, entsteht am anderen Ort auch nichts.
         match quelle.and_then(|q| Some((fs::read(&q).ok()?, q))) {
             None => ergebnis.fehlend += 1,
-            Some((inhalt, quelle)) => match kopieren(&inhalt, &quelle, e.nach, &mut belegt) {
+            Some((inhalt, quelle)) => match kopieren(&inhalt, &quelle, e, &mut belegt) {
                 Ok(()) => ergebnis.kopiert += 1,
                 Err(fehler) => {
                     ergebnis.fehler = Some(Fehler::beim_schreiben(e.nach, fehler));
@@ -133,34 +136,62 @@ fn pruefen(e: &Export<'_>) -> Result<(), Fehler> {
     probe::pruefen(e.nach, e.frei).map_err(|f| Fehler::aus(e.nach, f))
 }
 
+/// Das Bild bekommt seinen Namen erst, wenn es ganz da ist. Endet das Programm mittendrin oder ist
+/// der Stick weg, bleibt höchstens eine Arbeitsdatei, nie ein halbes Bild unter seinem Namen.
+///
 /// `belegt` sind Namen, die sich nicht anlegen ließen, obwohl nichts zu sehen war.
 fn kopieren(
     inhalt: &[u8],
     quelle: &Path,
-    nach: &Path,
+    e: &Export<'_>,
     belegt: &mut HashSet<String>,
 ) -> io::Result<()> {
     let teil = |t: Option<&OsStr>| t.map(|t| t.to_string_lossy().into_owned());
     let stamm = teil(quelle.file_stem()).unwrap_or_else(|| "Bild".into());
     let endung = teil(quelle.extension()).unwrap_or_else(|| "jpg".into());
+    let (teil, datei) = beginnen(e.nach)?;
+    let fertig = fuellen(datei, inhalt, quelle).and_then(|()| {
+        loop {
+            let name = eindeutig(&stamm, |name| {
+                let datei = format!("{name}.{endung}");
+                belegt.contains(&datei) || e.nach.join(datei).symlink_metadata().is_ok()
+            });
+            let name = format!("{name}.{endung}");
+            match benennen(&teil, &e.nach.join(&name), e) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => belegt.insert(name),
+                ergebnis => return ergebnis,
+            };
+        }
+    });
+    fertig.inspect_err(|_| {
+        // Eben erst angelegt, also sicher unsere.
+        let _ = fs::remove_file(&teil);
+    })
+}
+
+/// Legt eine neue Arbeitsdatei an. Was nach einem Absturz noch daliegt, bleibt unberührt.
+fn beginnen(ordner: &Path) -> io::Result<(PathBuf, File)> {
+    let mut nr = 1_u64;
     loop {
-        let name = eindeutig(&stamm, |name| {
-            let datei = format!("{name}.{endung}");
-            belegt.contains(&datei) || nach.join(datei).symlink_metadata().is_ok()
-        });
-        let name = format!("{name}.{endung}");
-        let ort = nach.join(&name);
-        let datei = match File::create_new(&ort) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                belegt.insert(name);
-                continue;
+        let ort = ordner.join(format!(".foto-sortierer-{nr}.teil"));
+        match File::create_new(&ort) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => nr += 1,
+            ergebnis => return ergebnis.map(|datei| (ort, datei)),
+        }
+    }
+}
+
+/// Virenscanner halten frisch geschriebene Dateien manchmal kurz fest.
+fn benennen(von: &Path, nach: &Path, e: &Export<'_>) -> io::Result<()> {
+    let mut versuche = 0;
+    loop {
+        match (e.umbenennen)(von, nach) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists && versuche < 5 => {
+                versuche += 1;
+                std::thread::sleep(Duration::from_millis(20 * versuche));
             }
-            ergebnis => ergebnis?,
-        };
-        return fuellen(datei, inhalt, quelle).inspect_err(|_| {
-            // Eben erst angelegt, also sicher unsere. Ein halbes Bild soll nicht liegen bleiben.
-            let _ = fs::remove_file(&ort);
-        });
+            ergebnis => return ergebnis,
+        }
     }
 }
 
@@ -170,7 +201,8 @@ fn fuellen(mut datei: File, inhalt: &[u8], quelle: &Path) -> io::Result<()> {
     if let Ok(zeit) = fs::metadata(quelle).and_then(|d| d.modified()) {
         let _ = datei.set_modified(zeit);
     }
-    Ok(())
+    // Erst wenn alles wirklich auf dem Datenträger ist, darf das Bild so heißen.
+    datei.sync_all()
 }
 
 #[cfg(test)]
@@ -226,11 +258,20 @@ mod tests {
                 aus: &self.ziel(),
                 nach,
                 frei: &|_| None,
+                umbenennen: &ohne_ersetzen,
                 weiter,
                 fertig: &|n| self.fertig.set(n),
             };
             exportieren(dateien, &export)
         }
+    }
+
+    /// Im Programm macht das Windows in einem Schritt.
+    fn ohne_ersetzen(von: &Path, nach: &Path) -> io::Result<()> {
+        if nach.symlink_metadata().is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(von, nach)
     }
 
     fn inhalt(ordner: &Path) -> BTreeMap<String, String> {
@@ -304,6 +345,53 @@ mod tests {
         assert_eq!(inhalt(&t.usb()), soll(&[("a.jpg", "Quer/a.jpg")]));
     }
 
+    /// Bis das Bild ganz da ist, gibt es seinen Namen nicht. Wer das Programm mittendrin beendet,
+    /// findet also nie ein halbes. Misslingt es, bleibt nichts liegen.
+    #[test]
+    fn halbe_bilder_tragen_nie_ihren_namen() {
+        let t = Test::neu();
+        // Rest von einem Absturz
+        let rest = ".foto-sortierer-1.teil";
+        fs::write(t.usb().join(rest), "Rest").unwrap();
+        let (ziel, usb) = (t.ziel(), t.usb());
+        let los = |umbenennen: &dyn Fn(&Path, &Path) -> io::Result<()>| {
+            let export = Export {
+                aus: &ziel,
+                nach: &usb,
+                frei: &|_| None,
+                umbenennen,
+                weiter: &|| true,
+                fertig: &|_| {},
+            };
+            exportieren(&[Some("Quer/a.jpg".into())], &export)
+        };
+        let e = los(&|von, nach| {
+            assert_eq!(nach, usb.join("a.jpg"));
+            let mitten = [(rest, "Rest"), (".foto-sortierer-2.teil", "Quer/a.jpg")];
+            assert_eq!(inhalt(&usb), soll(&mitten), "ganz da, aber noch ohne Namen");
+            assert_eq!(fs::read(von).unwrap(), b"Quer/a.jpg");
+            Err(io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(e.fehler.is_some() && e.kopiert == 0);
+        assert_eq!(inhalt(&usb), soll(&[(rest, "Rest")]));
+
+        // Kommt im letzten Augenblick ein anderer mit demselben Namen dazwischen, bleibt sein Bild.
+        let zuerst = Cell::new(true);
+        let e = los(&|von, nach| {
+            if zuerst.replace(false) {
+                fs::write(nach, "fremd").unwrap();
+            }
+            ohne_ersetzen(von, nach)
+        });
+        assert_eq!(e.kopiert, 1);
+        let danach = [
+            (rest, "Rest"),
+            ("a.jpg", "fremd"),
+            ("a (2).jpg", "Quer/a.jpg"),
+        ];
+        assert_eq!(inhalt(&usb), soll(&danach));
+    }
+
     #[test]
     fn untaugliche_orte_nennt_ein_satz() {
         let t = Test::neu();
@@ -319,6 +407,7 @@ mod tests {
             aus: &t.ziel(),
             nach: &t.usb(),
             frei: &|_| Some(0),
+            umbenennen: &ohne_ersetzen,
             weiter: &|| true,
             fertig: &|_| {},
         };

@@ -219,11 +219,32 @@ impl From<Hinweis> for Inhalt {
                 "Zu diesem Foto gibt es keine ähnlichen.".into(),
                 false,
             ),
+            Hinweis::Automatisch(an) => (
+                Bild::Symbol(Symbol::Zauberstab),
+                if an {
+                    "Automatisch verbessert"
+                } else {
+                    "Wieder wie das Original"
+                }
+                .into(),
+                false,
+            ),
             Hinweis::KeinHorizont => (
                 Bild::Symbol(Symbol::Linie),
                 "Kein Horizont gefunden. Mit X zeichnest du ihn selbst.".into(),
                 false,
             ),
+            Hinweis::HorizontZeichnen => (
+                Bild::Symbol(Symbol::Linie),
+                "Zieh eine Linie entlang des Horizonts oder einer Hauskante.".into(),
+                false,
+            ),
+            Hinweis::Begradigt(zehntel) => {
+                let (grad, rest) = (zehntel / 10, zehntel % 10);
+                let text = format!("Gerade ausgerichtet, um {grad},{rest}° gedreht.");
+                (haken, text, true)
+            }
+            Hinweis::SchonGerade => (haken, "Das Foto ist schon gerade.".into(), false),
             Hinweis::Gemerkt(name) => (haken, format!("„{name}“ ist gemerkt."), false),
             Hinweis::RahmenEntfernt(name) => (
                 Bild::Symbol(Symbol::Rahmen),
@@ -259,6 +280,7 @@ enum Quelle {
     OrdnerZurueck,
     Entfernt,
     Uebertragen,
+    Begradigt,
 }
 
 impl Quelle {
@@ -273,6 +295,7 @@ impl Quelle {
             Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
             Hinweis::Entfernt(_) => Some(Self::Entfernt),
             Hinweis::Uebertragen(_) | Hinweis::LichtFuerOrdner { .. } => Some(Self::Uebertragen),
+            Hinweis::Begradigt(_) => Some(Self::Begradigt),
             _ => None,
         }
     }
@@ -282,7 +305,7 @@ impl Quelle {
             Self::StartUmbenannt | Self::StartEntfernt | Self::StartErsetzt => {
                 z.start_verlauf.len()
             }
-            Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen => {
+            Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen | Self::Begradigt => {
                 z.aktiv().map_or(0, |a| a.verlauf.len())
             }
         }
@@ -331,6 +354,15 @@ impl Quelle {
                         Some(&a.id) == auswahl
                             && a.verlauf.len() == schritte
                             && matches!(a.verlauf.last(), Some(Schritt::Uebertragen { .. }))
+                    })
+            }
+            Self::Begradigt => {
+                z.ansicht == Ansicht::Aussuchen
+                    && z.vergleich.is_none()
+                    && z.aktiv().is_some_and(|a| {
+                        Some(&a.id) == auswahl
+                            && a.verlauf.len() == schritte
+                            && matches!(a.verlauf.last(), Some(Schritt::Begradigt { .. }))
                     })
             }
         }

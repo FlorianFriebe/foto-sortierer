@@ -5,12 +5,17 @@
 
 mod uebersicht;
 
-use std::fs;
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use eframe::egui::{Key, PointerButton};
 use kern::{
-    befehl::{Befehl, Hinweis},
-    zustand::Ansicht,
+    auswahl::Baustein,
+    befehl::Befehl,
+    zustand::{Ansicht, Werkzeug},
 };
 use uebersicht::*;
 
@@ -108,6 +113,62 @@ fn export_nimmt_auch_mit_was_gerade_erst_entsteht() {
     assert_eq!(dateien(&t.stick(), true).len(), 3);
 }
 
+/// Gegenprüfung zu #116: Mitten im Export zählt das Programm neu durch, und dieselben Namen gehören
+/// danach zu anderen Bildern. Am Exportort liegt trotzdem jedes genau einmal.
+#[test]
+fn durchzaehlen_waehrend_des_exports_vertauscht_nichts() {
+    let mut t = Test::neu();
+    t.z.auswahlen[0].ablage.name.teile = vec![Baustein::Nummer];
+    t.taste(Key::G, OHNE);
+    let fertig = |t: &Test, anzahl| {
+        let (da, a) = (dateien(&t.ziel(), false), t.a());
+        let passt = |f: &String| da.contains_key(f);
+        let bekannt = a.fotos.values().filter_map(|f| f.datei.as_ref());
+        da.len() == anzahl && bekannt.filter(|f| passt(f)).count() == anzahl
+    };
+    t.bis("drei fertige Bilder", |t| {
+        fertig(t, 3) && !t.arbeiter.gleicht_ab(&t.a().id)
+    });
+    t.links("raus:0");
+    t.bis("zwei fertige Bilder", |t| {
+        fertig(t, 2) && !t.arbeiter.gleicht_ab(&t.a().id)
+    });
+    let vorher = dateien(&t.ziel(), false);
+
+    let auf = t.export_anhalten(1);
+    t.taste(Key::A, STRG);
+    t.links("export");
+    t.bis("ein Bild kopiert", |t| {
+        t.z.export.as_ref().is_some_and(|e| e.fertig == 1)
+    });
+    t.links("go:aussuchen");
+    t.links("go:ansehen");
+    // Ohne den Export wäre in dieser Zeit längst durchgezählt.
+    let beginn = Instant::now();
+    while beginn.elapsed() < Duration::from_millis(1500) && t.arbeiter.gleicht_ab(&t.a().id) {
+        std::thread::sleep(Duration::from_millis(5));
+        t.bild(OHNE, vec![]);
+    }
+    auf.send(()).unwrap();
+    t.bis("Export", |t| t.z.export.is_none());
+
+    let bilder = |ordner: &Path| -> Vec<_> {
+        let mut alle: Vec<_> = dateien(ordner, false).into_values().map(|d| d.0).collect();
+        alle.sort();
+        alle
+    };
+    let mut soll: Vec<_> = vorher.values().map(|d| d.0.clone()).collect();
+    soll.sort();
+    assert!(bilder(&t.stick()) == soll, "{:?}", t.hinweise.last());
+    t.export_abwarten(2);
+    // Danach holt das Programm das Durchzählen nach.
+    t.bis("durchgezählt", |t| {
+        !t.arbeiter.gleicht_ab(&t.a().id) && fertig(t, 2)
+    });
+    assert_ne!(namen(&dateien(&t.ziel(), false)), namen(&vorher));
+    assert!(bilder(&t.ziel()) == soll);
+}
+
 /// S6: Im Menü einer Ordnerkachel, nur die Bilder aus diesem Ordner.
 #[test]
 fn kachelmenue_exportiert_einen_ordner() {
@@ -135,12 +196,23 @@ fn vom_aussuchen_bis_nach_dem_neustart() {
     });
     let fertige = dateien(&t.ziel(), false);
 
-    // Was andere Pakete bauen, öffnet nichts Leeres.
+    // Bearbeiten öffnet den Zuschnitt, aus der großen Ansicht mit Rückweg zum selben Bild.
     t.links("nach:0");
-    let was = Hinweis::NochNichtGebaut("Zuschnitt");
-    assert_eq!(t.hinweise.last(), Some(&was));
+    assert_eq!(t.z.ansicht, Ansicht::Aussuchen);
+    assert_eq!(t.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    t.links("go:ansehen");
     assert_eq!(t.z.ansicht, Ansicht::Ansehen);
-    assert!(t.z.werkzeug.is_none());
+    t.links("gross:1");
+    let gross = t.z.ansehen.gross.clone();
+    assert!(gross.is_some());
+    t.taste(Key::Z, OHNE);
+    assert_eq!(t.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    t.taste(Key::Escape, OHNE);
+    assert_eq!(
+        (t.z.ansicht, &t.z.ansehen.gross),
+        (Ansicht::Ansehen, &gross)
+    );
+    t.taste(Key::Escape, OHNE);
 
     // Groß und als Diashow, danach geht es in der Übersicht weiter.
     for teil in ["gross:0", "dia"] {

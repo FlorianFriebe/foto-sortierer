@@ -463,6 +463,7 @@ impl Lauf<'_> {
             | Befehl::BegradigenSetzen(..)
             | Befehl::HorizontFinden
             | Befehl::HorizontZeichnen(..)
+            | Befehl::HorizontGezogen(..)
             | Befehl::HilfslinieSetzen(..)
             | Befehl::HilfslinieWechseln
             | Befehl::HilfslinieDrehen => self.befehl_zuschnitt(befehl),
