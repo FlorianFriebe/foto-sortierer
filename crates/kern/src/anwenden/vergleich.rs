@@ -8,6 +8,9 @@ use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{Schritt, setzen};
 use crate::zustand::{Ansicht, Dabei, Vergleich};
 
+/// So viele Fotos liegen höchstens nebeneinander.
+const HOECHSTENS: usize = 12;
+
 impl Lauf<'_> {
     pub(super) fn befehl_vergleich(&mut self, befehl: Befehl) {
         match befehl {
@@ -26,7 +29,9 @@ impl Lauf<'_> {
                 }
             }
             Befehl::VergleichBlaettern(schritt) => {
-                if let Some(v) = &mut self.z.vergleich {
+                if let Some(v) = &mut self.z.vergleich
+                    && v.gross.is_some()
+                {
                     v.gross = blaettern(&v.fotos, v.gross.as_ref(), schritt);
                 }
             }
@@ -42,7 +47,7 @@ impl Lauf<'_> {
         let (Some(foto), Some(a)) = (self.aktuell(), self.z.aktiv()) else {
             return;
         };
-        let fotos: Vec<_> = self
+        let mut fotos: Vec<_> = self
             .z
             .aehnliche(a, &foto)
             .into_iter()
@@ -50,6 +55,12 @@ impl Lauf<'_> {
             .collect();
         if fotos.len() < 2 {
             return self.hinweis(Hinweis::KeineAehnlichen);
+        }
+        if fotos.len() > HOECHSTENS {
+            // Der Teil, in dem das aktuelle Foto liegt. Der Rest bleibt offen und kommt danach dran.
+            let hier = fotos.iter().position(|f| *f == foto).unwrap_or(0);
+            let ab = (hier / HOECHSTENS * HOECHSTENS).min(fotos.len() - HOECHSTENS);
+            fotos = fotos.drain(ab..ab + HOECHSTENS).collect();
         }
         for foto in &fotos {
             self.auftrag(Auftrag::Laden(foto.clone()));
