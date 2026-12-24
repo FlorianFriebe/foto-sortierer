@@ -8,7 +8,7 @@ use std::time::Duration;
 use eframe::egui::{Key, PointerButton, Rect, Vec2, pos2, vec2};
 use image::{Rgb, RgbImage, imageops};
 use kern::{
-    auswahl::{Hintergrund, Schriftart},
+    auswahl::{Bearbeitung, Hintergrund, Schriftart},
     befehl::Hinweis,
     zustand::Werkzeug,
 };
@@ -47,7 +47,7 @@ fn schrift_farbe_und_stil_kommen_in_die_datei_und_bleiben_bei_zurueck() {
     t.taste(Key::Escape);
     // Alles auf einmal unter einem Namen gemerkt
     t.klick("pop:stile");
-    t.klick("stn");
+    t.tab_bis("stn");
     t.tippen("Urlaub");
     t.klick("stilneu");
     t.schuss("schrift");
@@ -137,7 +137,7 @@ fn alle_werkzeuge_an_einem_foto_und_zurueck_bis_zum_anfang() {
     });
     t.mit_maus_starten();
     let originale = t.originale();
-    let (anfang, leer) = (t.stand(), t.bearbeitung());
+    let leer = t.bearbeitung();
     let unberuehrt = t.ja_ergibt(None);
     t.ja_zuruecknehmen(&leer);
 
@@ -148,7 +148,7 @@ fn alle_werkzeuge_an_einem_foto_und_zurueck_bis_zum_anfang() {
     t.knopf(FOTO + um, PointerButton::Primary, false);
     t.ruhen();
     assert_eq!(t.z().werkzeug, Some(Werkzeug::Zuschnitt));
-    t.klick("1:1");
+    t.klick("4:3");
     t.regler("z", Key::ArrowRight, 3);
     t.taste(Key::Escape);
     // Anpassen, auch für die anderen Fotos
@@ -183,7 +183,7 @@ fn alle_werkzeuge_an_einem_foto_und_zurueck_bis_zum_anfang() {
     let fertig = t.bearbeitung();
     let text = t.a().text.clone();
     nah(&[fertig.begradigen, fertig.zoom], &[-3.0, 1.3], 0.06);
-    assert_eq!(fertig.form, Some([1.0, 1.0]));
+    assert_eq!(fertig.form, Some([4.0, 3.0]));
     assert_eq!((fertig.licht.hell, fertig.licht.saettigung), (20, 25));
     assert_eq!(fertig.notiz, "Ein Tag am Meer");
     assert_eq!(text.stil.schriftart, Schriftart::Schmal);
@@ -199,9 +199,8 @@ fn alle_werkzeuge_an_einem_foto_und_zurueck_bis_zum_anfang() {
     let ganz = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     let (fenster, lage) = vorschau(&mut t);
     let datei = t.ja_ergibt(Some(&unberuehrt));
-    assert_eq!(datei.width(), datei.height());
-    let form = lage.width() / lage.height();
-    nah(&[form], &[1.0], 0.01);
+    let form = datei.width() as f32 / datei.height() as f32;
+    nah(&[form, lage.aspect_ratio()], &[4.0 / 3.0; 2], 0.01);
     for (was, teil) in [("Bild", ganz), ("Text", kasten)] {
         let hier = abweichung(&fenster, lage, &datei, teil, [0, 0]);
         println!("{was}: {hier}");
@@ -237,16 +236,19 @@ fn alle_werkzeuge_an_einem_foto_und_zurueck_bis_zum_anfang() {
     }
     t.taste(Key::Escape);
     assert!(!t.a().text.an);
-    let jetzt = t.bearbeitung();
-    assert_eq!(
-        (jetzt.licht, jetzt.form, jetzt.zoom),
-        (leer.licht, leer.form, leer.zoom)
-    );
+    // Nur die Notiz bleibt gemerkt, falls sie wieder eingeschaltet wird.
+    let ohne_notiz = |t: &Test| Bearbeitung {
+        notiz: String::new(),
+        ..t.bearbeitung()
+    };
+    assert_eq!(ohne_notiz(&t), leer);
+    assert_eq!(mit_licht(&t), 0);
     assert!(
         t.ja_ergibt(Some(&datei)) == unberuehrt,
         "nicht wie am Anfang"
     );
     t.taste(Key::Backspace);
-    assert_eq!(t.stand().fotos.len(), anfang.fotos.len());
+    assert_eq!((t.ja(), t.aktuell()), (0, "IMG_1"));
+    assert_eq!(ohne_notiz(&t), leer);
     assert_eq!(t.originale(), originale);
 }
