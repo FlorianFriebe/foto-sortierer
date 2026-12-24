@@ -2,14 +2,23 @@
 
 use super::Lauf;
 use crate::befehl::{Auftrag, Befehl};
+use crate::zustand::{Ansicht, Zustand};
 
 impl Lauf<'_> {
     pub(super) fn befehl_programm(&mut self, befehl: Befehl) {
         match befehl {
             Befehl::EinstellungenOeffnen(bereich) => self.z.einstellungen_offen = Some(bereich),
             Befehl::EinstellungenSetzen(neu) => {
+                let schlau = |z: &Zustand| {
+                    let b = &z.einstellungen.bedienung;
+                    (b.schlauer_ausschnitt, b.gesichter_schuetzen)
+                };
+                let vorher = schlau(self.z);
                 self.z.einstellungen = *neu;
                 self.einstellungen();
+                if schlau(self.z) != vorher {
+                    self.neu_vorschlagen();
+                }
             }
             Befehl::Schriftgroesse(schritte) => {
                 let groesse = &mut self.z.einstellungen.aussehen.schriftgroesse;
@@ -45,6 +54,24 @@ impl Lauf<'_> {
             | Befehl::ProblemMelden
             | Befehl::ProtokollOeffnen => self.aussen(befehl),
             _ => {}
+        }
+    }
+
+    /// Bisher vorgeschlagene Ausschnitte gelten nicht mehr. Für das Foto, das zu sehen ist, und das
+    /// nächste kommen gleich neue. Was behalten oder selbst zugeschnitten ist, bleibt, wie es war.
+    fn neu_vorschlagen(&mut self) {
+        for info in self.z.bestand.values_mut().flatten() {
+            info.vorschlag = None;
+        }
+        if !self.z.einstellungen.bedienung.schlauer_ausschnitt {
+            // Darauf wartet jetzt kein frühes Ja mehr
+            let infos: Vec<_> = self.z.bestand.values().flatten().cloned().collect();
+            self.fruehes_ja_festhalten(infos.iter());
+        }
+        if self.z.ansicht == Ansicht::Aussuchen
+            && let Some(foto) = self.aktuell()
+        {
+            self.laden(foto);
         }
     }
 }

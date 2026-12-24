@@ -127,7 +127,7 @@ impl Werkstatt for Attrappe {
         })
     }
 
-    fn vorschlag(&self, _: &RgbImage, verhaeltnis: f32) -> [f32; 2] {
+    fn vorschlag(&self, _: &RgbImage, verhaeltnis: f32, _: bool) -> [f32; 2] {
         // bei 4:3 anders als bei 16:9
         [0.25, if verhaeltnis < 1.5 { 0.75 } else { 0.5 }]
     }
