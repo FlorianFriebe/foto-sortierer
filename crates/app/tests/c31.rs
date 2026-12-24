@@ -6,9 +6,10 @@
 mod programm;
 
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -30,6 +31,7 @@ use oberflaeche::{
     bilder::{Bilder, Fassung},
     rahmen::Fenster,
 };
+use programm::dateien;
 
 struct Probe {
     ctx: Context,
@@ -157,23 +159,6 @@ fn foto(ordner: &Path, name: &str, breite: u32, hoehe: u32) {
     bild.save(ordner.join(name)).unwrap();
 }
 
-fn dateien(ordner: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut alle = BTreeMap::new();
-    for eintrag in fs::read_dir(ordner).into_iter().flatten() {
-        let pfad = eintrag.unwrap().path();
-        // Die alte Fassung liegt danach im Papierkorb des Zielordners
-        if pfad.ends_with(".papierkorb") {
-            continue;
-        }
-        if pfad.is_dir() {
-            alle.extend(dateien(&pfad));
-        } else if pfad.extension().is_some_and(|e| e == "jpg") {
-            alle.insert(pfad.clone(), fs::read(&pfad).unwrap_or_default());
-        }
-    }
-    alle
-}
-
 /// Vom Ziehen am Regler, bis das Foto in Anzeigegröße neu zu sehen ist.
 #[test]
 fn regler_wirkt_sofort_auf_das_grosse_foto() {
@@ -237,11 +222,14 @@ fn uebertragenes_licht_kommt_in_den_fertigen_bildern_an() {
     let mut p = Probe::neu(ort.path(), &fotos);
     p.los(Befehl::Entscheiden(Entscheidung::Ja));
     p.los(Befehl::Entscheiden(Entscheidung::Ja));
+    // Verglichen wird, was beim Warten gelesen wurde: Nebenher benennt das Programm um.
+    let gelesen = RefCell::new(BTreeMap::new());
     p.bis("zwei fertige Bilder", |_| {
-        let da = dateien(&ziel);
+        gelesen.replace(dateien(&ziel));
+        let da = gelesen.borrow();
         da.len() == 2 && da.values().all(|d| d.ends_with(&[0xff, 0xd9]))
     });
-    let vorher = dateien(&ziel);
+    let vorher = gelesen.take();
 
     if p.z.werkzeug != Some(Werkzeug::Anpassen) {
         p.los(Befehl::WerkzeugOeffnen(Werkzeug::Anpassen));
@@ -252,19 +240,21 @@ fn uebertragenes_licht_kommt_in_den_fertigen_bildern_an() {
     }));
     p.los(Befehl::LichtAufOrdner);
     p.bis("neu geschrieben", |_| {
-        let jetzt = dateien(&ziel);
+        gelesen.replace(dateien(&ziel));
+        let jetzt = gelesen.borrow();
         jetzt.keys().eq(vorher.keys())
             && jetzt
                 .iter()
                 .all(|(pfad, d)| *d != vorher[pfad] && d.ends_with(&[0xff, 0xd9]))
     });
+    let nachher = gelesen.take();
     for pfad in vorher.keys() {
         let mittel = |daten: &[u8]| {
             let bild = image::load_from_memory(daten).unwrap().into_rgb8();
             let summe: u64 = bild.as_raw().iter().map(|w| u64::from(*w)).sum();
             summe / bild.as_raw().len() as u64
         };
-        let (alt, neu) = (mittel(&vorher[pfad]), mittel(&fs::read(pfad).unwrap()));
+        let (alt, neu) = (mittel(&vorher[pfad]), mittel(&nachher[pfad]));
         assert!(neu > alt + 10, "heller: {alt} → {neu}");
     }
 

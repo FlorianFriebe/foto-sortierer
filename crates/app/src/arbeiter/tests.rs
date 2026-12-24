@@ -27,6 +27,8 @@ use super::*;
 struct Probe {
     geladen: Mutex<Vec<String>>,
     ladezeit_ms: AtomicUsize,
+    /// `laden` wartet, solange das gesetzt ist
+    laden_haengt: AtomicBool,
     speicherzeit_ms: AtomicUsize,
     /// `fertig` wartet, solange das gesetzt ist
     ausgabe_haengt: AtomicBool,
@@ -93,6 +95,9 @@ fn warten(ms: &AtomicUsize) {
 impl Werkstatt for Attrappe {
     fn laden(&self, pfad: &Path, _: u32) -> Result<Foto, Ladefehler> {
         self.0.geladen.lock().unwrap().push(name(pfad));
+        while self.0.laden_haengt.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         warten(&self.0.ladezeit_ms);
         assert!(!name(pfad).contains("absturz"), "so ein Foto gibt es");
         if name(pfad).contains("kaputt") {
@@ -336,15 +341,36 @@ impl Test {
 
     /// Fertige Bilder mit Inhalt, nach Namen
     fn fertige(&self) -> Vec<(String, String)> {
-        let Ok(eintraege) = fs::read_dir(self.ziel().join("Quer")) else {
-            return Vec::new();
-        };
-        let mut fertige: Vec<_> = eintraege
-            .map(|e| e.unwrap().path())
-            .map(|p| (name(&p), fs::read_to_string(&p).unwrap()))
-            .collect();
+        in_einem_durchgang(|| self.fertige_lesen())
+    }
+
+    fn fertige_lesen(&self) -> io::Result<Vec<(String, String)>> {
+        let quer = self.ziel().join("Quer");
+        if !quer.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut fertige = Vec::new();
+        for eintrag in fs::read_dir(quer)? {
+            let pfad = eintrag?.path();
+            fertige.push((name(&pfad), fs::read_to_string(&pfad)?));
+        }
         fertige.sort();
-        fertige
+        Ok(fertige)
+    }
+}
+
+/// Liest Dateien, während der Arbeiter schreibt. Verschwindet dabei eine, weil er sie gerade
+/// umbenennt oder wegräumt, beginnt das Lesen von vorn.
+fn in_einem_durchgang<T>(lesen: impl Fn() -> io::Result<T>) -> T {
+    let beginn = Instant::now();
+    loop {
+        match lesen() {
+            Ok(gelesen) => return gelesen,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                assert!(beginn.elapsed() < Duration::from_secs(10), "{e}");
+            }
+            Err(e) => panic!("{e}"),
+        }
     }
 }
 
@@ -377,6 +403,8 @@ fn fuenfzig_schnelle_entscheidungen() {
     t.beenden(Duration::from_secs(20));
     let fertige = t.fertige();
     assert_eq!(fertige.len(), erwartet.len());
+    // Kommt eine Aufnahmezeit früher an als die anderen, steht ihr Foto beim Aussuchen vorn.
+    erwartet.sort();
     for ((datei, inhalt), name) in fertige.iter().zip(&erwartet) {
         assert!(datei.ends_with(name.as_str()), "{datei} statt {name}");
         assert_eq!(*inhalt, format!("{name} 1"));
@@ -442,8 +470,11 @@ fn sichtbares_foto_kommt_vor_zweihundert_anderen() {
     assert!(fertig < 100, "{fertig} Vorschaubilder waren vorher dran");
     // Was nicht mehr zu sehen ist, wird nicht mehr gerechnet.
     t.arbeiter.as_mut().unwrap().vorschaubilder_wuenschen(&[]);
-    std::thread::sleep(Duration::from_millis(100));
+    t.bis("begonnene Vorschaubilder", |t| {
+        !t.arbeiter().schlange.rechnet_vorschaubilder()
+    });
     let danach = t.probe.vorschaubilder.load(Ordering::SeqCst);
+    assert!(danach < 200, "alle {danach} Vorschaubilder gerechnet");
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(t.probe.vorschaubilder.load(Ordering::SeqCst), danach);
 }
@@ -491,6 +522,48 @@ fn kaputte_fotos_halten_nichts_auf() {
         t.los(Befehl::Entscheiden(Entscheidung::Ja));
     }
     t.bis("Speichern", |t| t.fertige().len() == 3);
+}
+
+/// Das Ja fällt vor den Angaben, und die kommen an, während das Foto noch einmal gelesen wird.
+/// Bei vier Kernen bleibt neben den Angaben nur ein Faden für die Maße, deshalb erst das Zeigen.
+#[test]
+fn kaputtes_foto_wartet_nicht_ewig_auf_seine_masse() {
+    let mut t = Test::neu(&["b kaputt.jpg".into()]);
+    t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    t.bis("Gezeigt", |t| t.arbeiter().foto(&foto).is_some());
+    assert_eq!(t.probe.geladen.lock().unwrap().len(), 1);
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Maße lesen", |t| {
+        t.probe.geladen.lock().unwrap().len() == 2
+    });
+    assert!(t.arbeiter().ausgewertet.is_empty());
+    t.probe.laufwerk_haengt.store(false, Ordering::SeqCst);
+    t.bis("Angaben", |t| !t.arbeiter().ausgewertet.is_empty());
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.bis("Speichern", |t| t.fertige().len() == 1);
+}
+
+/// Ohne Maße entsteht kein Bild. Das steht einmal da, und niemand liest das Foto immer wieder.
+#[test]
+fn ein_ja_zu_einem_unlesbaren_foto_bleibt_nicht_still() {
+    let mut t = Test::neu(&["a kaputt.jpg".into(), "b.jpg".into()]);
+    t.probe.kopf_scheitert.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    t.bis("Ausgewertet", |t| !t.arbeiter().ausgewertet.is_empty());
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("das andere Bild", |t| t.fertige().len() == 1);
+    t.beenden(Duration::from_secs(20));
+    let grund = Ladefehler::Beschaedigt;
+    let text = format!("a kaputt ließ sich nicht ablegen: {grund}");
+    let hinweis = Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(text));
+    assert_eq!(t.rest.iter().filter(|a| **a == hinweis).count(), 1);
+    let geladen = t.probe.geladen.lock().unwrap();
+    let gelesen = geladen.iter().filter(|n| *n == "a kaputt").count();
+    assert!(gelesen <= 5, "{gelesen} Mal gelesen");
 }
 
 #[test]
