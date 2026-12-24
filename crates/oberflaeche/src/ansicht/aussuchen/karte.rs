@@ -23,6 +23,7 @@ use kern::{
 };
 use wechsel::Stand;
 
+use super::text::aufdruck_melden;
 use crate::{
     Aussehen,
     ansicht::{Blatt, an},
@@ -514,6 +515,9 @@ impl Merk {
         if z.werkzeug != Some(Werkzeug::Zuschnitt) {
             melden(ctx, || Merkmal::neu("crop", gedreht(lage)));
         }
+        if let Some(foto) = z.aktuell().filter(|_| bild.hat_text()) {
+            aufdruck_melden(ctx, z, foto, lage, lage.size());
+        }
     }
 
     /// Das nächste Foto liegt schon bereit und wird beim Wischen deutlicher.
@@ -563,6 +567,9 @@ impl Merk {
         );
         melden(ctx, || Merkmal::neu("foto", bild.foto_lage(lage)));
         melden(ctx, || Merkmal::neu("crop", lage));
+        if bild.hat_text() {
+            aufdruck_melden(ctx, z, &foto, lage, stelle.lage.size());
+        }
         if z.einstellungen.aussehen.naechstes_foto == NaechstesFoto::GarNicht {
             return;
         }

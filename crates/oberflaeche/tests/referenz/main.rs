@@ -141,7 +141,8 @@ impl Programm {
             let zeit = p.zustand.jetzt;
             drop(anwenden(&mut p.zustand, befehl, zeit));
         }
-        if beispiel::nachladen(ui.ctx(), &mut p.bilder) {
+        let texte = beispiel::texte_nachladen(ui.ctx(), &p.zustand, &mut p.bilder);
+        if beispiel::nachladen(ui.ctx(), &mut p.bilder) || texte {
             ui.ctx().request_repaint();
         }
     }
