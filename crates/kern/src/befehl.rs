@@ -6,7 +6,7 @@ use crate::auswahl::{
     AblageEinst, Ablauf, Auswahl, AuswahlId, Datumsformat, Entscheidung, Farbe, FotoId, Hilfslinie,
     Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
-use crate::einstellungen::{Einstellungen, Fenstergroesse};
+use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -184,13 +184,18 @@ pub enum Befehl {
     NotizSetzen(String),
     /// Schrift, Hintergrund, Textbox (S42, N21, N22)
     StilSetzen(TextStil),
+    /// wie `StilSetzen`, dazu eine Meldung mit dem Namen
+    StilAnwenden(Box<BenannterStil>),
     StilMerken(String),
+    StilUmbenennen(usize, String),
     /// Nummer in den gemerkten Stilen
     StilEntfernen(usize),
     /// eigener Stil für den Ordner des Fotos, `None` nimmt wieder den der Auswahl
     StilFuerOrdner(Option<TextStil>),
     StilAusgeben(usize),
     StilEinlesen,
+    /// aus einer Datei, kommt zu den gemerkten dazu
+    StilEingelesen(Box<BenannterStil>),
     /// (N20)
     TextplatzSetzen([f32; 2]),
     /// (N23)
@@ -315,6 +320,8 @@ pub enum Meldung {
         abweichend: bool,
     },
     BilderMitHinweis(Vec<FotoId>),
+    /// Ein Stil liegt jetzt als Datei da
+    StilAusgegeben(String),
     Fehler(String),
 }
 
@@ -418,6 +425,15 @@ pub enum Hinweis {
     KeineAehnlichen,
     KeinHorizont,
     Gemerkt(String),
+    StilUebernommen(String),
+    StilUmbenannt(String),
+    StilEntfernt(String),
+    StilAusgegeben(String),
+    /// Der Ordner hat jetzt einen eigenen Stil oder wieder den der Auswahl
+    OrdnerStil {
+        ordner: String,
+        eigener: bool,
+    },
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
     FormUngueltig,

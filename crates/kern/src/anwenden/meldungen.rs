@@ -129,6 +129,7 @@ impl Lauf<'_> {
             Meldung::BilderMitHinweis(fotos) => {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
+            Meldung::StilAusgegeben(name) => self.hinweis(Hinweis::StilAusgegeben(name)),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }
     }
