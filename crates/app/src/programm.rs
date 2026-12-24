@@ -196,6 +196,7 @@ impl Programm {
         if let Some(arbeiter) = &mut self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
+            auftraege::farben::vorbereiten(&self.zustand, arbeiter, &mut self.bilder);
             let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
             self.gleiches
                 .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);

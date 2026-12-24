@@ -8,7 +8,8 @@ pub mod beispiel;
 use std::time::Instant;
 
 use egui::{
-    Color32, ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2,
+    Color32, ColorImage, Context, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, RawInput,
+    Rect, pos2,
 };
 use kern::{
     anwenden,
@@ -38,6 +39,8 @@ pub struct Programm {
     pub z: Zustand,
     pub bilder: Bilder,
     pub ms: f64,
+    /// Mauszeiger im letzten Bild
+    pub zeiger: CursorIcon,
 }
 
 impl Programm {
@@ -51,6 +54,7 @@ impl Programm {
             z: beispiel::ausgang(zustand).unwrap().zustand,
             ctx,
             ms: 0.0,
+            zeiger: CursorIcon::Default,
         };
         p.bild(0.0, vec![Event::PointerMoved(MITTE)]);
         p.bild(16.0, vec![]);
@@ -95,6 +99,7 @@ impl Programm {
         let dauer = beginn.elapsed().as_secs_f64() * 1000.0;
         assert!(!netz.is_empty());
         aus.textures_delta.clear();
+        self.zeiger = aus.platform_output.cursor_icon;
         for befehl in befehle {
             self.tun(befehl);
         }

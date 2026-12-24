@@ -22,7 +22,7 @@ use eframe::egui::{
 use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
-    auftraege::{foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle},
+    auftraege::{farben, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle},
     vorerst,
 };
 use image::{Rgb, RgbImage};
@@ -287,6 +287,7 @@ impl Programm {
         self.erledigen(auftraege);
         self.anzeige
             .vorbereiten(&ctx, &self.z, &self.arbeiter, &mut self.bilder);
+        farben::vorbereiten(&self.z, &self.arbeiter, &mut self.bilder);
         let suchen = |foto: &_| self.arbeiter.schon_behalten(&self.z, foto);
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);

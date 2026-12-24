@@ -137,6 +137,7 @@ impl Lauf<'_> {
                 abgebrochen,
                 fehler,
             } => self.export_fertig(bilder, fehlend, abgebrochen, fehler),
+            Meldung::StilAusgegeben(name) => self.hinweis(Hinweis::StilAusgegeben(name)),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }
     }
@@ -172,14 +173,22 @@ impl Lauf<'_> {
                 let stand = a.fotos.get(&i.id);
                 i.breite > 0
                     && stand.is_some_and(|s| {
-                        s.entscheidung == Some(Entscheidung::Ja) && s.bearbeitung.is_none()
+                        s.entscheidung == Some(Entscheidung::Ja) && s.zugeschnitten_als().is_none()
                     })
                     && (!schlau || i.mitte(&a.rahmen).is_some())
             };
             let fest: Vec<_> = infos
                 .clone()
                 .filter(offen)
-                .map(|i| (&i.id, self.z.vorschlag(&a.rahmen, Some(i))))
+                .map(|i| {
+                    let vorschlag = self.z.vorschlag(&a.rahmen, Some(i));
+                    let stand = a.fotos.get(&i.id).and_then(|s| s.bearbeitung.clone());
+                    let fest = match stand {
+                        Some(b) => b.mit_vorschlag(&vorschlag),
+                        None => vorschlag,
+                    };
+                    (&i.id, fest)
+                })
                 .collect();
             if fest.is_empty() {
                 continue;

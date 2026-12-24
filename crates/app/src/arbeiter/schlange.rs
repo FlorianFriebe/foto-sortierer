@@ -112,6 +112,11 @@ impl Arbeit {
     fn eilt(&self) -> bool {
         matches!(self, Self::Zeigen { .. } | Self::Horizont(_))
     }
+
+    /// Ein fertiges Bild wartet darauf.
+    fn fuer_fertige(&self) -> bool {
+        matches!(self, Self::Masse { .. })
+    }
 }
 
 fn auswertung(ordner: &str) -> Kennung {
@@ -137,6 +142,10 @@ struct Inhalt {
     laeuft: HashSet<Kennung>,
     /// so viele Arbeiten haben begonnen
     begonnen: u64,
+    /// So viele Arbeiten für [`Arbeit::Masse`] laufen, deren Ergebnis noch nicht abgeschickt ist.
+    masse_unterwegs: usize,
+    /// Das Programm endet gleich. Nur worauf fertige Bilder noch warten, geht weiter.
+    schluss: bool,
     ende: bool,
 }
 
@@ -149,7 +158,7 @@ impl Inhalt {
     }
 
     fn einreihen(&mut self, stufe: Stufe, arbeit: Arbeit) {
-        if self.ende {
+        if self.ende || self.schluss && !arbeit.fuer_fertige() {
             return;
         }
         let kennung = arbeit.kennung();
@@ -190,10 +199,12 @@ impl Inhalt {
 
     fn naechste(&mut self, faden: Faden) -> Option<Arbeit> {
         let laeuft = &self.laeuft;
+        // Am Ende gibt es nichts Eiliges mehr, dann hilft auch dieser Faden.
+        let alles = faden != Faden::Eiliges || self.schluss;
         let arbeit = self.stufen.iter_mut().find_map(|stufe| {
             let nr = stufe
                 .iter()
-                .position(|a| (faden != Faden::Eiliges || a.eilt()) && !a.wartet_auf(laeuft))?;
+                .position(|a| (alles || a.eilt()) && !a.wartet_auf(laeuft))?;
             stufe.remove(nr)
         });
         match faden {
@@ -271,7 +282,7 @@ impl Schlange {
     /// Für Fotos, die gleich gebraucht werden, geht es mit `zuerst` vor den anderen weiter.
     pub fn merkmale(&self, arbeiten: Vec<Arbeit>, zuerst: bool) {
         let mut inhalt = self.inhalt();
-        if inhalt.ende {
+        if inhalt.ende || inhalt.schluss {
             return;
         }
         if zuerst {
@@ -285,6 +296,28 @@ impl Schlange {
         self.neues.notify_all();
     }
 
+    /// Lässt nur noch weiterlaufen, worauf fertige Bilder warten.
+    pub fn schliessen(&self) {
+        let mut inhalt = self.inhalt();
+        inhalt.schluss = true;
+        inhalt.zuletzt.clear();
+        inhalt.entfernen(|a| !a.fuer_fertige());
+        drop(inhalt);
+        self.neues.notify_all();
+    }
+
+    /// Kommt noch etwas, worauf fertige Bilder warten? Bei `false` sind alle Ergebnisse abgeschickt.
+    pub fn fertige_warten(&self) -> bool {
+        let inhalt = self.inhalt();
+        let mut wartende = inhalt.stufen.iter().flatten();
+        inhalt.masse_unterwegs > 0 || wartende.any(Arbeit::fuer_fertige)
+    }
+
+    #[cfg(test)]
+    pub fn rechnet_vorschaubilder(&self) -> bool {
+        self.inhalt().laeuft.iter().any(|(art, _)| *art == 4)
+    }
+
     pub fn beenden(&self) {
         let mut inhalt = self.inhalt();
         inhalt.ende = true;
@@ -295,7 +328,8 @@ impl Schlange {
     }
 
     pub(super) fn weiter(&self) -> bool {
-        !self.inhalt().ende
+        let inhalt = self.inhalt();
+        !inhalt.ende && !inhalt.schluss
     }
 
     /// Beginnt das Lesen eines Ordners in einem eigenen Faden und gibt die laufende Nummer zurück.
@@ -306,6 +340,7 @@ impl Schlange {
         let gleich = |k: &Kennung| *k == kennung || hier.is_some() && gelesener_ordner(k) == hier;
         let mut wartende = inhalt.stufen.iter().flatten();
         if inhalt.ende
+            || inhalt.schluss
             || inhalt.laeuft.iter().any(gleich)
             || wartende.any(|a| matches!(a, Arbeit::Ordner { .. }) && gleich(&a.kennung()))
         {
@@ -335,6 +370,7 @@ impl Schlange {
             }
             if let Some(arbeit) = inhalt.naechste(faden) {
                 let nr = inhalt.beginnen(arbeit.kennung());
+                inhalt.masse_unterwegs += usize::from(arbeit.fuer_fertige());
                 return Some((nr, arbeit));
             }
             inhalt = self
@@ -386,6 +422,7 @@ impl<W: Werkstatt> Faeden<W> {
 
     fn erledigen(&self, nr: u64, arbeit: Arbeit) {
         let kennung = arbeit.kennung();
+        let fuer_fertige = arbeit.fuer_fertige();
         let gescheitert = match &arbeit {
             Arbeit::Zeigen { info, .. } => Some(Ergebnis::Gezeigt {
                 foto: info.id.clone(),
@@ -427,7 +464,10 @@ impl<W: Werkstatt> Faeden<W> {
                 mit_angaben: HashSet::new(),
                 merkmale: HashMap::new(),
             }),
-            Arbeit::Masse { info, rahmen } => self.masse(info, rahmen.as_ref(), None),
+            Arbeit::Masse { info, rahmen } => {
+                let grund = Err(Ladefehler::Beschaedigt);
+                Some(self.masse(info, rahmen.as_ref(), grund))
+            }
             Arbeit::MerkmaleSichern => None,
         };
         // Ein Fehler in einem Foto darf nie das Programm beenden.
@@ -438,6 +478,9 @@ impl<W: Werkstatt> Faeden<W> {
         self.schlange.fertig(&kennung);
         if let Some(ergebnis) = ergebnis {
             self.bote.senden(ergebnis);
+        }
+        if fuer_fertige {
+            self.schlange.inhalt().masse_unterwegs -= 1;
         }
     }
 
@@ -502,8 +545,8 @@ impl<W: Werkstatt> Faeden<W> {
                 }
             }
             Arbeit::Masse { info, rahmen } => {
-                let foto = self.werkstatt.laden(&info.pfad, SEITE).ok();
-                return self.masse(&info, rahmen.as_ref(), foto.as_ref());
+                let foto = self.werkstatt.laden(&info.pfad, SEITE);
+                self.masse(&info, rahmen.as_ref(), foto)
             }
             Arbeit::Abdruck(info) => {
                 let (abdruck, kopf) = self.werkstatt.abdruck(&self.zwischen, &info).unzip();
@@ -555,26 +598,28 @@ impl<W: Werkstatt> Faeden<W> {
         Vorschlag::neu(rahmen, mitte.unwrap_or([0.5; 2]))
     }
 
-    /// `foto` fehlt, wenn es sich nicht laden ließ. Sind die Maße trotzdem bekannt, gilt die Mitte,
-    /// und das Ablegen meldet, was los ist.
+    /// Vielleicht ließ sich das Foto nicht laden. Sind die Maße trotzdem bekannt, gilt die Mitte,
+    /// und das Ablegen meldet, was los ist. `info` ist vom Beginn der Arbeit, inzwischen können die
+    /// Maße da sein.
     fn masse(
         &self,
         info: &FotoInfo,
         rahmen: Option<&Rahmen>,
-        foto: Option<&Foto>,
-    ) -> Option<Ergebnis> {
-        if foto.is_none() && info.breite == 0 {
-            return None;
-        }
-        let vorschlag = rahmen.map(|r| match foto {
+        foto: Result<Foto, Ladefehler>,
+    ) -> Ergebnis {
+        let foto = match foto {
+            Err(grund) if info.breite == 0 => return Ergebnis::OhneMasse(info.id.clone(), grund),
+            foto => foto.ok(),
+        };
+        let vorschlag = rahmen.map(|r| match &foto {
             Some(foto) => self.vorschlag(foto, r),
             None => Vorschlag::neu(r, [0.5; 2]),
         });
-        Some(Ergebnis::Masse {
+        Ergebnis::Masse {
             foto: info.id.clone(),
-            kopf: foto.map(kopf),
+            kopf: foto.as_ref().map(kopf),
             vorschlag,
-        })
+        }
     }
 
     fn angaben(
@@ -592,7 +637,7 @@ impl<W: Werkstatt> Faeden<W> {
         for (foto, pfad, geaendert) in fotos {
             {
                 let inhalt = self.schlange.inhalt();
-                if inhalt.ende {
+                if inhalt.ende || inhalt.schluss {
                     return None;
                 }
                 ueberholt = inhalt.angaben_warten(&ordner);

@@ -278,7 +278,7 @@ fn eigene_kopie_vor_dem_abgleich_gilt_nicht_als_fremd() {
         bilder: Vec::new(),
         raus: BTreeSet::new(),
         neu_zaehlen: false,
-        zeiten_fehlen: true,
+        spaeter_zaehlen: true,
     });
     t.post.auswahl(neu);
     let t = ende(t);

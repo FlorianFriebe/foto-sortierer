@@ -21,7 +21,7 @@ use crate::{
     schritte,
     symbole::Symbol,
     tasten,
-    teile::{Art, Knopf, Schrift},
+    teile::{Art, Knopf, Schrift, beim_foto_loslassen},
 };
 
 /// Schmaler entfallen kleine Zusätze.
@@ -71,6 +71,7 @@ impl Fenster {
         let ctx = ui.ctx().clone();
         self.aussehen(&ctx, z);
         tasten::vorbereiten(&ctx);
+        beim_foto_loslassen(&ctx, z.aktuell());
         if self
             .fluege
             .beginnen(&ctx, (z.ansicht, z.vergleich.is_some()))

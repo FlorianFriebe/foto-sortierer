@@ -509,8 +509,14 @@ impl Zustand {
     /// Bearbeitung eines Fotos, solange nichts geändert ist der Vorschlag.
     pub fn bearbeitung(&self, auswahl: &Auswahl, id: &FotoId) -> Bearbeitung {
         match auswahl.fotos.get(id).and_then(|s| s.bearbeitung.as_ref()) {
-            Some(b) => b.clone(),
-            None => self.vorschlag(&auswahl.rahmen, self.foto(id)),
+            Some(b) if !b.zuschnitt_offen => b.clone(),
+            b => {
+                let vorschlag = self.vorschlag(&auswahl.rahmen, self.foto(id));
+                match b {
+                    Some(b) => b.clone().mit_vorschlag(&vorschlag),
+                    None => vorschlag,
+                }
+            }
         }
     }
 
@@ -565,7 +571,7 @@ impl Zustand {
                 let lage = auswahl
                     .fotos
                     .get(&f.id)
-                    .and_then(|s| s.bearbeitung.as_ref())
+                    .and_then(|s| s.zugeschnitten_als())
                     .map_or_else(|| f.lage(), |b| Some(b.lage));
                 let hoch = lage.map(|lage| lage == Lage::Hochkant);
                 match self.ansehen.filter {

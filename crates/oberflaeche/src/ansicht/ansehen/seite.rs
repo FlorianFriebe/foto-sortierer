@@ -160,7 +160,7 @@ fn naechstes<'b, 'a: 'b>(
 fn form(auswahl: &Auswahl, foto: &FotoInfo) -> f32 {
     let stand = auswahl.fotos.get(&foto.id);
     let anfang;
-    let bearbeitung = match stand.and_then(|s| s.bearbeitung.as_ref()) {
+    let bearbeitung = match stand.and_then(|s| s.zugeschnitten_als()) {
         Some(b) => b,
         None => {
             anfang = Bearbeitung {

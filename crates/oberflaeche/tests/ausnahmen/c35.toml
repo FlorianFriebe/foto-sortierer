@@ -1,0 +1,11 @@
+[[ausnahme]]
+zustand = "vollansicht"
+teil = "symbol"
+art = "fehlt"
+grund = "Der kleine Knopf ist in der Vorlage ganz durchsichtig, bis sich die Maus bewegt. Sichtbar prüft ihn c35.rs an derselben Stelle."
+
+[[ausnahme]]
+zustand = "vollansicht-zuschnitt"
+teil = "symbol"
+art = "fehlt"
+grund = "Der kleine Knopf ist in der Vorlage ganz durchsichtig, bis sich die Maus bewegt. Sichtbar prüft ihn c35.rs an derselben Stelle."

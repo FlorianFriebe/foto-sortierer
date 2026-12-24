@@ -31,9 +31,9 @@ pub(super) struct Abgleich {
     /// Fotos mit Ja, die nicht mehr zur Auswahl gehören
     pub raus: BTreeSet<FotoId>,
     pub neu_zaehlen: bool,
-    /// Manche Aufnahmezeit kommt noch. Durchgezählt wird erst danach, sonst stimmt die Reihenfolge
-    /// nicht.
-    pub zeiten_fehlen: bool,
+    /// Manche Aufnahmezeit oder manches Bild kommt noch. Durchgezählt wird erst danach, sonst stimmt
+    /// die Reihenfolge nicht.
+    pub spaeter_zaehlen: bool,
 }
 
 struct Wartend {
@@ -468,7 +468,7 @@ impl<W: Werkstatt> Schreiber<W> {
                     bilder,
                     raus,
                     neu_zaehlen,
-                    zeiten_fehlen,
+                    spaeter_zaehlen,
                 } = *abgleich;
                 let id = auswahl.id.clone();
                 if neu_zaehlen {
@@ -487,7 +487,7 @@ impl<W: Werkstatt> Schreiber<W> {
                     jetzt,
                     gleichzeitig: self.gleichzeitig,
                 };
-                let zaehlen = merker.nachzaehlen.contains(&id) && !zeiten_fehlen;
+                let zaehlen = merker.nachzaehlen.contains(&id) && !spaeter_zaehlen;
                 let mut ergebnis = abgleichen(&auswahl, &bilder, &raus, zaehlen, &umgebung);
                 if let Some(ausgabe::Fehler::Fremd(fremd)) = ergebnis.fehler {
                     match self.klaeren(merker, &auswahl, fremd) {

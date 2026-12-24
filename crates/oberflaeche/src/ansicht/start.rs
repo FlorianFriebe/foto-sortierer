@@ -905,7 +905,7 @@ fn bild_fuer_auswahl(bilder: &Bilder, auswahl: &Auswahl, info: &FotoInfo) -> Opt
     let sicht = match auswahl
         .fotos
         .get(&info.id)
-        .and_then(|s| s.bearbeitung.as_ref())
+        .and_then(|s| s.zugeschnitten_als())
     {
         Some(b) => {
             let groesse = if info.breite > 0 && info.hoehe > 0 {
