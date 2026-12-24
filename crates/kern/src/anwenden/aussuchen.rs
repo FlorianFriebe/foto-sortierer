@@ -26,6 +26,7 @@ impl Lauf<'_> {
                     self.zeigen(Some(foto));
                 }
             }
+            Befehl::VorschauFotoZeigen(foto) => self.vorschau_foto_zeigen(foto),
             Befehl::ZuOrdnerSpringen(pfad) => self.zu_ordner(&pfad),
             Befehl::Vollansicht(an)
                 if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
@@ -33,6 +34,43 @@ impl Lauf<'_> {
                 self.z.vollansicht = an;
             }
             _ => {}
+        }
+    }
+
+    /// Lädt ein Foto für die große Vorschau auf der Vorschauleiste (S20), ohne `aktuell` zu
+    /// ändern. `None` stellt das normale Vorausladen um das aktuelle Foto wieder her.
+    fn vorschau_foto_zeigen(&mut self, foto: Option<FotoId>) {
+        if self.z.ansicht != Ansicht::Aussuchen {
+            return;
+        }
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        let fotos = self.z.fotos(a);
+        let aktuell = a.aktuell.clone();
+        match foto {
+            Some(foto) => {
+                let Some(hier) = fotos.iter().position(|f| f.id == foto) else {
+                    return;
+                };
+                let anzahl = fotos.len();
+                let mut reihe = vec![
+                    fotos[hier].id.clone(),
+                    fotos[(hier + 1) % anzahl].id.clone(),
+                    fotos[(hier + anzahl - 1) % anzahl].id.clone(),
+                ];
+                if let Some(aktuell) = aktuell {
+                    reihe.push(aktuell);
+                }
+                for id in reihe {
+                    self.auftrag(Auftrag::Laden(id));
+                }
+            }
+            None => {
+                if let Some(aktuell) = aktuell {
+                    self.auftrag(Auftrag::Laden(aktuell));
+                }
+            }
         }
     }
 
