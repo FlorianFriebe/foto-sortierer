@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "nicht jede Prüfung braucht alles")]
 
 #[path = "../referenz/beispiel.rs"]
-mod beispiel;
+pub mod beispiel;
 
 use std::time::Instant;
 

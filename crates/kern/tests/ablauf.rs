@@ -215,6 +215,40 @@ fn tausend_zufaellige_befehle_lassen_sich_alle_zuruecknehmen() {
 }
 
 #[test]
+fn anderes_foto_ansehen_laesst_das_aktuelle_vorn() {
+    let mut t = Test::gestartet();
+    let alle = t.alle();
+    let zeigen = |ordner: &str, foto: &FotoId| Befehl::OrdnerFotoZeigen {
+        ordner: ordner.into(),
+        foto: foto.clone(),
+    };
+    let auftraege = t.los(zeigen("D:\\Fotos\\Berge", &alle[7]));
+    let geladen = [alle[0].clone(), alle[7].clone()].map(Auftrag::Laden);
+    assert_eq!(auftraege, geladen);
+    assert_eq!(t.z.aktuell(), Some(&alle[0]));
+    // Aus einem anderen Ordner als genannt kommt nichts
+    assert!(t.los(zeigen("D:\\Fotos\\Berge", &alle[1])).is_empty());
+}
+
+#[test]
+fn ordner_springen_sucht_im_zweiten_durchgang_was_noch_fehlt() {
+    let mut t = Test::gestartet();
+    t.los(Befehl::AblaufSetzen(Ablauf::Nacheinander));
+    let alle = t.alle();
+    t.nein();
+    for _ in 1..alle.len() {
+        t.ja();
+    }
+    t.los(Befehl::ZweiterDurchgang);
+    assert_eq!(t.z.aktuell(), Some(&alle[1]));
+    t.los(Befehl::ZuOrdnerSpringen("D:\\Fotos\\Berge".into()));
+    assert_eq!(t.z.aktuell(), Some(&alle[6]));
+    // Das Nein am Anfang des Ordners ist nicht mehr dran
+    t.los(Befehl::ZuOrdnerSpringen("D:\\Fotos\\Meer".into()));
+    assert_eq!(t.z.aktuell(), Some(&alle[1]));
+}
+
+#[test]
 fn naechstes_foto_laeuft_vorwaerts_und_am_ende_von_vorn() {
     let mut t = Test::gestartet();
     let alle = t.alle();
