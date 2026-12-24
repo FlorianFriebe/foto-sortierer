@@ -171,8 +171,8 @@ impl Probe {
     }
 
     fn merkmal(&self, teil: &str) -> Option<Merkmal> {
-        let alle = aufgezeichnet(&self.p.ctx).into_iter();
-        alle.filter(|m| m.teil == teil).last()
+        let mut alle = aufgezeichnet(&self.p.ctx).into_iter();
+        alle.rfind(|m| m.teil == teil)
     }
 
     /// Was am Ende der Linie steht. `None`, wenn keine zu sehen ist.
