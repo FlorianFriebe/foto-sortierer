@@ -86,9 +86,14 @@ pub fn foto(ordner: &Path, name: &str, (b, h): (u32, u32), nr: u32, weiter: f32,
 /// Ein Foto, dessen Farbe überall sagt, welche Stelle es ist: Rot von links nach rechts, Grün von
 /// oben nach unten. [`stelle`] liest es im fertigen Bild wieder ab.
 pub fn messfoto(ordner: &Path, name: &str, (b, h): (u32, u32), tag: u32) {
-    fs::create_dir_all(ordner).unwrap();
     let anteil = |i: u32, von: u32| ((i as f32 + 0.5) / von as f32 * 255.0).round() as u8;
     let bild = RgbImage::from_fn(b, h, |x, y| Rgb([anteil(x, b), anteil(y, h), 128]));
+    speichern(ordner, name, &bild, tag);
+}
+
+/// Legt ein Bild als Foto ab, aufgenommen am so vielten Juli.
+pub fn speichern(ordner: &Path, name: &str, bild: &RgbImage, tag: u32) {
+    fs::create_dir_all(ordner).unwrap();
     let wie = Packen {
         qualitaet: 95,
         hoechstens: None,
@@ -96,7 +101,7 @@ pub fn messfoto(ordner: &Path, name: &str, (b, h): (u32, u32), tag: u32) {
             .and_then(|t| t.and_hms_opt(12, 0, 0))
             .unwrap(),
     };
-    fs::write(ordner.join(name), packen(&bild, &wie).unwrap().daten).unwrap();
+    fs::write(ordner.join(name), packen(bild, &wie).unwrap().daten).unwrap();
 }
 
 /// Welche Stelle des [`messfoto`] im fertigen Bild hier liegt, je 0 bis 1.
@@ -125,6 +130,13 @@ pub fn gezeigter_teil(bild: &RgbImage) -> [f32; 4] {
         b[0] + halb[0],
         b[1] + halb[1],
     ]
+}
+
+/// Um so viele Grad fällt im [`messfoto`] (2400 × 1600), was im fertigen Bild waagerecht liegt.
+pub fn neigung(bild: &RgbImage) -> f32 {
+    let (a, b) = (stelle(bild, [0.1, 0.5]), stelle(bild, [0.9, 0.5]));
+    let weg = vec2((b[0] - a[0]) * 2400.0, (b[1] - a[1]) * 1600.0);
+    weg.angle().to_degrees()
 }
 
 #[track_caller]
@@ -449,6 +461,23 @@ impl Test {
     /// Mit Tab bis zu diesem Teil und Enter
     #[track_caller]
     pub fn tab(&mut self, teil: &str) {
+        self.tab_bis(teil);
+        self.taste(Key::Enter);
+    }
+
+    /// Mit Tab zu diesem Regler, dann so oft diese Taste
+    #[track_caller]
+    pub fn regler(&mut self, teil: &str, key: Key, oft: usize) {
+        self.tab_bis(teil);
+        for _ in 0..oft {
+            self.h.key_press(key);
+            self.h.step();
+        }
+        self.ruhen();
+    }
+
+    #[track_caller]
+    fn tab_bis(&mut self, teil: &str) {
         let mut weg = vec![];
         for _ in 0..90 {
             self.h.key_press(Key::Tab);
@@ -456,7 +485,7 @@ impl Test {
             self.h.step();
             let hier = self.gewaehlt();
             if hier.as_deref() == Some(teil) {
-                return self.taste(Key::Enter);
+                return;
             }
             weg.push(hier.unwrap_or_default());
         }
@@ -672,7 +701,7 @@ impl Test {
     pub fn ja_ergibt(&mut self, vorher: Option<&RgbImage>) -> RgbImage {
         self.geladen();
         let zahl = self.ja() + 1;
-        self.taste(Key::ArrowRight);
+        self.klick("ja");
         assert_eq!(self.ja(), zahl);
         let lesen = |t: &Self| {
             let ziel = t.ziel();
