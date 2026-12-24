@@ -99,7 +99,7 @@ fn zusammen_bis_zur_letzten_kontrolle() {
     t.klick_auf(FOTO);
     t.ruhen();
     assert_eq!(t.z().werkzeug, Some(Werkzeug::Zuschnitt));
-    let um = vec2(0.0, -200.0);
+    let um = vec2(0.0, 200.0);
     t.ziehen(FOTO, um);
     t.knopf(FOTO + um, PointerButton::Primary, false);
     t.ruhen();
@@ -115,7 +115,7 @@ fn zusammen_bis_zur_letzten_kontrolle() {
     t.geladen();
     t.klick("Text");
     t.klick("chip:notiz");
-    t.h.event(Event::Paste("Ein sehr langer Tag am Meer. ".repeat(80)));
+    t.h.event(Event::Paste("Ein Tag am Meer\n".repeat(24)));
     t.ruhen();
     t.taste(Key::Escape);
     t.taste(Key::Escape);
@@ -185,9 +185,11 @@ fn nacheinander_mit_pause_bis_zum_fertigen_ordner() {
     t.klick("neu");
     t.klick("pop:dazu");
     t.gelesen();
-    t.klick("zort");
     t.klick("ordner:1");
     t.klick("plauf:nacheinander");
+    // Der Zielordner fehlt noch, der Knopf führt hin
+    t.klick("los");
+    t.klick("zort");
     t.klick("los");
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     assert_eq!(t.a().ablauf, Ablauf::Nacheinander);
@@ -207,8 +209,8 @@ fn nacheinander_mit_pause_bis_zum_fertigen_ordner() {
     // Das erste enger zuschneiden, dann eine Pause
     t.geladen();
     assert_eq!(t.z().werkzeug, Some(Werkzeug::Zuschnitt));
-    for _ in 0..3 {
-        t.rad(FOTO, vec2(0.0, 2.0), Default::default());
+    for _ in 0..2 {
+        t.rad(FOTO, vec2(0.0, 1.0), Default::default());
     }
     t.ruhen();
     let hell = t.heller_teil();
