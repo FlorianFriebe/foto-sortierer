@@ -106,11 +106,13 @@ fn foto(ordner: &str, n: u32) -> FotoInfo {
 }
 
 fn hinweise(auftraege: &[Auftrag]) -> Vec<&Hinweis> {
-    let nur = |a| match a {
-        Auftrag::Hinweis(h) => Some(h),
-        _ => None,
-    };
-    auftraege.iter().filter_map(nur).collect()
+    auftraege
+        .iter()
+        .filter_map(|a| match a {
+            Auftrag::Hinweis(h) => Some(h),
+            _ => None,
+        })
+        .collect()
 }
 
 fn abgleiche(auftraege: &[Auftrag]) -> usize {
