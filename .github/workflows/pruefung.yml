@@ -41,7 +41,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Vergleich-mit-der-Vorlage
@@ -80,7 +80,7 @@ jobs:
       - name: Touchpad-Probe öffnet sich
         shell: pwsh
         run: ./tools/messen/start.ps1 -Programm target/release/probe.exe -Titel "Touchpad-Probe" -Anzahl 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Foto-Sortierer-Windows
           path: |
