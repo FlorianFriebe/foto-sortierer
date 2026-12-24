@@ -16,7 +16,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster_mit};
+use super::{Bild, Schrift, Stand, fokusring, gefaerbt, liste::zu_sehen, mit_hinweis, taster_mit};
 use crate::{
     Aussehen,
     aufklapp::Aufklappfeld,
@@ -178,6 +178,9 @@ pub(crate) fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Respons
     // Ein Menü geht noch zu, während das nächste schon aufgeht. Deshalb gehört die Zeile zum Bauteil.
     let id = bauteil.with(punkt.teil);
     let antwort = taster_mit(ui, id, punkt.teil, lage, Sense::click(), info);
+    if !zu_sehen(ui, lage) {
+        return antwort;
+    }
     let stand = Stand::von(ui.ctx(), &antwort);
     let grund = (punkt.an && stand.ueberfahren).then_some(farben.hoch);
     let maler = ui.painter();
