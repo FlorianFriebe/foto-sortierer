@@ -51,6 +51,8 @@ pub struct Bilder {
     gebraucht: RefCell<Vec<(FotoId, Fassung)>>,
     /// ein Foto und das schon behaltene mit demselben Motiv
     gleiches: Option<(FotoId, FotoId)>,
+    /// das schärfste der Fotos, die gerade verglichen werden
+    schaerfstes: Option<FotoId>,
 }
 
 impl Bilder {
@@ -109,6 +111,16 @@ impl Bilder {
 
     pub fn schon_behalten_setzen(&mut self, foto: &FotoId, anderes: Option<FotoId>) {
         self.gleiches = anderes.map(|anderes| (foto.clone(), anderes));
+    }
+
+    /// Ob es unter den Fotos, die gerade verglichen werden, am schärfsten ist (S22).
+    pub fn am_schaerfsten(&self, foto: &FotoId) -> bool {
+        self.schaerfstes.as_ref() == Some(foto)
+    }
+
+    /// `None`, solange das nicht feststeht oder keins heraussticht.
+    pub fn schaerfstes_setzen(&mut self, foto: Option<FotoId>) {
+        self.schaerfstes = foto;
     }
 
     /// Legt ein Bild ab. Ein vorhandenes wird ohne Flackern ersetzt.
