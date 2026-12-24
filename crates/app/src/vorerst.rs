@@ -13,8 +13,7 @@ pub fn gebaut(z: &Zustand, befehle: Vec<Befehl>) -> (Vec<Befehl>, Vec<Hinweis>) 
     let mut hinweise = Vec::new();
     let befehle = befehle.into_iter().filter(|befehl| {
         let was = match befehl {
-            Befehl::VergleichOeffnen => "Vergleichen",  // D36
-            Befehl::Vollansicht(true) => "Vollansicht", // C35
+            Befehl::VergleichOeffnen => "Vergleichen", // D36
             Befehl::HorizontZeichnen(true) => "Horizont zeichnen", // C30
             Befehl::WerkzeugOeffnen(w) | Befehl::WerkzeugUmschalten(w)
                 if z.werkzeug != Some(*w) =>

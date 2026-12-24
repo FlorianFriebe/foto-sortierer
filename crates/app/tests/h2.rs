@@ -194,7 +194,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
         ("Anpassen", Key::L, "Anpassen"),
         ("Text", Key::T, "Text"),
         ("Vergleichen", Key::S, "Vergleichen"),
-        ("voll", Key::V, "Vollansicht"),
     ] {
         // Die Meldung liegt kurz über dem Hinweis zur Serie, wie im Prototyp.
         // Solange die Maus darauf steht, bleibt sie.
