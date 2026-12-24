@@ -59,6 +59,9 @@ struct Merker {
     /// Zuletzt aufgehobene Stände und wo sie liegen. Bis die Oberfläche geantwortet hat, kann
     /// derselbe noch einmal auffallen.
     aufgehoben: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
+    /// Neuere Stände aus dem Zielordner und wo der eigene ältere dafür aufgehoben ist. Ob es mit
+    /// dem neueren weitergeht, entscheidet erst die Oberfläche.
+    vorsorglich: BTreeMap<AuswahlId, (Box<Auswahl>, PathBuf)>,
 }
 
 enum Posten {
@@ -467,9 +470,22 @@ impl<W: Werkstatt> Schreiber<W> {
         fremd: Fremd,
     ) -> Result<Ergebnis, Fehler> {
         let (stand, sicherung, abweichend) = match fremd {
-            Fremd::Neuer(dort) => (dort, self.aufheben(merker, hier)?, false),
+            Fremd::Neuer(dort) => {
+                let sicherung = self.aufheben(merker, hier)?;
+                let neu = (dort.clone(), sicherung.clone());
+                merker.vorsorglich.insert(hier.id.clone(), neu);
+                (dort, sicherung, false)
+            }
             Fremd::Anders(dort) => {
                 let sicherung = self.aufheben(merker, &dort)?;
+                // Inzwischen wurde hier weiter entschieden, der neuere hat den eigenen nie ersetzt.
+                // Dessen Sicherung ist überzählig: Was darin steht, steckt in beiden Ständen.
+                if let Some((neuer, ort)) = merker.vorsorglich.remove(&hier.id)
+                    && !hier.enthaelt(&neuer)
+                    && ort != sicherung
+                {
+                    self.ablage.sicherung_ablegen(&ort)?;
+                }
                 (dort, sicherung, true)
             }
         };
