@@ -104,7 +104,7 @@ pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         // Im Kachelmenü beginnt er auch auf der Ordnerseite (S6)
         an(ui, ganz, blatt, ansehen::export::zeichnen);
     }
-    if einfuehrung::offen(blatt.z) {
+    if einfuehrung::offen(ui.ctx(), blatt.z) {
         an(ui, ganz, blatt, einfuehrung::zeichnen);
     }
     if blatt.z.ansicht == Ansicht::Aussuchen {

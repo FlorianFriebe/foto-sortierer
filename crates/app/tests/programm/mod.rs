@@ -366,6 +366,8 @@ impl Test {
         let beginn = alt.beginn;
         alt.arbeiter
             .beenden(&mut alt.z, || zeit(beginn), Duration::from_secs(20));
+        // Ein neues Programm weiß auch von der Oberfläche nichts mehr
+        self.h.ctx.data_mut(|d| d.clear());
         dabei();
         self.ruhen();
     }
@@ -652,8 +654,28 @@ impl Test {
         }
         self.klick("los");
         assert_eq!(self.z().ansicht, Ansicht::Aussuchen);
+        self.ruhen();
+        self.einfuehrung_ueberspringen();
         self.geladen();
         self.schuss("aussuchen");
+    }
+
+    /// Beim ersten Foto eines neuen PCs liegt die Einführung darüber. Dahinter geschieht nichts, und
+    /// nach „Überspringen“ ist sie für immer weg.
+    #[track_caller]
+    pub fn einfuehrung_ueberspringen(&mut self) {
+        assert!(self.sichtbar("1 von 4"), "{:?}", self.texte());
+        assert!(!self.z().einstellungen.einfuehrung_gesehen);
+        let vorher = self.stand();
+        self.taste(Key::ArrowRight);
+        self.ziehen(FOTO - vec2(0.0, 200.0), vec2(300.0, 0.0));
+        self.knopf(FOTO + vec2(300.0, -200.0), PointerButton::Primary, false);
+        self.ruhen();
+        assert!(self.stand() == vorher, "hinter der Einführung entschieden");
+        self.klick("einf:weg");
+        assert!(!self.sichtbar("1 von 4"));
+        assert!(self.z().einstellungen.einfuehrung_gesehen);
+        assert!(self.stand() == vorher, "„Überspringen“ ändert ein Foto");
     }
 
     /// Entscheidungen, Bearbeitung und Text. Wo ein fertiges Bild liegt, ändert sich nebenbei.
