@@ -5,7 +5,7 @@
 
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -33,7 +33,24 @@ const NOCHMAL: &str = "Noch einmal";
 /// Dateien eines Ordners samt Unterordnern, mit Inhalt und Änderungszeit
 type Dateien = BTreeMap<String, (Vec<u8>, SystemTime)>;
 
+/// Das Programm legt nebenher ab und benennt um. Verschwindet beim Lesen eine Datei, zählt nichts von
+/// diesem Durchgang, und alles wird noch einmal gelesen. Jeder andere Fehler bleibt einer.
 fn dateien(ordner: &Path) -> Dateien {
+    let beginn = Instant::now();
+    loop {
+        match in_einem_durchgang(ordner) {
+            Ok(alle) => return alle,
+            Err(fehler) => assert!(
+                fehler.kind() == io::ErrorKind::NotFound
+                    && beginn.elapsed() < Duration::from_secs(10),
+                "{}: {fehler}",
+                ordner.display()
+            ),
+        }
+    }
+}
+
+fn in_einem_durchgang(ordner: &Path) -> io::Result<Dateien> {
     let mut alle = Dateien::new();
     let mut offen = vec![ordner.to_owned()];
     while let Some(ort) = offen.pop() {
@@ -41,7 +58,7 @@ fn dateien(ordner: &Path) -> Dateien {
             continue;
         };
         for eintrag in eintraege {
-            let pfad = eintrag.unwrap().path();
+            let pfad = eintrag?.path();
             if pfad.is_dir() {
                 offen.push(pfad);
                 continue;
@@ -50,11 +67,11 @@ fn dateien(ordner: &Path) -> Dateien {
             if innen.starts_with('.') {
                 continue; // Hier merkt sich das Programm, welche Bilder von ihm sind.
             }
-            let zeit = fs::metadata(&pfad).unwrap().modified().unwrap();
-            alle.insert(innen.replace('\\', "/"), (fs::read(&pfad).unwrap(), zeit));
+            let zeit = fs::metadata(&pfad)?.modified()?;
+            alle.insert(innen.replace('\\', "/"), (fs::read(&pfad)?, zeit));
         }
     }
-    alle
+    Ok(alle)
 }
 
 fn namen(dateien: &Dateien) -> Vec<&str> {
