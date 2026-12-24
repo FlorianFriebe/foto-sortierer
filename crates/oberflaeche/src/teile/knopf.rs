@@ -1,13 +1,13 @@
 //! Knöpfe in allen Arten und der Tastenhinweis.
 
 use egui::{
-    Align, Align2, Color32, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    Align, Align2, Color32, Id, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
     Vec2, Widget, WidgetInfo, emath::Rot2, pos2, vec2,
 };
 
 use super::{
-    Bild, Schrift, Stand, Untergrund, fokusring, gefaerbt, gerundet, maler_auf, mit_druck,
-    mit_hinweis, taster,
+    Bild, Schrift, Stand, Untergrund, fokusring, gefaerbt, gerundet, id, maler_auf, mit_druck,
+    mit_hinweis, taster, taster_mit,
 };
 use crate::{
     Aussehen,
@@ -98,6 +98,7 @@ pub struct Knopf<'a> {
     hoehe: Option<f32>,
     innen: Option<f32>,
     hinweis: Option<&'a str>,
+    id: Option<Id>,
 }
 
 impl<'a> Knopf<'a> {
@@ -117,6 +118,7 @@ impl<'a> Knopf<'a> {
             hoehe: None,
             innen: None,
             hinweis: None,
+            id: None,
         }
     }
 
@@ -194,6 +196,12 @@ impl<'a> Knopf<'a> {
     /// Abstand vom Rand zum Inhalt.
     pub fn innen(mut self, innen: f32) -> Self {
         self.innen = Some(innen);
+        self
+    }
+
+    /// Eigene Id, wenn dieselbe Kennung im Fenster zweimal vorkommt.
+    pub fn id(mut self, id: Id) -> Self {
+        self.id = Some(id);
         self
     }
 
@@ -287,7 +295,8 @@ impl Widget for Knopf<'_> {
             }
             _ => WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.name),
         };
-        let antwort = taster(ui, self.teil, lage, Sense::click(), info);
+        let id = self.id.unwrap_or_else(|| id(self.teil));
+        let antwort = taster_mit(ui, id, self.teil, lage, Sense::click(), info);
         let stand = Stand::von(ui.ctx(), &antwort);
         let (fuellung, vorn, tiefe) = self.farben(&farben, stand.ueberfahren);
 
