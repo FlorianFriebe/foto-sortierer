@@ -83,7 +83,14 @@ pub fn ausfuehren(auftrag: Auftrag, w: &mut Werkzeug<'_>) {
         Auftrag::ZielordnerSuchen => ordner::ziel_suchen(w),
         Auftrag::ZielPruefen { auswahl, ort } => ordner::ziel_pruefen(auswahl, ort, w),
         Auftrag::OrdnerOeffnen(pfad) => ordner::oeffnen(&pfad, w),
-        Auftrag::Exportieren(fotos) => export::exportieren(&fotos, w),
+        Auftrag::Exportieren(fotos) => export::exportieren(fotos, w),
+        Auftrag::ExportSchreiben {
+            auswahl,
+            fotos,
+            ort,
+            bereit,
+        } => export::schreiben(&auswahl, &fotos, ort, bereit, w),
+        Auftrag::ExportAbbrechen => w.arbeiter.export_abbrechen(),
         Auftrag::Aussen(befehl) => aussen(*befehl, w),
         // Was sich am Bild ändert, merkt `foto::Anzeige` vor dem nächsten Zeichnen selbst
         Auftrag::Vorschau(_) => {}

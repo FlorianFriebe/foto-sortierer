@@ -11,6 +11,8 @@ pub fn gebaut(befehle: Vec<Befehl>) -> (Vec<Befehl>, Vec<Hinweis>) {
     let befehle = befehle.into_iter().filter(|befehl| {
         let was = match befehl {
             Befehl::VergleichOeffnen => "Vergleichen", // D36
+            Befehl::GrossZeigen(_) => "Groß ansehen",  // D39
+            Befehl::Diashow(true) => "Diashow",        // D39
             _ => return true,
         };
         let hinweis = Hinweis::NochNichtGebaut(was);

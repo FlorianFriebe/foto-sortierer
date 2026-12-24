@@ -481,6 +481,8 @@ impl Lauf<'_> {
             | Befehl::BildEntfernen(..)
             | Befehl::BilderEntfernen
             | Befehl::Exportieren
+            | Befehl::ExportierenNach { .. }
+            | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)
             | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
             Befehl::EinstellungenOeffnen(..)

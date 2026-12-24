@@ -57,9 +57,9 @@ fn mit_der_maus_vom_ersten_start_bis_zu_den_fertigen_bildern() {
     assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
     t.klick("go:ansehen");
     assert_eq!(t.z().ansicht, Ansicht::Ansehen);
-    assert!(t.sichtbar("8 Bilder behalten"));
+    assert!(t.sichtbar("8 fertige Bilder"));
     t.schuss("ansehen");
-    t.klick("ziel:auf");
+    t.klick("zielordner");
     assert_eq!(t.p().geoeffnet.len(), 2);
     t.klick("Weiter aussuchen");
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
@@ -102,9 +102,9 @@ fn nur_mit_der_tastatur_bis_zu_den_fertigen_bildern() {
     t.taste(Key::ArrowRight);
     t.bis("fertige Bilder", |t| t.ziel().len() == 8);
     t.taste(Key::G);
-    assert!(t.sichtbar("8 Bilder behalten"));
+    assert!(t.sichtbar("8 fertige Bilder"));
     t.schuss("ansehen");
-    t.tab("ziel:auf");
+    t.tab("zielordner");
     assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
     t.tab("heim");
     assert_eq!(t.z().ansicht, Ansicht::Start);

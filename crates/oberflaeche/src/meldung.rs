@@ -38,6 +38,26 @@ fn anzahl(n: usize, eins: &str, viele: &str) -> String {
     format!("{n} {}", if n == 1 { eins } else { viele })
 }
 
+fn exportiert(bilder: usize, fehlend: usize, abgebrochen: bool) -> String {
+    let kopiert = match bilder {
+        0 if abgebrochen => "Abgebrochen, es ist nichts kopiert.".to_owned(),
+        0 if fehlend == 1 => {
+            return "Das Bild ist noch nicht fertig. Versuch es gleich noch einmal.".into();
+        }
+        0 => return "Die Bilder sind noch nicht fertig. Versuch es gleich noch einmal.".into(),
+        n if abgebrochen => {
+            let schon = anzahl(n, "Bild ist", "Bilder sind");
+            format!("Abgebrochen, {schon} schon kopiert.")
+        }
+        n => format!("{} exportiert.", anzahl(n, "Bild", "Bilder")),
+    };
+    match fehlend {
+        0 => kopiert,
+        1 => format!("{kopiert} Eins fehlt, es ist noch nicht fertig."),
+        n => format!("{kopiert} {n} fehlen, sie sind noch nicht fertig."),
+    }
+}
+
 impl From<Hinweis> for Inhalt {
     fn from(hinweis: Hinweis) -> Self {
         let haken = Bild::Voll(Symbol::Haken);
@@ -118,6 +138,11 @@ impl From<Hinweis> for Inhalt {
                 "Wähl zuerst, wohin die fertigen Bilder sollen.".into(),
                 false,
             ),
+            Hinweis::NichtsZuExportieren => (
+                Bild::Symbol(Symbol::Bild),
+                "Hier ist noch kein Bild behalten.".into(),
+                false,
+            ),
             Hinweis::FotoNichtDa => (
                 Bild::Symbol(Symbol::Bild),
                 "Dieses Foto ist gerade nicht da.".into(),
@@ -158,6 +183,28 @@ impl From<Hinweis> for Inhalt {
             Hinweis::VonVorn(name) => (haken, format!("„{name}“ beginnt von vorn."), true),
             Hinweis::Entfernt(1) => (haken, "Entfernt.".into(), true),
             Hinweis::Entfernt(n) => (haken, format!("{n} Bilder entfernt."), true),
+            Hinweis::Exportiert {
+                bilder,
+                fehlend,
+                abgebrochen,
+            } => {
+                let zeichen = if bilder == 0 {
+                    Bild::Symbol(Symbol::Bild)
+                } else {
+                    haken
+                };
+                (zeichen, exportiert(bilder, fehlend, abgebrochen), false)
+            }
+            Hinweis::ExportGescheitert { grund, bilder } => {
+                let text = match bilder {
+                    0 => grund,
+                    n => {
+                        let schon = anzahl(n, "Bild ist", "Bilder sind");
+                        format!("{grund} {schon} schon kopiert.")
+                    }
+                };
+                (Bild::Symbol(Symbol::Warnung), text, false)
+            }
             Hinweis::Uebertragen(n) => {
                 let fotos = anzahl(n, "ähnliches Foto", "ähnliche Fotos");
                 (kopie, format!("Übertragen auf {fotos}."), true)
@@ -482,14 +529,21 @@ fn stoerung(ctx: &Context, z: &Zustand) -> Option<(String, String)> {
 /// Welche Stelle der Meldung wo liegt. Über dem Foto steht sie oben, sonst unten, wo sie nichts
 /// verdeckt.
 fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
+    const UEBER_LEISTE: f32 = 98.0;
     let fenster = ctx.content_rect();
     let mitte = fenster.center().x;
     let unten = |x, rand| (Align2::CENTER_BOTTOM, pos2(x, fenster.bottom() - rand));
+    // Beim Exportieren liegt auch auf den anderen Seiten unten eine Leiste.
+    let rand = if z.export.is_some() {
+        UEBER_LEISTE
+    } else {
+        24.0
+    };
     match z.ansicht {
         Ansicht::Aussuchen => (Align2::CENTER_TOP, pos2(mitte, fenster.top() + 70.0)),
-        Ansicht::Ordner => unten(mitte - 206.0, 24.0),
-        Ansicht::Ansehen => unten(mitte, 98.0),
-        Ansicht::Start => unten(mitte, 24.0),
+        Ansicht::Ordner => unten(mitte - 206.0, rand),
+        Ansicht::Ansehen => unten(mitte, UEBER_LEISTE),
+        Ansicht::Start => unten(mitte, rand),
     }
 }
 
@@ -597,5 +651,36 @@ mod tests {
             ruecknehmbar: false,
         };
         assert_eq!(inhalt, erwartet);
+    }
+
+    #[test]
+    fn export_sagt_was_angekommen_ist() {
+        let text = |bilder, fehlend, abgebrochen| {
+            Inhalt::from(Hinweis::Exportiert {
+                bilder,
+                fehlend,
+                abgebrochen,
+            })
+            .text
+        };
+        assert_eq!(text(1, 0, false), "1 Bild exportiert.");
+        assert_eq!(
+            text(12, 2, false),
+            "12 Bilder exportiert. 2 fehlen, sie sind noch nicht fertig."
+        );
+        assert_eq!(
+            text(0, 3, false),
+            "Die Bilder sind noch nicht fertig. Versuch es gleich noch einmal."
+        );
+        assert_eq!(text(0, 0, true), "Abgebrochen, es ist nichts kopiert.");
+        assert_eq!(text(1, 0, true), "Abgebrochen, 1 Bild ist schon kopiert.");
+        let voll = Hinweis::ExportGescheitert {
+            grund: "In E: ist kein Platz mehr.".into(),
+            bilder: 2,
+        };
+        assert_eq!(
+            Inhalt::from(voll).text,
+            "In E: ist kein Platz mehr. 2 Bilder sind schon kopiert."
+        );
     }
 }

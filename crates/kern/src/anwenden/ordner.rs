@@ -38,7 +38,12 @@ impl Lauf<'_> {
             }
             Befehl::OrdnerFotoZeigen { ordner, foto } => self.ordner_foto_zeigen(&ordner, &foto),
             Befehl::OrdnerExportieren(pfad) => {
-                let fotos = self.im_ordner(&pfad, Some(Entscheidung::Ja));
+                let mut fotos = self.im_ordner(&pfad, Some(Entscheidung::Ja));
+                // Was durch Zeitraum oder Lage herausfiel, liegt auch nicht im Zielordner.
+                if let Some(a) = self.z.aktiv() {
+                    let raus = self.z.ausgeschlossen(a);
+                    fotos.retain(|f| !raus.contains(f));
+                }
                 self.exportieren(fotos);
             }
             Befehl::NeinsNochmal(pfad) => {

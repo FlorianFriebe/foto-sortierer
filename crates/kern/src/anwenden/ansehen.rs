@@ -1,10 +1,12 @@
 //! Fertige Bilder ansehen.
 
+use std::path::PathBuf;
+
 use super::{Lauf, blaettern};
-use crate::auswahl::{Entscheidung, FotoId};
+use crate::auswahl::{AuswahlId, Entscheidung, FotoId};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{Schritt, setzen};
-use crate::zustand::Ansicht;
+use crate::zustand::{Ansicht, Export};
 
 impl Lauf<'_> {
     pub(super) fn befehl_ansehen(&mut self, befehl: Befehl) {
@@ -72,6 +74,20 @@ impl Lauf<'_> {
                 let fotos = self.markierte_oder_alle();
                 self.exportieren(fotos);
             }
+            Befehl::ExportierenNach {
+                auswahl,
+                fotos,
+                ort,
+            } => self.exportieren_nach(auswahl, fotos, ort),
+            Befehl::ExportAbbrechen => {
+                if self.z.export.as_ref().is_some_and(|e| e.wartet) {
+                    // Es läuft noch nichts, das sich melden würde.
+                    self.export_fertig(0, 0, true, None);
+                } else if let Some(export) = &mut self.z.export {
+                    export.bricht_ab = true;
+                    self.auftrag(Auftrag::ExportAbbrechen);
+                }
+            }
             Befehl::Diashow(an) => {
                 if an {
                     let fotos = self.markierte_oder_alle();
@@ -135,9 +151,66 @@ impl Lauf<'_> {
 
     pub(super) fn exportieren(&mut self, fotos: Vec<FotoId>) {
         if fotos.is_empty() {
-            self.hinweis(Hinweis::KeineFotos);
-        } else {
+            self.hinweis(Hinweis::NichtsZuExportieren);
+        } else if self.z.export.is_none() {
+            // Läuft schon einer, ist er zu sehen.
             self.auftrag(Auftrag::Exportieren(fotos));
         }
+    }
+
+    fn exportieren_nach(&mut self, auswahl: AuswahlId, fotos: Vec<FotoId>, ort: PathBuf) {
+        if self.z.export.is_some() || fotos.is_empty() {
+            return;
+        }
+        self.z.export = Some(Export {
+            auswahl,
+            fotos,
+            ort,
+            fertig: 0,
+            wartet: true,
+            bricht_ab: false,
+        });
+        self.export_schreiben(false);
+    }
+
+    /// Erst wenn im Zielordner nichts mehr in Arbeit ist, liegt dort jedes Bild so, wie es
+    /// zuletzt bearbeitet wurde.
+    pub(super) fn export_schreiben(&mut self, bereit: bool) {
+        let Some(export) = self.z.export.as_ref().filter(|e| e.wartet) else {
+            return;
+        };
+        self.auftrag(Auftrag::ExportSchreiben {
+            auswahl: export.auswahl.clone(),
+            fotos: export.fotos.clone(),
+            ort: export.ort.clone(),
+            bereit,
+        });
+    }
+
+    pub(super) fn export_laeuft(&mut self, fertig: usize) {
+        if let Some(export) = &mut self.z.export {
+            export.wartet = false;
+            export.fertig = fertig.min(export.fotos.len());
+        }
+    }
+
+    pub(super) fn export_fertig(
+        &mut self,
+        bilder: usize,
+        fehlend: usize,
+        abgebrochen: bool,
+        fehler: Option<String>,
+    ) {
+        if self.z.export.take().is_none() {
+            return;
+        }
+        self.hinweis(match fehler {
+            Some(grund) => Hinweis::ExportGescheitert { grund, bilder },
+            None => Hinweis::Exportiert {
+                bilder,
+                fehlend,
+                abgebrochen,
+            },
+        });
     }
 }
