@@ -34,6 +34,13 @@ fn entscheiden(t: &mut Test, name: &str, taste: Key) {
     t.taste(taste);
 }
 
+fn einfuehrung_zeigen(t: &mut Test) {
+    let p = t.h.state_mut().as_mut().unwrap();
+    p.befehl(Befehl::EinfuehrungZeigen(true));
+    t.ruhen();
+    assert!(t.sichtbar("1 von 4"), "{:?}", t.texte());
+}
+
 fn fertig(t: &mut Test, anzahl: usize) {
     t.bis("fertige Bilder", |t| {
         t.ziel().len() == anzahl && !t.p().arbeiter.gleicht_ab(&t.a().id)
@@ -194,6 +201,9 @@ fn nacheinander_mit_pause_bis_zum_fertigen_ordner() {
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     assert_eq!(t.a().ablauf, Ablauf::Nacheinander);
 
+    t.ruhen();
+    t.einfuehrung_ueberspringen();
+
     // Erst nur aussuchen, der Zuschnitt geht nicht von allein auf
     entscheiden(&mut t, "IMG_1", Key::ArrowRight);
     assert_eq!(t.z().werkzeug, None);
@@ -216,10 +226,22 @@ fn nacheinander_mit_pause_bis_zum_fertigen_ordner() {
     let hell = t.heller_teil();
     t.schuss("zuschneiden");
     entscheiden(&mut t, "IMG_1", Key::ArrowRight);
+    // Wer die Einführung noch einmal zeigt und dann schließt, sieht sie beim Start wieder. Auch im
+    // zweiten Durchgang ändert sie nichts, und Esc beendet nur sie.
+    einfuehrung_zeigen(&mut t);
     neu_starten(&mut t, "1 von 3 zugeschnitten");
     t.geladen();
-    assert_eq!(t.a().phase, Phase::Zuschneiden);
-    assert_eq!(t.z().werkzeug, Some(Werkzeug::Zuschnitt));
+    let im_zweiten = |t: &Test| {
+        assert_eq!(t.a().phase, Phase::Zuschneiden);
+        assert_eq!(t.z().werkzeug, Some(Werkzeug::Zuschnitt));
+        assert_eq!(t.aktuell(), "IMG_3");
+    };
+    t.einfuehrung_ueberspringen();
+    im_zweiten(&t);
+    einfuehrung_zeigen(&mut t);
+    t.taste(Key::Escape);
+    assert!(!t.sichtbar("1 von 4"));
+    im_zweiten(&t);
 
     // Nein nimmt heraus, Rückgängig holt zurück
     entscheiden(&mut t, "IMG_3", Key::ArrowLeft);
