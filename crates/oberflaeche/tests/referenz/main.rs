@@ -128,13 +128,11 @@ struct Programm {
 }
 
 impl Programm {
-    fn zeichnen(ui: &mut egui::Ui, p: &mut Option<Self>, ausgang: &Zustand, art: &str) {
+    fn zeichnen(ui: &mut egui::Ui, p: &mut Option<Self>, ausgang: &Zustand) {
         let p = p.get_or_insert_with(|| {
             let mut zustand = ausgang.clone();
-            zustand.einstellungen.aussehen.thema = match art {
-                "dunkel" => Thema::Dunkel,
-                _ => Thema::Hell,
-            };
+            // Wie in der Vorlage: Eingestellt ist „Windows“, und der PC ist hell oder dunkel
+            zustand.einstellungen.aussehen.thema = Thema::Windows;
             zustand.einstellungen.aussehen.uebergaenge = Uebergaenge::Aus;
             let mut bilder = Bilder::default();
             bilder.schaerfstes_setzen(Some(beispiel::schaerfstes()));
@@ -173,9 +171,14 @@ fn pruefe_zustand(
     let mut fenster = fenster(
         soll.fenster,
         art,
-        |ui, p| Programm::zeichnen(ui, p, &ausgang.zustand, art),
+        |ui, p| Programm::zeichnen(ui, p, &ausgang.zustand),
         None,
     );
+    let pc = match art {
+        "dunkel" => egui::Theme::Dark,
+        _ => egui::Theme::Light,
+    };
+    fenster.input_mut().system_theme = Some(pc);
     fenster.run();
     for handgriff in ausgang.danach {
         if !ausfuehren(&mut fenster, handgriff) {
