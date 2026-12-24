@@ -18,7 +18,8 @@ use oberflaeche::schliessen::{Anlass, Antwort};
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
-    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle, toene::Horcher,
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
+    toene::Horcher,
 };
 use crate::vorerst;
 

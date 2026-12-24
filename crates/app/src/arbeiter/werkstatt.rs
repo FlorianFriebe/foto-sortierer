@@ -127,11 +127,7 @@ impl Werkstatt for Echt {
         let gefunden = foto.map(|f| auswerten::gesichter(&f.bild, &gesichter));
         let feld = |g: auswerten::Gesicht| [g.x, g.y, g.breite, g.hoehe];
         // Lässt sich das Foto nicht laden, sagt das schon die Karte
-        gefunden
-            .unwrap_or_default()
-            .into_iter()
-            .map(feld)
-            .collect()
+        gefunden.unwrap_or_default().into_iter().map(feld).collect()
     }
 
     fn fertig(&self, auswahl: &Auswahl, fertig: &Bild) -> Result<Vec<u8>, String> {

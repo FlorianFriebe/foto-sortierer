@@ -6,7 +6,9 @@ mod programm;
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, accesskit, pos2};
+use egui::{
+    Color32, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, accesskit, pos2,
+};
 use kern::{
     anwenden,
     auswahl::{Ablauf, Entscheidung, FotoId, Phase},
@@ -33,6 +35,18 @@ struct Test {
     p: Programm,
     fenster: Rect,
     vorgelesen: Option<accesskit::TreeUpdate>,
+    /// Texte, wie sie gezeichnet sind, mit ihrer Höhe und Deckkraft
+    gezeichnet: Vec<(String, f32, f32)>,
+}
+
+fn geschrieben(form: &Shape, texte: &mut Vec<(String, f32, f32)>) {
+    match form {
+        Shape::Vec(formen) => formen.iter().for_each(|f| geschrieben(f, texte)),
+        Shape::Text(t) => {
+            texte.push((t.galley.text().to_owned(), t.pos.y, t.opacity_factor));
+        }
+        _ => {}
+    }
 }
 
 impl Test {
@@ -41,6 +55,7 @@ impl Test {
             p: Programm::neu(zustand),
             fenster: GROESSE,
             vorgelesen: None,
+            gezeichnet: vec![],
         };
         t.p.ctx.enable_accesskit();
         t.bild(vec![Event::PointerMoved(FREI)]);
@@ -78,6 +93,10 @@ impl Test {
             befehle.extend(fenster.zeichnen(ui, z, bilder));
         });
         aus.textures_delta.clear();
+        self.gezeichnet.clear();
+        for form in &aus.shapes {
+            geschrieben(&form.shape, &mut self.gezeichnet);
+        }
         self.vorgelesen = aus.platform_output.accesskit_update;
         for befehl in befehle {
             self.tun(befehl);
@@ -220,11 +239,34 @@ fn schlussseite_erscheint_nacheinander() {
     let mut t = Test::neu("aussuchen-fertig");
     t.klick("undo");
     t.taste(Key::ArrowLeft);
-    let zeichen = t.ort("gross-ok").unwrap();
-    let vorher = zeichen.top();
+    let hier = |t: &Test, text: &str| {
+        let mut alle = t.gezeichnet.iter();
+        alle.find(|(da, ..)| da == text).cloned()
+    };
+    let titel = "Alles entschieden";
+    let satz = "2 Ja, 12 Nein. Deine Originale sind unverändert.";
+    let ende: Vec<_> = {
+        let mut fertig = Test::neu("aussuchen-fertig");
+        fertig.ruhen();
+        [titel, satz]
+            .map(|text| hier(&fertig, text).unwrap().1)
+            .into()
+    };
+    // Mittendrin sind beide noch unterwegs, der Satz etwas weiter zurück
+    let mitten = (0..30).any(|_| {
+        t.bild(vec![]);
+        let da = [titel, satz].map(|text| hier(&t, text));
+        let [Some(titel), Some(satz)] = da else {
+            return false;
+        };
+        let rest = [titel.1 - ende[0], satz.1 - ende[1]];
+        rest[0] > 0.5 && rest[1] > rest[0] + 0.5
+    });
+    assert!(mitten);
     t.ruhen();
-    let danach = t.ort("gross-ok").unwrap().top();
-    assert!(vorher > danach + 1.0, "kommt von unten: {vorher} {danach}");
+    for (text, ende) in [titel, satz].into_iter().zip(ende) {
+        assert!((hier(&t, text).unwrap().1 - ende).abs() < 0.1, "{text}");
+    }
 }
 
 #[test]
@@ -291,7 +333,10 @@ fn ein_einzelnes_bild_heisst_auch_so() {
     }
     t.hinweise(vec![vec![Grund::KeinDatum]]);
     t.steht_da("Jetzt 1 Bild zuschneiden");
-    assert!(t.ort("kontrolle").is_none(), "kommt erst nach dem Zuschneiden");
+    assert!(
+        t.ort("kontrolle").is_none(),
+        "kommt erst nach dem Zuschneiden"
+    );
     t.klick("phase2");
     t.taste(Key::ArrowRight);
     t.ruhen();
@@ -452,9 +497,8 @@ fn pruefen(t: &Test, titel: &str) {
             assert!(k.label().is_some_and(|l| !l.is_empty()), "{k:?}");
         }
     }
-    let ueberschrift = |k: &accesskit::Node| {
-        k.role() == accesskit::Role::Heading && k.label() == Some(titel)
-    };
+    let ueberschrift =
+        |k: &accesskit::Node| k.role() == accesskit::Role::Heading && k.label() == Some(titel);
     assert!(baum.nodes.iter().any(|(_, k)| ueberschrift(k)));
 }
 

@@ -25,6 +25,7 @@ use crate::{
 
 /// Kachel mit dem großen Zeichen, etwas schräg
 const KACHEL: f32 = 92.0;
+const ZEICHEN: f32 = 46.0;
 const SCHRAEG: f32 = -6.0;
 const LUFT: f32 = 12.0;
 const RAND: f32 = 14.0;
@@ -188,12 +189,26 @@ fn mitte(ui: &mut Ui, seit: f64, titel: &str, satz: &str, dauer: Option<&str>) -
         let maler = ui.painter();
         maler.add(RectShape::filled(kachel, rund(32.0), farben.aw).with_angle(winkel));
         let mitte = kachel.center();
-        symbol(maler, mitte, 46.0, Symbol::Haken, true, winkel, farben.akz);
+        // So viel Platz nimmt ein schräges Quadrat ein
+        let schraeg = |seite: f32| {
+            let seite = seite * (winkel.sin().abs() + winkel.cos());
+            Rect::from_center_size(mitte, vec2(seite, seite))
+        };
+        symbol(
+            maler,
+            mitte,
+            ZEICHEN,
+            Symbol::Haken,
+            true,
+            winkel,
+            farben.akz,
+        );
         melden(ui.ctx(), || {
-            Merkmal::neu("gross-ok", kachel)
+            Merkmal::neu("gross-ok", schraeg(KACHEL))
                 .grund(farben.aw)
                 .ecken(32.0)
         });
+        melden(ui.ctx(), || Merkmal::neu("symbol", schraeg(ZEICHEN)));
     });
 
     let gross = Schrift::neu(32.0, Schnitt::Halbfett, farben.text)
