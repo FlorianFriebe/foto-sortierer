@@ -182,7 +182,7 @@ pub fn nachladen(ctx: &Context, bilder: &mut Bilder) -> bool {
 /// Legt den Text auf das Foto, das dran ist, und auf das nächste. `false`, wenn nichts fehlte.
 #[allow(dead_code, reason = "nur für den Vergleich")]
 pub fn texte_nachladen(ctx: &Context, z: &Zustand, bilder: &mut Bilder) -> bool {
-    use oberflaeche::{ansicht::aussuchen::text::auf_dem_foto, teile::fertig::zuschnitt_von};
+    use oberflaeche::ansicht::aussuchen::text::auf_dem_foto;
 
     let vorn = z.aktuell().cloned();
     let danach = z.aktiv().and_then(|a| z.naechstes(a, vorn.as_ref()));
@@ -191,11 +191,13 @@ pub fn texte_nachladen(ctx: &Context, z: &Zustand, bilder: &mut Bilder) -> bool 
         if bilder.da(&id, Fassung::Text) {
             continue;
         }
-        let verhaeltnis = zuschnitt_von(z, &id, None).unwrap().verhaeltnis;
+        let (auswahl, info) = (z.aktiv().unwrap(), z.foto(&id).unwrap());
+        let (groesse, wie) = ((info.breite, info.hoehe), z.bearbeitung(auswahl, &id));
+        let verhaeltnis = kern::zuschnitt::lage(groesse, &wie, &auswahl.rahmen).verhaeltnis;
         let Some((_, satz)) = auf_dem_foto(z, &id, verhaeltnis) else {
             continue;
         };
-        let groesse = [1.0, 1.0 / verhaeltnis].map(|w| (1024.0 * w).round() as u32);
+        let groesse = [1.0, 1.0 / verhaeltnis].map(|w: f32| (1024.0 * w).round() as u32);
         let auflage = satz.auflage(&image::RgbImage::new(groesse[0], groesse[1]));
         let groesse = groesse.map(|w| w as usize);
         let bild = ColorImage::from_rgba_premultiplied(groesse, &auflage);
