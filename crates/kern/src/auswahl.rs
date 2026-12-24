@@ -213,6 +213,12 @@ impl Rahmen {
         }
     }
 
+    /// Lange durch kurze Seite
+    pub fn verhaeltnis(&self) -> f32 {
+        let (breite, hoehe) = (self.breite.max(1) as f32, self.hoehe.max(1) as f32);
+        breite.max(hoehe) / breite.min(hoehe)
+    }
+
     pub(crate) fn begrenzen(&mut self) {
         self.breite = self.breite.clamp(100, 20_000);
         self.hoehe = self.hoehe.clamp(100, 20_000);
