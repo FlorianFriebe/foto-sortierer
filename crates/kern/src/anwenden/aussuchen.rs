@@ -43,7 +43,8 @@ impl Lauf<'_> {
         if self.z.ansicht == Ansicht::Ansehen {
             // Seine Nachbarn liegen dort ohnehin bereit.
             let foto = foto.filter(|f| self.gezeigte().contains(f));
-            foto.into_iter().for_each(|f| self.auftrag(Auftrag::Laden(f)));
+            foto.into_iter()
+                .for_each(|f| self.auftrag(Auftrag::Laden(f)));
             return;
         }
         if self.z.ansicht != Ansicht::Aussuchen {

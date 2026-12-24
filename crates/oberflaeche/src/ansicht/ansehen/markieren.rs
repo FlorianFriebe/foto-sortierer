@@ -3,7 +3,7 @@
 use egui::{Align, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use kern::{auswahl::FotoId, befehl::Befehl};
 
-use super::unten;
+use super::{LEISTE, unten};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -19,7 +19,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let farben = Aussehen::von(ui.ctx()).farben;
     let anzahl = blatt.z.ansehen.markiert.len();
     let mitte = ui.max_rect().center().x;
-    unten(ui, "markiert", mitte, |ui| {
+    unten(ui, "markiert", mitte, LEISTE, |ui| {
         let text = format!("{anzahl} markiert");
         let schrift = Schrift::neu(GRUND, Schnitt::Mittel, farben.text);
         let breite = schrift.breite(ui, &text);
