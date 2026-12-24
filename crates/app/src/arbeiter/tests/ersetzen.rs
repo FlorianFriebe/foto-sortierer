@@ -193,7 +193,9 @@ fn eigene_entscheidungen_im_neuen_ordner_bleiben() {
     let bilder = dateien(&t.ziel().join("Quer"));
     let mut t = t.neustart();
 
-    assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 2));
+    // Beim zweiten steht überall Ja. Ohne den neuen Ordner in der Liste kam dessen Bild in den
+    // Papierkorb, also bringt der alte seines mit.
+    assert_eq!(t.ersetzen("neu"), ersetzt("neu", 0, 1));
     let alte = liste(&[("bild0000", Ja), ("bild0001", Ja)]);
     assert_eq!(t.entschieden("fotos"), alte, "im alten Ordner bleibt es");
     let neue = [
@@ -210,12 +212,7 @@ fn eigene_entscheidungen_im_neuen_ordner_bleiben() {
     assert_eq!(t.entschieden("fotos"), alte);
     assert_eq!(t.entschieden("neu"), liste(&neue));
     assert_eq!(t.z.auswahlen[1].fotos, andere.fotos);
-    let mut da = dateien(&t.ziel().join("Quer"));
-    for (name, bild) in &bilder {
-        assert_eq!(da.remove(name).as_ref(), Some(bild), "{}", name.display());
-    }
-    // Dazu nur das Ja aus dem neuen Ordner. Ohne ihn in der Liste lag dessen Bild im Papierkorb.
-    assert_eq!(da.len(), 1);
+    assert_eq!(dateien(&t.ziel().join("Quer")), bilder);
 
     // Hin und zurück ändert an keinem einzigen Foto etwas.
     fs::rename(t.ort("neu"), t.ort("noch einmal")).unwrap();
