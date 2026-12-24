@@ -69,7 +69,12 @@ impl Merk {
         let mut dahinter = self
             .dahinter
             .take_if(|(foto, _)| alt.foto != neu.foto && Some(&*foto) == neu.foto.as_ref());
-        if neu.schritte > alt.schritte {
+        // Wer nur das Foto oder andere bearbeitet, entscheidet nichts. Dann fliegt auch nichts weg.
+        let bearbeitet = matches!(
+            z.aktiv().and_then(|a| a.verlauf.last()),
+            Some(Schritt::Begradigt { .. } | Schritt::Uebertragen { .. })
+        );
+        if neu.schritte > alt.schritte && !bearbeitet {
             let entscheidung = alt.foto.as_ref().and_then(|f| z.aktiv()?.entscheidung(f));
             if let Some(entscheidung) = entscheidung {
                 self.abfliegen(ctx, blatt, entscheidung);

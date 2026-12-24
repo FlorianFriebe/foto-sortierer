@@ -75,7 +75,14 @@ impl<'a> Auswahlliste<'a> {
     /// Gibt die Stelle zurück, die gerade neu gewählt wurde.
     pub fn zeige(self, ui: &mut Ui) -> Option<usize> {
         let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
-        let antwort = feld(ui, &self, gezeigt);
+        let antwort = feld(
+            ui,
+            self.teil,
+            self.name,
+            gezeigt,
+            self.in_karte,
+            self.offen_dunkler,
+        );
         let breite = self.breite.unwrap_or_else(|| {
             if self.eintraege.iter().any(|e| e.erklaerung.is_some()) {
                 290.0
@@ -108,14 +115,15 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, liste: &Auswahlliste<'_>, gezeigt: &str) -> Response {
-    let Auswahlliste {
-        teil,
-        name,
-        in_karte,
-        offen_dunkler,
-        ..
-    } = *liste;
+/// Das zugeklappte Feld. Öffnen muss es, wer es zeichnet.
+pub(crate) fn feld(
+    ui: &mut Ui,
+    teil: &str,
+    name: &str,
+    gezeigt: &str,
+    in_karte: bool,
+    offen_dunkler: bool,
+) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
         (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)
@@ -172,7 +180,8 @@ fn feld(ui: &mut Ui, liste: &Auswahlliste<'_>, gezeigt: &str) -> Response {
     mit_hinweis(antwort, gekuerzt, gezeigt, None)
 }
 
-fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
+/// Eine Zeile der aufgeklappten Liste, auch für Listen mit mehr darin.
+pub(crate) fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let breite = ui.available_width();
     let (vorn, neben) = if an {
