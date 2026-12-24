@@ -1,9 +1,9 @@
 """Erzeugt die Schriften der Oberfläche in crates/oberflaeche/schriften.
 
 Aufruf: python tools/schriften.py <Ordner von Inter 4.1> <Ordner von @phosphor-icons/web 2.1.1>
-Braucht fonttools. Quellen:
-  https://github.com/rsms/inter/releases/tag/v4.1
-  https://www.npmjs.com/package/@phosphor-icons/web
+Braucht fonttools. Quellen und Lizenzen, die Texte liegen danach neben den Schriften:
+  Inter 4.1, SIL Open Font License 1.1: https://github.com/rsms/inter/releases/tag/v4.1
+  Phosphor 2.1.1, MIT: https://www.npmjs.com/package/@phosphor-icons/web
 
 Inter bekommt gleich breite Ziffern als Vorgabe. Inter-Medium-Ziffern enthält nur Ziffern, die
 verschieden breit sind, für kurze Beschriftungen wie „16:9“. Phosphor behält nur die Zeichen, die
