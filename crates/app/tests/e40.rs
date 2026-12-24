@@ -210,6 +210,13 @@ fn bedienung_wirkt_und_uebersteht_den_neustart() {
         t.ruhen();
         assert!(t.z().vollansicht && t.z().werkzeug.is_none());
         t.taste(Key::Escape);
+        // Der Platz des Textes gilt nur für dieses Foto
+        let platz = t.a().text.platz;
+        t.taste(Key::T);
+        t.klick("tp:1/0");
+        t.taste(Key::Escape);
+        assert_eq!(t.bearbeitung().textplatz, Some([1.0, 0.0]));
+        assert_eq!(t.a().text.platz, platz);
         // Was sonst reicht, ist jetzt zu kurz
         let ja = t.ja();
         t.gezogen(vec2(140.0, 0.0));
