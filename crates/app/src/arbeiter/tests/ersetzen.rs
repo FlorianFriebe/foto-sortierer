@@ -10,21 +10,25 @@ use super::*;
 type Dateien = BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)>;
 
 fn dateien(ordner: &Path) -> Dateien {
+    in_einem_durchgang(|| dateien_lesen(ordner))
+}
+
+fn dateien_lesen(ordner: &Path) -> io::Result<Dateien> {
     let mut alle = Dateien::new();
     let mut offen = vec![ordner.to_owned()];
     while let Some(ort) = offen.pop() {
-        for eintrag in fs::read_dir(ort).unwrap() {
-            let pfad = eintrag.unwrap().path();
+        for eintrag in fs::read_dir(ort)? {
+            let pfad = eintrag?.path();
             if pfad.is_dir() {
                 offen.push(pfad);
             } else {
-                let zeit = fs::metadata(&pfad).unwrap().modified().unwrap();
+                let zeit = fs::metadata(&pfad)?.modified()?;
                 let innen = pfad.strip_prefix(ordner).unwrap().to_owned();
-                alle.insert(innen, (fs::read(&pfad).unwrap(), zeit));
+                alle.insert(innen, (fs::read(&pfad)?, zeit));
             }
         }
     }
-    alle
+    Ok(alle)
 }
 
 /// Wie im Explorer: Die Kopie behält ihre Änderungszeit.
@@ -137,7 +141,7 @@ impl Test {
     /// Entscheidungen, wie sie auf der Platte stehen
     fn gesichert(&self) -> BTreeMap<FotoId, FotoStand> {
         let orte = Orte::in_ordner(self.ort("programm"));
-        let inhalt = fs::read(orte.auswahl(&self.z.auswahlen[0].id)).unwrap();
+        let inhalt = in_einem_durchgang(|| fs::read(orte.auswahl(&self.z.auswahlen[0].id)));
         serde_json::from_slice::<Auswahl>(&inhalt).unwrap().fotos
     }
 }

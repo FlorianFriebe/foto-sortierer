@@ -310,6 +310,11 @@ impl Schlange {
         inhalt.masse_unterwegs > 0 || wartende.any(Arbeit::fuer_fertige)
     }
 
+    #[cfg(test)]
+    pub fn rechnet_vorschaubilder(&self) -> bool {
+        self.inhalt().laeuft.iter().any(|(art, _)| *art == 4)
+    }
+
     pub fn beenden(&self) {
         let mut inhalt = self.inhalt();
         inhalt.ende = true;
