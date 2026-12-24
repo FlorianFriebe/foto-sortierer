@@ -20,7 +20,7 @@ use crate::{
     schrift::Schnitt,
     schritte,
     symbole::Symbol,
-    tasten,
+    tasten::{self, Aktion},
     teile::{Art, Knopf, Schrift, beim_foto_loslassen},
 };
 
@@ -218,8 +218,12 @@ fn kopf_links(ui: &mut Ui, blatt: &mut Blatt<'_>) {
 
 fn kopf_rechts(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     if blatt.z.vergleich.is_none() && blatt.z.aktuell().is_some() {
-        let voll = Knopf::rund("voll", "Vollansicht (V)", Symbol::Vollansicht);
-        if ui.add(voll.hinweis("Vollansicht (V)")).clicked() {
+        let name = match Aktion::Vollansicht.hinweis(&blatt.z.einstellungen) {
+            Some(taste) => format!("Vollansicht ({taste})"),
+            None => "Vollansicht".to_owned(),
+        };
+        let voll = Knopf::rund("voll", &name, Symbol::Vollansicht);
+        if ui.add(voll).clicked() {
             blatt.befehl(Befehl::Vollansicht(true));
         }
     }
