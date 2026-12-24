@@ -94,7 +94,7 @@ impl Kontrolle {
         arbeiter.gesichter_suchen(fotos.iter().copied());
         let mit_hinweis = self.hinweise(ctx, z, a, &fotos, arbeiter);
         (mit_hinweis != z.ansehen.mit_hinweis)
-            .then(|| Befehl::Gemeldet(Meldung::BilderMitHinweis(mit_hinweis)))
+            .then_some(Befehl::Gemeldet(Meldung::BilderMitHinweis(mit_hinweis)))
     }
 
     fn hinweise(
