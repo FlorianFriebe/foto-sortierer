@@ -236,7 +236,7 @@ fn feste_tasten_bleiben() {
 #[test]
 fn warten_haelt_alle_tasten_fest() {
     let mut t = Test::aendern("aussuchen");
-    // F1, Leertaste und Pfeile gehören dem Feld
+    // F11, Leertaste und Pfeile gehören dem Feld
     for (key, name) in [
         (Key::F11, "F11"),
         (Key::Space, "Leertaste"),
