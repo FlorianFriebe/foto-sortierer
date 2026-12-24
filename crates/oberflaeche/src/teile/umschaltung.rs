@@ -83,6 +83,7 @@ pub struct Umschaltung<'a> {
     innen: f32,
     symbol: f32,
     gleich: bool,
+    gemeldet: Option<&'static str>,
     sonst: Schnitt,
 }
 
@@ -99,6 +100,7 @@ impl<'a> Umschaltung<'a> {
             innen: if nur_bilder { 9.0 } else { 10.0 },
             symbol: 18.0,
             gleich: false,
+            gemeldet: None,
             sonst: Schnitt::Normal,
         }
     }
@@ -138,6 +140,12 @@ impl<'a> Umschaltung<'a> {
     /// Alle Teile gleich breit, statt nach ihrem Inhalt.
     pub fn gleich_breit(mut self) -> Self {
         self.gleich = true;
+        self
+    }
+
+    /// Wie die Leiste in der Vorlage heißt, wenn nicht nur „seg“.
+    pub fn gemeldet_als(mut self, name: &'static str) -> Self {
+        self.gemeldet = Some(name);
         self
     }
 
@@ -189,7 +197,8 @@ impl<'a> Umschaltung<'a> {
         flaeche(&maler, lage, 12.0, deckend, Tiefe::Vertieft, &farben);
         let nur_bilder = self.teile.iter().all(|t| t.text.is_empty());
         melden(ui.ctx(), || {
-            Merkmal::neu(if nur_bilder { "seg ico" } else { "seg" }, lage)
+            let sonst = if nur_bilder { "seg ico" } else { "seg" };
+            Merkmal::neu(self.gemeldet.unwrap_or(sonst), lage)
                 .grund(gemeldet)
                 .ecken(12.0)
         });
