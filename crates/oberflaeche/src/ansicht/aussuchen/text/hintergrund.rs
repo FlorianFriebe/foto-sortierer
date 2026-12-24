@@ -71,7 +71,9 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let eintraege = ARTEN.map(|(_, eintrag)| eintrag);
     let jetzt = ARTEN.iter().position(|(art, _)| *art == gilt.hintergrund);
     let gewaehlt = hier(ui, liste, true, |ui| {
-        Auswahlliste::neu("pop:tgrund", "Hintergrund", &eintraege, jetzt.unwrap_or(0)).zeige(ui)
+        Auswahlliste::neu("pop:tgrund", "Hintergrund", &eintraege, jetzt.unwrap_or(0))
+            .offen_dunkler()
+            .zeige(ui)
     });
     if let Some(nr) = gewaehlt {
         neu.hintergrund = ARTEN[nr].0;

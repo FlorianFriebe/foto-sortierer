@@ -29,6 +29,7 @@ pub struct Auswahlliste<'a> {
     gewaehlt: usize,
     breite: Option<f32>,
     in_karte: bool,
+    offen_dunkler: bool,
 }
 
 const HOEHE: f32 = 36.0;
@@ -49,12 +50,19 @@ impl<'a> Auswahlliste<'a> {
             gewaehlt,
             breite: None,
             in_karte: false,
+            offen_dunkler: false,
         }
     }
 
     /// Neben einer Überschrift in einer Karte: etwas niedriger, mit eigener Fläche.
     pub fn in_karte(mut self) -> Self {
         self.in_karte = true;
+        self
+    }
+
+    /// Solange die Liste offen ist, bleibt das Feld dunkler, so in der Leiste für den Text.
+    pub fn offen_dunkler(mut self) -> Self {
+        self.offen_dunkler = true;
         self
     }
 
@@ -67,7 +75,7 @@ impl<'a> Auswahlliste<'a> {
     /// Gibt die Stelle zurück, die gerade neu gewählt wurde.
     pub fn zeige(self, ui: &mut Ui) -> Option<usize> {
         let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
-        let antwort = feld(ui, self.teil, self.name, gezeigt, self.in_karte);
+        let antwort = feld(ui, &self, gezeigt);
         let breite = self.breite.unwrap_or_else(|| {
             if self.eintraege.iter().any(|e| e.erklaerung.is_some()) {
                 290.0
@@ -100,7 +108,14 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> Response {
+fn feld(ui: &mut Ui, liste: &Auswahlliste<'_>, gezeigt: &str) -> Response {
+    let Auswahlliste {
+        teil,
+        name,
+        in_karte,
+        offen_dunkler,
+        ..
+    } = *liste;
     let farben = Aussehen::von(ui.ctx()).farben;
     let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
         (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)
@@ -112,8 +127,7 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     info.current_text_value = Some(gezeigt.to_owned());
     let antwort = taster(ui, teil, lage, Sense::click(), info);
     let stand = Stand::von(ui.ctx(), &antwort);
-    // Solange die Liste offen ist, bleibt es dunkler
-    let offen = !in_karte && Aufklappfeld::ist_offen(&antwort);
+    let offen = offen_dunkler && Aufklappfeld::ist_offen(&antwort);
     let grund = if stand.ueberfahren || offen {
         farben.druck
     } else {
