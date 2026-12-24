@@ -31,6 +31,9 @@ impl Lauf<'_> {
             Befehl::Vollansicht(an)
                 if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
             {
+                if an && !self.z.vollansicht {
+                    self.hinweis(Hinweis::Vollansicht);
+                }
                 self.z.vollansicht = an;
             }
             _ => {}

@@ -123,6 +123,11 @@ impl From<Hinweis> for Inhalt {
                 "Dieses Foto ist gerade nicht da.".into(),
                 false,
             ),
+            Hinweis::Vollansicht => (
+                Bild::Symbol(Symbol::Vollansicht),
+                "Nur dein Foto. Esc oder V bringt dich zurück.".into(),
+                false,
+            ),
             Hinweis::ZielErreicht(ziel) => (
                 haken,
                 format!(

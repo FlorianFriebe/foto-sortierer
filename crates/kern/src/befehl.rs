@@ -403,6 +403,8 @@ pub enum Hinweis {
     /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.
     ZielordnerFehlt,
     FotoNichtDa,
+    /// Die Vollansicht ist offen: wie es zurückgeht
+    Vollansicht,
     ZielErreicht(u32),
     WeiterMitOrdner(String),
     NichtsRueckgaengig,
