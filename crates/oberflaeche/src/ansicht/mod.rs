@@ -95,11 +95,11 @@ pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         };
         an(ui, ganz, blatt, teil);
     }
-    if blatt.z.ansicht == Ansicht::Aussuchen {
-        aehnliche::gross(ui, blatt);
-    }
     if einfuehrung::offen(blatt.z) {
         an(ui, ganz, blatt, einfuehrung::zeichnen);
+    }
+    if blatt.z.ansicht == Ansicht::Aussuchen {
+        aehnliche::gross(ui, blatt);
     }
     einstellungen::zeichnen(ui, blatt);
 }
