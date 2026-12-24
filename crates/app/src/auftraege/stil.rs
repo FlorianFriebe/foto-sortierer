@@ -105,7 +105,7 @@ mod tests {
     fn eine_vorhandene_datei_geht_nicht_verloren() {
         let ordner = tempfile::tempdir().unwrap();
         let pfad = ordner.path().join("Meer.textstil");
-        std::fs::write(&pfad, "alt").unwrap();
+        schreiben(&pfad, b"alt").unwrap();
         ausgeben(&pfad, &mitgelieferte_stile()[0]);
         let dateien = std::fs::read_dir(ordner.path()).unwrap();
         let mut inhalte = dateien.map(|d| std::fs::read(d.unwrap().path()).unwrap());
@@ -116,11 +116,8 @@ mod tests {
     fn aus_dem_vorgaenger() {
         let ordner = tempfile::tempdir().unwrap();
         let pfad = ordner.path().join("Urlaub.textstil");
-        std::fs::write(
-            &pfad,
-            r#"{"font": 2, "size_pct": 4.4, "bg": 0, "upper": true}"#,
-        )
-        .unwrap();
+        let inhalt = br#"{"font": 2, "size_pct": 4.4, "bg": 0, "upper": true}"#;
+        schreiben(&pfad, inhalt).unwrap();
         let Befehl::StilEingelesen(stil) = einlesen(&pfad) else {
             panic!("nicht gelesen");
         };
@@ -141,7 +138,7 @@ mod tests {
         ];
         for (name, inhalt) in faelle {
             let pfad = ordner.path().join(name);
-            std::fs::write(&pfad, inhalt).unwrap();
+            schreiben(&pfad, inhalt).unwrap();
             let Befehl::Gemeldet(Meldung::Fehler(text)) = einlesen(&pfad) else {
                 panic!("{name} wurde gelesen");
             };
