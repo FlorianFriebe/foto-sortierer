@@ -97,7 +97,7 @@ impl Lauf<'_> {
         let Some(foto) = self.aktuell() else {
             return;
         };
-        let lage = self.z.vorschlag(self.z.foto(&foto)).lage;
+        let lage = self.z.anfangslage(&foto);
         self.bearbeiten(|b| {
             if b.lage == Lage::Ganz {
                 b.lage = lage;
@@ -127,11 +127,11 @@ impl Lauf<'_> {
         let Some(foto) = self.aktuell() else {
             return;
         };
-        let anfang = self.z.vorschlag(self.z.foto(&foto));
+        let lage = self.z.anfangslage(&foto);
         self.bearbeiten(|b| {
             b.drehung = 0;
             b.begradigen = 0.0;
-            b.lage = anfang.lage;
+            b.lage = lage;
             b.form = None;
             b.zoom = 1.0;
             b.mitte = [0.5; 2];

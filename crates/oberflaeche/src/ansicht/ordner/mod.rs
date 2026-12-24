@@ -97,6 +97,8 @@ fn summe(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     }
     let text = if anzahl == 0 {
         "Noch kein Ordner".into()
+    } else if fotos > 0 && a.ablage.ort.is_empty() {
+        "Wähl noch einen Zielordner".into()
     } else {
         let zeit = if a.zeitraum.art == ZeitraumArt::Alle {
             ""

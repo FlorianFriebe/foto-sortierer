@@ -29,6 +29,8 @@ pub enum Art {
 pub struct Abweichung {
     pub teil: String,
     pub art: Art,
+    /// Wortlaut in der Vorlage, bei Überzähligem keiner
+    pub text: Option<String>,
     pub satz: String,
     /// Stelle in der Vorlage, bei Überzähligem keine
     pub soll: Option<usize>,
@@ -89,6 +91,9 @@ pub fn vergleichen(soll: &[Merkmal], ist: &[Merkmal]) -> Vec<Abweichung> {
                 ist: (art == Art::Ueberzaehlig).then_some(stelle),
                 teil: m.teil.clone(),
                 art,
+                text: (art == Art::Fehlt)
+                    .then(|| wortlaut(m).map(str::to_owned))
+                    .flatten(),
                 satz: format!(
                     "{wort} bei {:.0}, {:.0}{}",
                     m.lage.min.x,
@@ -123,6 +128,7 @@ fn paar_pruefen(soll: &Merkmal, ist: &Merkmal, aus: &mut Vec<Abweichung>) {
         aus.push(Abweichung {
             teil: soll.teil.clone(),
             art,
+            text: wortlaut(soll).map(str::to_owned),
             satz,
             soll: None,
             ist: None,
@@ -258,6 +264,8 @@ pub struct Ausnahme {
     pub zustand: String,
     pub teil: String,
     pub art: Art,
+    /// Gilt nur für das Teil mit genau diesem Wortlaut in der Vorlage
+    pub text: Option<String>,
     /// Warum die Abweichung richtig ist, ein Satz
     pub grund: String,
 }
@@ -291,6 +299,7 @@ impl Ausnahmen {
             (a.zustand == "*" || a.zustand == zustand)
                 && a.teil == abweichung.teil
                 && a.art == abweichung.art
+                && (a.text.is_none() || a.text == abweichung.text)
         })
     }
 }

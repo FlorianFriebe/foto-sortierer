@@ -107,6 +107,25 @@ impl Lauf<'_> {
                     self.auftrag(Auftrag::StandSichern(auswahl));
                 }
             }
+            Meldung::ZielGestoert {
+                auswahl,
+                ort,
+                grund,
+            } => {
+                let mut alle = self.z.auswahlen.iter().chain(&self.z.entwurf);
+                if !alle.any(|a| a.id == auswahl && a.ablage.ort == ort) {
+                    return;
+                }
+                match grund {
+                    Some(grund) => self.z.ziel_gestoert.insert(auswahl, grund),
+                    None => self.z.ziel_gestoert.remove(&auswahl),
+                };
+            }
+            Meldung::StandImZiel {
+                stand,
+                sicherung,
+                abweichend,
+            } => self.stand_im_ziel(*stand, &sicherung, abweichend),
             Meldung::BilderMitHinweis(fotos) => {
                 self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
             }
@@ -127,6 +146,42 @@ impl Lauf<'_> {
             if umsortieren {
                 sortieren(fotos);
             }
+        }
+        self.fruehes_ja_festhalten(infos.values());
+    }
+
+    /// Fiel ein Ja, bevor das Foto geladen war, steht erst jetzt fest, womit es beginnt. Das gilt
+    /// dann. Sonst käme das fertige Bild mit dem nächsten Vorschlag noch einmal anders heraus.
+    /// Wartet eine Auswahl noch auf den Vorschlag für ihren Rahmen, bleibt es bei ihr offen.
+    pub(super) fn fruehes_ja_festhalten<'f>(
+        &mut self,
+        infos: impl Iterator<Item = &'f FotoInfo> + Clone,
+    ) {
+        let schlau = self.z.einstellungen.bedienung.schlauer_ausschnitt;
+        for nr in 0..self.z.auswahlen.len() {
+            let a = &self.z.auswahlen[nr];
+            let offen = |i: &&FotoInfo| {
+                let stand = a.fotos.get(&i.id);
+                i.breite > 0
+                    && stand.is_some_and(|s| {
+                        s.entscheidung == Some(Entscheidung::Ja) && s.bearbeitung.is_none()
+                    })
+                    && (!schlau || i.mitte(&a.rahmen).is_some())
+            };
+            let fest: Vec<_> = infos
+                .clone()
+                .filter(offen)
+                .map(|i| (&i.id, self.z.vorschlag(&a.rahmen, Some(i))))
+                .collect();
+            if fest.is_empty() {
+                continue;
+            }
+            let a = &mut self.z.auswahlen[nr];
+            for (foto, vorschlag) in fest {
+                a.fotos.entry(foto.clone()).or_default().bearbeitung = Some(vorschlag);
+            }
+            let id = a.id.clone();
+            self.auftrag(Auftrag::StandSichern(id));
         }
     }
 }

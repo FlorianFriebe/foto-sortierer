@@ -3,6 +3,7 @@
 use super::Lauf;
 use crate::auswahl::{Ablauf, Phase, auswahl_name};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::zustand::Ansicht;
 
 impl Lauf<'_> {
     pub(super) fn befehl_angaben(&mut self, befehl: Befehl) {
@@ -62,11 +63,41 @@ impl Lauf<'_> {
             }
             Befehl::ZielordnerSuchen => self.auftrag(Auftrag::ZielordnerSuchen),
             Befehl::ZielordnerSetzen(ort) => self.auswahl_und_bilder(|a| a.ablage.ort = ort),
+            Befehl::NochEinmalAblegen => {
+                // Scheitert es wieder, kommt die Meldung zurück.
+                self.z.ziel_gestoert.clear();
+                self.auftrag(Auftrag::NochEinmalAblegen);
+                self.zielordner_pruefen();
+            }
             Befehl::AblageSetzen(mut ablage) => {
                 ablage.begrenzen();
                 self.auswahl_und_bilder(|a| a.ablage = ablage);
             }
             _ => {}
         }
+    }
+
+    /// Solange nichts abgelegt wird, fiele ein voller oder gesperrter Zielordner erst beim
+    /// Aussuchen auf. Danach meldet das der Abgleich.
+    pub(super) fn zielordner_pruefen(&mut self) {
+        if let Some(a) = &self.z.entwurf
+            && !a.ablage.ort.is_empty()
+        {
+            let (auswahl, ort) = (a.id.clone(), a.ablage.ort.clone());
+            self.auftrag(Auftrag::ZielPruefen { auswahl, ort });
+        }
+    }
+
+    /// Ohne Zielordner geht es nicht zum Aussuchen, sondern dorthin, wo er zu wählen ist.
+    pub(super) fn ohne_ziel(&mut self) -> bool {
+        let fehlt = self.z.aktiv().is_some_and(|a| a.ablage.ort.is_empty());
+        if fehlt {
+            if self.z.ansicht != Ansicht::Ordner {
+                self.ansicht_leeren();
+                self.z.ansicht = Ansicht::Ordner;
+            }
+            self.hinweis(Hinweis::ZielordnerFehlt);
+        }
+        fehlt
     }
 }

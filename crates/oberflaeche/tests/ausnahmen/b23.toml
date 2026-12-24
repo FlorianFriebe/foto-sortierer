@@ -1,0 +1,20 @@
+[[ausnahme]]
+zustand = "ordner-ablage"
+teil = "text"
+art = "text"
+text = "Neue Auswahl"
+grund = "Fertige Bilder liegen direkt im Zielordner (produkt.md, Entscheidung 0008), deshalb steht oben in der Vorschau dessen Name."
+
+[[ausnahme]]
+zustand = "ordner-qualitaet"
+teil = "text"
+art = "text"
+text = "etwa 0,65 MB"
+grund = "Die Schätzung ist an echten JPEGs gemessen, die Formel des Prototyps läge rund 27 % zu hoch."
+
+[[ausnahme]]
+zustand = "ordner-qualitaet"
+teil = "text"
+art = "text"
+text = "Zusammen etwa 7,2 MB für 11 Bilder."
+grund = "Die Schätzung ist an echten JPEGs gemessen, die Formel des Prototyps läge rund 27 % zu hoch."

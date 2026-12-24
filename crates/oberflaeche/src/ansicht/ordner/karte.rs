@@ -83,6 +83,45 @@ fn platz() -> Id {
     Id::unique("ordner::reiter")
 }
 
+/// Öffnet den Reiter „Ablage“ und wählt dort den Knopf für den Zielordner.
+pub(crate) fn zum_zielordner(ctx: &Context) {
+    ctx.data_mut(|d| {
+        let stand = d.get_temp_mut_or_default::<Gemerkt>(platz());
+        stand.frisch = stand.reiter != Reiter::Ablage;
+        stand.reiter = Reiter::Ablage;
+        stand.wechsel = None;
+    });
+    danach_waehlen(ctx, "zort");
+}
+
+/// Steht dort gerade, was mit dem Zielordner los ist?
+pub(crate) fn zeigt_ablage(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<Gemerkt>(platz()))
+        .is_some_and(|stand| stand.reiter == Reiter::Ablage)
+}
+
+fn vorgemerkt() -> Id {
+    Id::unique("ordner::karte::fokus")
+}
+
+/// Wählt ein Bauteil im nächsten Bild. Sofort ginge es schief: Der Klick gälte für das neue als
+/// Klick daneben, und Enter drückte es gleich mit.
+pub(super) fn danach_waehlen(ctx: &Context, teil: &str) {
+    let wunsch = (ctx.cumulative_pass_nr(), teil.to_owned());
+    ctx.data_mut(|d| d.insert_temp(vorgemerkt(), wunsch));
+    ctx.request_repaint();
+}
+
+fn vorgemerktes_waehlen(ctx: &Context) {
+    let wunsch: Option<(u64, String)> = ctx.data(|d| d.get_temp(vorgemerkt()));
+    if let Some((bild, teil)) = wunsch
+        && bild != ctx.cumulative_pass_nr()
+    {
+        ctx.data_mut(|d| d.remove::<(u64, String)>(vorgemerkt()));
+        ctx.memory_mut(|m| m.request_focus(teile::id(&teil)));
+    }
+}
+
 /// Platz: rechts, 392 breit. So hoch wie der Inhalt, höchstens `ui.max_rect()`.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let ctx = ui.ctx().clone();
@@ -90,10 +129,12 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let jetzt = ctx.input(|i| i.time);
     let ganz = ui.max_rect();
     let mut stand: Gemerkt = ctx.data(|d| d.get_temp(platz())).unwrap_or_default();
+    vorgemerktes_waehlen(&ctx);
     let auswahl = blatt.z.aktiv().map(|a| &a.id);
     if stand.auswahl.as_ref() != auswahl {
         auswahl::vergessen(&ctx);
         rahmen::vergessen(&ctx);
+        ablage::vergessen(&ctx);
         if blatt.z.entwurf.is_some() {
             // Eine neue Auswahl beginnt wieder beim ersten Reiter
             stand = Gemerkt::default();
@@ -272,6 +313,31 @@ pub(super) fn ueberschrift(ui: &mut Ui, text: &str) {
     let schrift = Schrift::neu(GRUND, Schnitt::Mittel, farben.text);
     schrift.schreiben(ui, ui.painter(), lage, Align::Min, text);
     ui.add_space(LUECKE);
+}
+
+/// Liegt etwas ganz unterhalb des Fensters, muss es niemand zeichnen.
+pub(super) fn unter_dem_fenster(ui: &Ui, lage: Rect) -> bool {
+    lage.top() > ui.ctx().content_rect().bottom()
+}
+
+/// Leiser Satz über mehrere Zeilen, auf Wunsch mit einem Zeichen davor.
+pub(super) fn satz(ui: &mut Ui, zeichen: Option<(Symbol, Color32)>, text: &str) {
+    const ZEICHEN: f32 = 20.0;
+    let farben = Aussehen::von(ui.ctx()).farben;
+    let breite = ui.available_width();
+    let links = zeichen.map_or(0.0, |_| ZEICHEN + 8.0);
+    let schrift = Schrift::neu(GRUND, Schnitt::Normal, farben.leise);
+    let zeilen = schrift.zeilen(ui, text, breite - links, usize::MAX);
+    let (_, lage) = ui.allocate_space(vec2(breite, zeilen.size().y));
+    if unter_dem_fenster(ui, lage) {
+        return;
+    }
+    let maler = ui.painter();
+    if let Some((symbol, farbe)) = zeichen {
+        let mitte = lage.left_top() + vec2(ZEICHEN / 2.0, ZEICHEN / 2.0);
+        Bild::Voll(symbol).zeichnen(ui, maler, mitte, ZEICHEN, farbe);
+    }
+    schrift.setzen(ui, maler, lage.left_top() + vec2(links, 0.0), zeilen, text);
 }
 
 /// Zeichnet etwas auf eine Auswahlkarte. Beim Drücken geht es mit.

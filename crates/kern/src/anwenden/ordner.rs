@@ -93,6 +93,9 @@ impl Lauf<'_> {
         if leer {
             return self.hinweis(Hinweis::KeineFotos);
         }
+        if self.ohne_ziel() {
+            return;
+        }
         if self.entwurf_aufnehmen().is_none() {
             self.nach_vorn();
         }
