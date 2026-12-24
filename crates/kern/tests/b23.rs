@@ -274,3 +274,59 @@ fn ohne_fotos_zeigt_die_vorschau_beispiele() {
         assert_eq!(v.beispiel, v.zusammen[0]);
     }
 }
+
+/// Was nicht mehr zur Auswahl gehört, liegt auch nicht mehr im Zielordner. Dafür muss das Foto aber
+/// bekannt sein: Sein Ordner könnte abgesteckt oder noch nicht gelesen sein.
+#[test]
+fn ausgeschlossen_ist_nur_was_sicher_nicht_dabei_ist() {
+    const BERGE: &str = "D:\\Fotos\\Berge";
+    let mut t = Test::neu(drei());
+    let mut ohne_masse = foto(BERGE, "IMG_5", 1, false);
+    (ohne_masse.breite, ohne_masse.hoehe) = (0, 0);
+    ohne_masse.aufnahme_bekannt = false;
+    let berge = vec![foto(BERGE, "IMG_4", 2, false), ohne_masse];
+    let ids: Vec<_> = drei().iter().chain(&berge).map(|f| f.id.clone()).collect();
+    t.gelesen(BERGE, berge.clone());
+    t.ziel();
+    t.los(Befehl::Starten);
+    for id in &ids {
+        let stand = FotoStand {
+            entscheidung: Some(Entscheidung::Ja),
+            ..FotoStand::default()
+        };
+        t.z.auswahlen[0].fotos.insert(id.clone(), stand);
+    }
+    let raus = |t: &Test, soll: &[usize]| {
+        let ist = t.z.ausgeschlossen(t.a());
+        assert_eq!(ist, soll.iter().map(|nr| ids[*nr].clone()).collect());
+        let sicher = |id: &&FotoId| {
+            t.z.foto(id).is_some() && t.z.dabei(t.a(), id) == kern::zustand::Dabei::Nein
+        };
+        assert_eq!(ist, ids.iter().filter(sicher).cloned().collect());
+    };
+    raus(&t, &[]);
+
+    let mut zeitraum = t.a().zeitraum;
+    zeitraum.art = ZeitraumArt::Eigener;
+    zeitraum.von = NaiveDate::from_ymd_opt(2025, 7, 2);
+    zeitraum.bis = zeitraum.von;
+    t.los(Befehl::ZeitraumSetzen(zeitraum));
+    raus(&t, &[0, 2]);
+    t.los(Befehl::SammelnSetzen(Sammeln::Quer));
+    raus(&t, &[0, 1, 2]);
+    zeitraum.art = ZeitraumArt::Alle;
+    t.los(Befehl::ZeitraumSetzen(zeitraum));
+    t.los(Befehl::SammelnSetzen(Sammeln::Beides));
+    raus(&t, &[]);
+
+    t.los(Befehl::OrdnerUmschalten(BERGE.into()));
+    raus(&t, &[3, 4]);
+    let berge = t.z.bestand.remove(BERGE).unwrap();
+    raus(&t, &[]);
+    // Der Ordner darüber ist gewählt, aber noch nicht gelesen. Auch dort liegt das Foto.
+    t.z.bestand.insert(BERGE.into(), berge);
+    let oben = OrdnerWahl::neu("D:\\Fotos");
+    t.z.auswahlen[0].ordner.push(oben);
+    raus(&t, &[]);
+    assert_eq!(t.a().fotos.len(), 5, "jede Entscheidung bleibt");
+}

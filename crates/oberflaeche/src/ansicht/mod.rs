@@ -92,7 +92,7 @@ pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         };
         an(ui, ganz, blatt, teil);
     }
-    if !blatt.z.einstellungen.einfuehrung_gesehen {
+    if einfuehrung::offen(blatt.z) {
         an(ui, ganz, blatt, einfuehrung::zeichnen);
     }
     einstellungen::zeichnen(ui, blatt);

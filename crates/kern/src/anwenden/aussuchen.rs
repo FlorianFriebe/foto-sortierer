@@ -75,12 +75,16 @@ impl Lauf<'_> {
     }
 
     /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
-    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist.
+    /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist. War es noch
+    /// gar nicht geladen, wartet das auf den Vorschlag, siehe [`Self::fruehes_ja_festhalten`].
     pub(super) fn vorschlag_festhalten(&mut self, foto: &FotoId) {
         let info = self.z.foto(foto).filter(|f| f.breite > 0);
         let (Some(info), Some(a)) = (info, self.z.aktiv()) else {
             return;
         };
+        if self.z.einstellungen.bedienung.schlauer_ausschnitt && info.mitte(&a.rahmen).is_none() {
+            return;
+        }
         let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
@@ -200,10 +204,15 @@ impl Lauf<'_> {
             Some(Schritt::Entfernt { vorher }) => Some(vorher.len()),
             _ => None,
         };
+        let begradigt = matches!(letzter, Some(Schritt::Begradigt { .. }));
         let mut foto = None;
         self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
         if let Some(anzahl) = entfernt {
             self.hinweis(Hinweis::WiederDa(anzahl));
+        }
+        if begradigt && foto == self.aktuell() {
+            // Es liegt schon da, Werkzeug und Ansicht bleiben
+            foto = None;
         }
         match (self.z.ansicht, foto) {
             (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {
