@@ -492,14 +492,21 @@ fn stoerung(ctx: &Context, z: &Zustand) -> Option<(String, String)> {
 /// Welche Stelle der Meldung wo liegt. Über dem Foto steht sie oben, sonst unten, wo sie nichts
 /// verdeckt.
 fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
+    const UEBER_LEISTE: f32 = 98.0;
     let fenster = ctx.content_rect();
     let mitte = fenster.center().x;
     let unten = |x, rand| (Align2::CENTER_BOTTOM, pos2(x, fenster.bottom() - rand));
+    // Beim Exportieren liegt auch auf den anderen Seiten unten eine Leiste.
+    let rand = if z.export.is_some() {
+        UEBER_LEISTE
+    } else {
+        24.0
+    };
     match z.ansicht {
         Ansicht::Aussuchen => (Align2::CENTER_TOP, pos2(mitte, fenster.top() + 70.0)),
-        Ansicht::Ordner => unten(mitte - 206.0, 24.0),
-        Ansicht::Ansehen => unten(mitte, 98.0),
-        Ansicht::Start => unten(mitte, 24.0),
+        Ansicht::Ordner => unten(mitte - 206.0, rand),
+        Ansicht::Ansehen => unten(mitte, UEBER_LEISTE),
+        Ansicht::Start => unten(mitte, rand),
     }
 }
 

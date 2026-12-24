@@ -508,6 +508,16 @@ fn exportieren_fragt_nach_dem_ort_und_zeigt_wie_weit_es_ist() {
         t.tun(Befehl::AnsichtOeffnen(ansicht));
         t.ruhen();
         assert!(t.steht_da("Exportiere 5 von 12"), "{ansicht:?}");
+        // Eine Meldung liegt darüber, nicht darauf.
+        t.tun(Befehl::Gemeldet(Meldung::Fehler("Das ging nicht.".into())));
+        for _ in 0..40 {
+            t.bild(OHNE, vec![]);
+        }
+        let (meldung, leiste) = (t.lage("toast bar"), t.lage("bar unten"));
+        assert!(
+            !meldung.intersects(leiste),
+            "{ansicht:?}: {meldung} {leiste}"
+        );
     }
     t.tab_bis("export-ab");
     t.taste(Key::Enter, OHNE);
