@@ -1,7 +1,7 @@
 //! Seitenverhältnis benennen und die Größe des fertigen Bildes bestimmen.
 
-use crate::auswahl::Rahmen;
-use crate::zuschnitt::Zuschnitt;
+use crate::auswahl::{Bearbeitung, Rahmen};
+use crate::zuschnitt::{Zuschnitt, lage};
 
 /// „16:9“, bei krummen Werten „1,85:1“.
 pub fn verhaeltnis_text(breite: u32, hoehe: u32) -> String {
@@ -48,6 +48,13 @@ fn platz(z: &Zuschnitt, rahmen: &Rahmen) -> (f32, f32) {
     } else {
         (lang, kurz)
     }
+}
+
+/// Breite durch Höhe des fertigen Bildes, auf ganze Pixel gerundet wie in der Datei. Der Text
+/// bricht nur dann überall gleich um, wenn alle damit rechnen.
+pub fn form(foto: (u32, u32), b: &Bearbeitung, rahmen: &Rahmen, voll: bool) -> f32 {
+    let (breite, hoehe) = ausgabe(&lage(foto, b, rahmen), foto, rahmen, voll);
+    breite as f32 / hoehe as f32
 }
 
 /// Größe der Datei in Pixeln: verkleinert auf den Rahmen, nie vergrößert.
