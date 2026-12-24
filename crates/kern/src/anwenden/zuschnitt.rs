@@ -1,9 +1,11 @@
 //! Zuschnitt, Drehung, Horizont, Hilfslinien.
 
 use super::{Lauf, entfernen};
-use crate::auswahl::{Bearbeitung, Lage, Licht, LinienArt, begrenzt};
+use crate::auswahl::{Auswahl, Bearbeitung, Entscheidung, Lage, Licht, LinienArt, begrenzt};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::einstellungen::{FORMATE, form_gueltig};
+use crate::verlauf::Schritt;
+use crate::zuschnitt::begradigt;
 use crate::zustand::Werkzeug;
 
 impl Lauf<'_> {
@@ -67,6 +69,16 @@ impl Lauf<'_> {
                     self.werkzeug(Some(Werkzeug::Zuschnitt));
                 }
                 self.z.horizont = an && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+                if self.z.horizont {
+                    // Im unbearbeiteten Foto läge die Linie anders als im fertigen Bild
+                    self.z.original = false;
+                    self.hinweis(Hinweis::HorizontZeichnen);
+                }
+            }
+            Befehl::HorizontGezogen(neigung) => {
+                if self.z.horizont && neigung.is_finite() {
+                    self.gerade_richten(|bisher| begradigt(bisher, neigung));
+                }
             }
             Befehl::HilfslinieSetzen(mut linie) => {
                 linie.drehung %= 4;
@@ -120,21 +132,81 @@ impl Lauf<'_> {
         });
     }
 
-    pub(super) fn werte_zuruecksetzen(&mut self) {
-        if self.z.werkzeug == Some(Werkzeug::Anpassen) {
-            return self.bearbeiten(|b| b.licht = Licht::default());
-        }
-        let Some(foto) = self.aktuell() else {
+    /// Dreht das aktuelle Foto gerade, in einem Schritt, der sich zurücknehmen lässt.
+    pub(super) fn gerade_richten(&mut self, neu: impl FnOnce(f32) -> f32) {
+        let Some((foto, a)) = self.aktuell().zip(self.z.aktiv()) else {
             return;
         };
-        let lage = self.z.anfangslage(&foto);
+        let bisher = self.z.bearbeitung(a, &foto).begradigen;
+        let vorher = a.fotos.get(&foto).and_then(|f| f.bearbeitung.clone());
+        let phase = a.phase;
+        self.begradigen(neu(bisher));
+        self.z.horizont = false;
+        let nachher = self.z.aktiv().map(|a| self.z.bearbeitung(a, &foto));
+        let Some(nachher) = nachher.filter(|b| b.begradigen != bisher) else {
+            return self.hinweis(Hinweis::SchonGerade);
+        };
+        let zehntel = ((nachher.begradigen - bisher).abs() * 10.0).round() as u16;
+        self.auswahl(|a| {
+            a.verlauf.push(Schritt::Begradigt {
+                foto,
+                vorher,
+                nachher,
+                phase,
+            });
+        });
+        self.hinweis(Hinweis::Begradigt(zehntel));
+    }
+
+    /// Beim Anpassen das Licht, sonst Drehung und Ausschnitt, in einem Schritt, der sich
+    /// zurücknehmen lässt. Danach gilt wieder der Vorschlag für das Foto, auch wenn er erst noch
+    /// kommt. Einen eigenen Rand lässt es wie im Prototyp stehen.
+    pub(super) fn werte_zuruecksetzen(&mut self) {
+        let Some((foto, a)) = self.aktuell().zip(self.z.aktiv()) else {
+            return;
+        };
+        let eigene = |a: &Auswahl| a.fotos.get(&foto).and_then(|f| f.bearbeitung.clone());
+        let (vorher, phase) = (eigene(a), a.phase);
+        let behalten = a.entscheidung(&foto) == Some(Entscheidung::Ja);
+        let licht = self.z.werkzeug == Some(Werkzeug::Anpassen);
+        let vorschlag = self.z.vorschlag(&a.rahmen, self.z.foto(&foto));
         self.bearbeiten(|b| {
+            if licht {
+                b.licht = Licht::default();
+                return;
+            }
+            let rand = b.rand;
             b.drehung = 0;
-            b.begradigen = 0.0;
-            b.lage = lage;
-            b.form = None;
-            b.zoom = 1.0;
-            b.mitte = [0.5; 2];
+            b.zuschnitt_von(&vorschlag);
+            b.rand = rand;
+        });
+        if self.z.aktiv().and_then(eigene) == vorher {
+            return;
+        }
+        if !licht {
+            self.auswahl(|a| {
+                let stand = a.fotos.entry(foto.clone()).or_default();
+                if let Some(b) = &mut stand.bearbeitung
+                    && b.rand == vorschlag.rand
+                {
+                    b.zuschnitt_offen_lassen();
+                }
+            });
+            if behalten {
+                self.vorschlag_festhalten(&foto);
+            }
+        }
+        let Some(nachher) = self.z.aktiv().and_then(eigene) else {
+            return;
+        };
+        self.auswahl(|a| {
+            a.verlauf.push(Schritt::Zurueckgesetzt {
+                foto,
+                vorher,
+                nachher,
+                licht,
+                phase,
+            });
         });
     }
 }

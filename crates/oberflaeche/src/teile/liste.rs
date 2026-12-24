@@ -1,6 +1,7 @@
 //! Auswahlliste. Sie öffnet sich in einem [`Aufklappfeld`].
 
 use egui::{Align, Color32, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use kern::auswahl::Schriftart;
 
 use super::{Bild, Schrift, Stand, fokusring, gefaerbt, menue::zeilentasten, mit_hinweis, taster};
 use crate::{
@@ -29,6 +30,8 @@ pub struct Auswahlliste<'a> {
     gewaehlt: usize,
     breite: Option<f32>,
     in_karte: bool,
+    offen_dunkler: bool,
+    art: Schriftart,
 }
 
 const HOEHE: f32 = 36.0;
@@ -49,12 +52,26 @@ impl<'a> Auswahlliste<'a> {
             gewaehlt,
             breite: None,
             in_karte: false,
+            offen_dunkler: false,
+            art: Schriftart::Klar,
         }
     }
 
     /// Neben einer Überschrift in einer Karte: etwas niedriger, mit eigener Fläche.
     pub fn in_karte(mut self) -> Self {
         self.in_karte = true;
+        self
+    }
+
+    /// Solange die Liste offen ist, bleibt das Feld dunkler, so in der Leiste für den Text.
+    pub fn offen_dunkler(mut self) -> Self {
+        self.offen_dunkler = true;
+        self
+    }
+
+    /// Das Gewählte steht in dieser Schrift da.
+    pub(crate) fn in_art(mut self, art: Schriftart) -> Self {
+        self.art = art;
         self
     }
 
@@ -66,8 +83,7 @@ impl<'a> Auswahlliste<'a> {
 
     /// Gibt die Stelle zurück, die gerade neu gewählt wurde.
     pub fn zeige(self, ui: &mut Ui) -> Option<usize> {
-        let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
-        let antwort = feld(ui, self.teil, self.name, gezeigt, self.in_karte);
+        let antwort = self.feld(ui);
         let breite = self.breite.unwrap_or_else(|| {
             if self.eintraege.iter().any(|e| e.erklaerung.is_some()) {
                 290.0
@@ -83,12 +99,26 @@ impl<'a> Auswahlliste<'a> {
             .flatten()
     }
 
+    /// Nur das Feld. Was darunter aufklappt, zeichnet der Aufrufer selbst.
+    pub(crate) fn feld(&self, ui: &mut Ui) -> Response {
+        let gezeigt = self.eintraege.get(self.gewaehlt).map_or("", |e| e.text);
+        feld(
+            ui,
+            self.teil,
+            self.name,
+            gezeigt,
+            self.in_karte,
+            self.offen_dunkler,
+            self.art,
+        )
+    }
+
     fn liste(&self, ui: &mut Ui) -> Option<usize> {
         let antworten: Vec<Response> = self
             .eintraege
             .iter()
             .enumerate()
-            .map(|(i, e)| zeile(ui, e, i == self.gewaehlt))
+            .map(|(i, e)| zeile(ui, e, i == self.gewaehlt, Schriftart::Klar))
             .collect();
         // Beim Öffnen steht die Tastatur auf dem gewählten Eintrag
         zeilentasten(ui, &antworten, self.gewaehlt);
@@ -100,7 +130,16 @@ impl<'a> Auswahlliste<'a> {
     }
 }
 
-fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> Response {
+/// Das zugeklappte Feld. Öffnen muss es, wer es zeichnet.
+pub(crate) fn feld(
+    ui: &mut Ui,
+    teil: &str,
+    name: &str,
+    gezeigt: &str,
+    in_karte: bool,
+    offen_dunkler: bool,
+    art: Schriftart,
+) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let (hoehe, groesse, zeichen, ruhe, tiefe) = if in_karte {
         (34.0, GRUND, 13.0, farben.hoch, Tiefe::Kante)
@@ -112,7 +151,8 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     info.current_text_value = Some(gezeigt.to_owned());
     let antwort = taster(ui, teil, lage, Sense::click(), info);
     let stand = Stand::von(ui.ctx(), &antwort);
-    let grund = if stand.ueberfahren {
+    let offen = offen_dunkler && Aufklappfeld::ist_offen(&antwort);
+    let grund = if stand.ueberfahren || offen {
         farben.druck
     } else {
         ruhe
@@ -120,7 +160,7 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     let maler = ui.painter();
     let jetzt = gefaerbt(ui.ctx(), antwort.id, grund);
     flaeche(maler, lage, 12.0, jetzt, tiefe, &farben);
-    let schrift = Schrift::neu(groesse, Schnitt::Mittel, farben.text);
+    let schrift = Schrift::neu(groesse, Schnitt::Mittel, farben.text).in_art(art);
     if in_karte {
         // Die Vorlage führt Fläche und Auswahlfeld einzeln
         melden(ui.ctx(), || {
@@ -156,7 +196,9 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     mit_hinweis(antwort, gekuerzt, gezeigt, None)
 }
 
-fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
+/// Eine Zeile, der Text in der Schrift `art`. Was ganz aus dem Blick gerollt ist, wird nicht
+/// gezeichnet, bleibt aber mit der Tastatur zu erreichen.
+pub(crate) fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool, art: Schriftart) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let breite = ui.available_width();
     let (vorn, neben) = if an {
@@ -169,18 +211,25 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
     let titel = if eintrag.erklaerung.is_some() {
         Schrift::neu(GRUND, Schnitt::Halbfett, vorn)
     } else {
-        Schrift::neu(16.0, Schnitt::Normal, vorn)
+        Schrift::neu(16.0, Schnitt::Normal, vorn).in_art(art)
     };
     let klein = Schrift::neu(12.5, Schnitt::Normal, neben);
     let oben = titel.zeile(ui, eintrag.text, platz);
     let unten = eintrag
         .erklaerung
         .map(|e| (e, klein.zeilen(ui, e, platz, usize::MAX)));
-    let inhalt = oben.size().y + unten.as_ref().map_or(0.0, |(_, u)| u.size().y);
+    // egui rundet Zeilen auf ganze Bildpunkte, bei fünf Einträgen fehlten sonst zwei
+    let inhalt = titel.hoehe()
+        + unten
+            .as_ref()
+            .map_or(0.0, |(_, u)| u.rows.len() as f32 * klein.hoehe());
     let (_, lage) = ui.allocate_space(vec2(breite, 44.0_f32.max(inhalt + 12.0)));
 
     let info = WidgetInfo::selected(Role::ListBoxOption, ui.is_enabled(), an, eintrag.text);
     let antwort = taster(ui, eintrag.teil, lage, Sense::click(), info);
+    if !zu_sehen(ui, lage) {
+        return antwort;
+    }
     let stand = Stand::von(ui.ctx(), &antwort);
     let grund = if an {
         Some(farben.aw)
@@ -195,10 +244,9 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
         ..Merkmal::neu(eintrag.teil, lage).ecken(12.0)
     });
     let mut ecke = pos2(lage.left() + 12.0, lage.center().y - inhalt / 2.0);
-    let hoehe = oben.size().y;
     let gekuerzt = oben.elided;
     titel.setzen(ui, maler, ecke, oben, eintrag.text);
-    ecke.y += hoehe;
+    ecke.y += titel.hoehe();
     if let Some((text, satz)) = unten {
         klein.setzen(ui, maler, ecke, satz, text);
     }
@@ -210,4 +258,10 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
         fokusring(ui, lage, 12.0, -2.0);
     }
     mit_hinweis(antwort, gekuerzt, eintrag.text, None)
+}
+
+/// Ob von `lage` in einem Bereich zum Rollen etwas zu sehen ist. egui zeichnet dort drei Punkte
+/// über den Rand hinaus, die zählen nicht.
+pub(crate) fn zu_sehen(ui: &Ui, lage: Rect) -> bool {
+    ui.is_rect_visible(lage.shrink2(vec2(0.0, 4.0)))
 }

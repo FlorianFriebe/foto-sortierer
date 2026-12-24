@@ -27,6 +27,8 @@ use super::*;
 struct Probe {
     geladen: Mutex<Vec<String>>,
     ladezeit_ms: AtomicUsize,
+    /// `laden` wartet, solange das gesetzt ist
+    laden_haengt: AtomicBool,
     speicherzeit_ms: AtomicUsize,
     /// `fertig` wartet, solange das gesetzt ist
     ausgabe_haengt: AtomicBool,
@@ -93,6 +95,9 @@ fn warten(ms: &AtomicUsize) {
 impl Werkstatt for Attrappe {
     fn laden(&self, pfad: &Path, _: u32) -> Result<Foto, Ladefehler> {
         self.0.geladen.lock().unwrap().push(name(pfad));
+        while self.0.laden_haengt.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         warten(&self.0.ladezeit_ms);
         assert!(!name(pfad).contains("absturz"), "so ein Foto gibt es");
         if name(pfad).contains("kaputt") {
@@ -245,8 +250,15 @@ impl Test {
         let orte = Orte::in_ordner(ordner.path().join("programm"));
         let (ablage, geladen) = Ablage::laden(orte.clone());
         let probe = Arc::new(Probe::default());
-        let mut arbeiter =
-            Arbeiter::starten(&orte, ablage, Attrappe(probe.clone()), || {}).unwrap();
+        let attrappe = Attrappe(probe.clone());
+        // `FAEDEN=3` stellt einen Rechner mit vier Kernen nach
+        let mut arbeiter = match std::env::var("FAEDEN") {
+            Ok(anzahl) => {
+                Arbeiter::mit_faeden(anzahl.parse().unwrap(), &orte, ablage, attrappe, || {})
+            }
+            Err(_) => Arbeiter::starten(&orte, ablage, attrappe, || {}),
+        }
+        .unwrap();
         arbeiter.nachsichern(geladen.ungesichert);
         let post = arbeiter.post.clone();
         let jetzt = Zeit { ms: 0, uhr: uhr() };
@@ -294,12 +306,17 @@ impl Test {
     }
 
     fn auswahl_starten(&mut self) {
+        self.auswahl_vorbereiten();
+        self.los(Befehl::Starten);
+    }
+
+    /// Der Ordner ist gelesen, das Aussuchen hat noch nicht begonnen.
+    fn auswahl_vorbereiten(&mut self) {
         self.los(Befehl::NeueAuswahl);
         self.ziel_waehlen();
         let fotos = self.ordner.path().join("fotos");
         self.los(Befehl::OrdnerHinzufuegen(vec![fotos]));
         self.bis("Ordner lesen", |t| !t.z.bestand.is_empty());
-        self.los(Befehl::Starten);
     }
 
     /// Ohne Zielordner beginnt kein Aussuchen.
@@ -336,15 +353,36 @@ impl Test {
 
     /// Fertige Bilder mit Inhalt, nach Namen
     fn fertige(&self) -> Vec<(String, String)> {
-        let Ok(eintraege) = fs::read_dir(self.ziel().join("Quer")) else {
-            return Vec::new();
-        };
-        let mut fertige: Vec<_> = eintraege
-            .map(|e| e.unwrap().path())
-            .map(|p| (name(&p), fs::read_to_string(&p).unwrap()))
-            .collect();
+        in_einem_durchgang(|| self.fertige_lesen())
+    }
+
+    fn fertige_lesen(&self) -> io::Result<Vec<(String, String)>> {
+        let quer = self.ziel().join("Quer");
+        if !quer.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut fertige = Vec::new();
+        for eintrag in fs::read_dir(quer)? {
+            let pfad = eintrag?.path();
+            fertige.push((name(&pfad), fs::read_to_string(&pfad)?));
+        }
         fertige.sort();
-        fertige
+        Ok(fertige)
+    }
+}
+
+/// Liest Dateien, während der Arbeiter schreibt. Verschwindet dabei eine, weil er sie gerade
+/// umbenennt oder wegräumt, beginnt das Lesen von vorn.
+fn in_einem_durchgang<T>(lesen: impl Fn() -> io::Result<T>) -> T {
+    let beginn = Instant::now();
+    loop {
+        match lesen() {
+            Ok(gelesen) => return gelesen,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                assert!(beginn.elapsed() < Duration::from_secs(10), "{e}");
+            }
+            Err(e) => panic!("{e}"),
+        }
     }
 }
 
@@ -377,6 +415,8 @@ fn fuenfzig_schnelle_entscheidungen() {
     t.beenden(Duration::from_secs(20));
     let fertige = t.fertige();
     assert_eq!(fertige.len(), erwartet.len());
+    // Kommt eine Aufnahmezeit früher an als die anderen, steht ihr Foto beim Aussuchen vorn.
+    erwartet.sort();
     for ((datei, inhalt), name) in fertige.iter().zip(&erwartet) {
         assert!(datei.ends_with(name.as_str()), "{datei} statt {name}");
         assert_eq!(*inhalt, format!("{name} 1"));
@@ -442,8 +482,11 @@ fn sichtbares_foto_kommt_vor_zweihundert_anderen() {
     assert!(fertig < 100, "{fertig} Vorschaubilder waren vorher dran");
     // Was nicht mehr zu sehen ist, wird nicht mehr gerechnet.
     t.arbeiter.as_mut().unwrap().vorschaubilder_wuenschen(&[]);
-    std::thread::sleep(Duration::from_millis(100));
+    t.bis("begonnene Vorschaubilder", |t| {
+        !t.arbeiter().schlange.rechnet_vorschaubilder()
+    });
     let danach = t.probe.vorschaubilder.load(Ordering::SeqCst);
+    assert!(danach < 200, "alle {danach} Vorschaubilder gerechnet");
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(t.probe.vorschaubilder.load(Ordering::SeqCst), danach);
 }
@@ -491,6 +534,135 @@ fn kaputte_fotos_halten_nichts_auf() {
         t.los(Befehl::Entscheiden(Entscheidung::Ja));
     }
     t.bis("Speichern", |t| t.fertige().len() == 3);
+}
+
+/// Das Ja fällt vor den Angaben, und die kommen an, während das Foto noch einmal gelesen wird.
+/// Bei vier Kernen bleibt neben den Angaben nur ein Faden für die Maße, deshalb erst das Zeigen.
+#[test]
+fn kaputtes_foto_wartet_nicht_ewig_auf_seine_masse() {
+    let mut t = Test::neu(&["b kaputt.jpg".into()]);
+    t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    t.bis("Gezeigt", |t| t.arbeiter().foto(&foto).is_some());
+    assert_eq!(t.probe.geladen.lock().unwrap().len(), 1);
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Maße lesen", |t| {
+        t.probe.geladen.lock().unwrap().len() == 2
+    });
+    assert!(t.arbeiter().ausgewertet.is_empty());
+    t.probe.laufwerk_haengt.store(false, Ordering::SeqCst);
+    t.bis("Angaben", |t| !t.arbeiter().ausgewertet.is_empty());
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.bis("Speichern", |t| t.fertige().len() == 1);
+}
+
+/// So oft wurde „a kaputt“ gelesen.
+fn a_gelesen(t: &Test) -> usize {
+    let geladen = t.probe.geladen.lock().unwrap();
+    geladen.iter().filter(|n| *n == "a kaputt").count()
+}
+
+/// So oft steht da, dass „a kaputt“ sich nicht ablegen ließ.
+fn a_gemeldet(t: &Test) -> usize {
+    let grund = Ladefehler::Beschaedigt;
+    let text = format!("a kaputt ließ sich nicht ablegen: {grund}");
+    let hinweis = Auftrag::Hinweis(kern::befehl::Hinweis::Fehler(text));
+    t.rest.iter().filter(|a| **a == hinweis).count()
+}
+
+/// „a kaputt“ ist zu sehen und dafür einmal gelesen, dahinter kommen heile Fotos.
+fn a_kaputt_gezeigt(heile: usize) -> Test {
+    let mut fotos = namen(heile);
+    // Zuerst angelegt, also auch zuerst zu sehen
+    fotos.insert(0, "a kaputt.jpg".into());
+    let mut t = Test::neu(&fotos);
+    t.probe.kopf_scheitert.store(true, Ordering::SeqCst);
+    // So lange ist der Ordner nicht ausgewertet
+    t.probe.laufwerk_haengt.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    let foto = t.aktuell();
+    assert_eq!(t.z.foto(&foto).unwrap().name, "a kaputt");
+    t.bis("Gezeigt", |t| t.arbeiter().foto(&foto).is_some());
+    assert_eq!(a_gelesen(&t), 1);
+    t
+}
+
+fn auswerten_lassen(t: &mut Test) {
+    t.probe.laufwerk_haengt.store(false, Ordering::SeqCst);
+    t.bis("Ausgewertet", |t| !t.arbeiter().ausgewertet.is_empty());
+}
+
+/// Ohne Maße entsteht kein Bild. Das steht einmal da, und niemand liest das Foto immer wieder:
+/// einmal zum Zeigen, einmal für sein Bild und einmal je neuer Auswertung des Ordners. Wie viel
+/// danach entschieden wird, ist egal.
+#[test]
+fn ein_ja_zu_einem_unlesbaren_foto_bleibt_nicht_still() {
+    let mut t = a_kaputt_gezeigt(6);
+    auswerten_lassen(&mut t);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 2, "zum Zeigen und für das Bild");
+
+    for fertig in 1..=4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.bis("die anderen Bilder", |t| t.fertige().len() == fertig);
+    }
+    assert_eq!(a_gelesen(&t), 2, "weitere Entscheidungen lesen es nicht");
+
+    let ordner = t.z.bestand.keys().next().unwrap().clone();
+    let jetzt = t.jetzt().ms;
+    let arbeiter = t.arbeiter.as_mut().unwrap();
+    arbeiter.verteilen(&t.z, vec![Auftrag::Auswerten(ordner)], jetzt);
+    // Bis das Ergebnis verarbeitet ist, läse das nächste Ja noch einmal
+    t.bis("neuer Versuch", |t| {
+        a_gelesen(t) == 3 && !t.arbeiter().unlesbar.is_empty()
+    });
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("das nächste Bild", |t| t.fertige().len() == 5);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.beenden(Duration::from_secs(20));
+    assert_eq!(t.fertige().len(), 6);
+    assert_eq!(a_gelesen(&t), 3);
+    assert_eq!(a_gemeldet(&t), 1);
+}
+
+/// Ob die Angaben noch kommen, ist beim Lesen offen. Gemeldet wird erst, wenn sie fehlen.
+#[test]
+fn unlesbares_foto_wird_nach_dem_auswerten_gemeldet() {
+    let mut t = a_kaputt_gezeigt(4);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("für das Bild gelesen", |t| {
+        !t.arbeiter().unlesbar.is_empty()
+    });
+    for _ in 0..3 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        t.bis("Lesen", |t| !t.arbeiter().schlange.fertige_warten());
+        t.abholen();
+    }
+    assert_eq!((a_gelesen(&t), a_gemeldet(&t)), (2, 0));
+    auswerten_lassen(&mut t);
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 3);
+}
+
+/// Wer das Ja zurücknimmt, bevor das Foto gelesen ist, erfährt beim nächsten Ja trotzdem davon.
+#[test]
+fn unlesbares_foto_wird_auch_beim_zweiten_ja_gemeldet() {
+    let mut t = a_kaputt_gezeigt(1);
+    auswerten_lassen(&mut t);
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Lesen beginnt", |t| a_gelesen(t) == 2);
+    t.los(Befehl::Rueckgaengig);
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.bis("gelesen", |t| !t.arbeiter().schlange.fertige_warten());
+    t.abholen();
+    assert_eq!(a_gemeldet(&t), 0, "niemand will es behalten");
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("Meldung", |t| a_gemeldet(t) == 1);
+    assert_eq!(a_gelesen(&t), 3);
 }
 
 #[test]

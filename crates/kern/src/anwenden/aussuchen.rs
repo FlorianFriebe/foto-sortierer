@@ -4,7 +4,7 @@ use super::Lauf;
 use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase, Sammeln};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{self, Schritt, setzen};
-use crate::zustand::{Ansicht, Dabei, Werkzeug, ist_offen};
+use crate::zustand::{Ansicht, Dabei, Werkzeug, Zustand, ist_offen};
 
 const LAGE_FEHLT: &str =
     "Ob dieses Foto quer oder hochkant ist, steht erst fest, wenn es geladen ist.";
@@ -31,6 +31,9 @@ impl Lauf<'_> {
             Befehl::Vollansicht(an)
                 if !an || (self.aktuell().is_some() && self.z.ansicht == Ansicht::Aussuchen) =>
             {
+                if an && !self.z.vollansicht {
+                    self.hinweis(Hinweis::Vollansicht);
+                }
                 self.z.vollansicht = an;
             }
             _ => {}
@@ -88,7 +91,10 @@ impl Lauf<'_> {
         let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
-            stand.bearbeitung.get_or_insert(vorschlag);
+            stand.bearbeitung = Some(match stand.bearbeitung.take() {
+                Some(b) => b.mit_vorschlag(&vorschlag),
+                None => vorschlag,
+            });
         }
     }
 
@@ -204,10 +210,23 @@ impl Lauf<'_> {
             Some(Schritt::Entfernt { vorher }) => Some(vorher.len()),
             _ => None,
         };
+        let am_foto = matches!(
+            letzter,
+            Some(Schritt::Begradigt { .. } | Schritt::Zurueckgesetzt { .. })
+        );
+        let gezeigt = |z: &Zustand| Some(z.bearbeitung(z.aktiv()?, z.aktuell()?));
+        let vorher = gezeigt(self.z);
         let mut foto = None;
         self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
+        if let Some((vorher, neu)) = vorher.zip(gezeigt(self.z)) {
+            self.ausschnitt_zeigen(&vorher, &neu);
+        }
         if let Some(anzahl) = entfernt {
             self.hinweis(Hinweis::WiederDa(anzahl));
+        }
+        if am_foto && foto == self.aktuell() {
+            // Es liegt schon da, Werkzeug und Ansicht bleiben
+            foto = None;
         }
         match (self.z.ansicht, foto) {
             (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {

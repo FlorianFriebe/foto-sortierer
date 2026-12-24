@@ -10,8 +10,9 @@ mod weich;
 mod zeichnen;
 
 pub use inhalt::{Angaben, datum, inhalt};
+pub use umbruch::schriftdatei;
 
-use kern::auswahl::{Ausrichtung, Hintergrund, TextEinst, TextStil, Umbruch};
+use kern::auswahl::{Ausrichtung, Farbe, Hintergrund, TextEinst, TextStil, Umbruch};
 use umbruch::{Gemessen, ZEILE, Zeile};
 
 /// Schriftgröße bei 100 %
@@ -112,11 +113,7 @@ pub fn setzen(text: &str, stil: &TextStil, platz: [f32; 2], verhaeltnis: f32) ->
         masse.breite,
         masse.zeilen.len() as f32 * ZEILE * groesse,
     ];
-    let ausrichtung = stil.ausrichtung.unwrap_or(match platz[0] {
-        x if x < 0.34 => Ausrichtung::Links,
-        x if x > 0.66 => Ausrichtung::Rechts,
-        _ => Ausrichtung::Mitte,
-    });
+    let ausrichtung = stil.ausrichtung_bei(platz[0]);
     let zeilen = gemessen
         .setzen(masse.zeilen)
         .into_iter()
@@ -159,6 +156,16 @@ impl Satz {
     /// Die Zeilen, wie sie im Bild stehen, mit Trennstrichen.
     pub fn zeilen(&self) -> impl Iterator<Item = &str> {
         self.zeilen.iter().map(|zeile| zeile.zeile.text.as_str())
+    }
+
+    /// Wo die Zeilen stehen, ohne den Rand der Textbox: links, oben, Breite, Höhe als Anteil am Bild.
+    pub fn textfeld(&self) -> [f32; 4] {
+        let ([x, y, breite, hoehe], [b, h]) = (self.innen, self.bild);
+        [x / b, y / h, breite / b, hoehe / h]
+    }
+
+    pub fn farbe(&self) -> Farbe {
+        self.stil.farbe
     }
 
     /// Ob die Schrift kleiner werden musste, damit alles ins Bild passt.

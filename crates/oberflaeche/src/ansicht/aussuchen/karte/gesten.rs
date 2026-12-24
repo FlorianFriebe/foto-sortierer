@@ -24,7 +24,7 @@ use crate::{
 /// Ab hier leuchtet der Farbschein ganz.
 const SCHEIN_VOLL: f32 = 170.0;
 /// Danach gilt eine Änderung an Zoom oder Lage nicht mehr als Teil derselben Bewegung (Sekunden).
-const NACHWIRKEN: f64 = 0.15;
+pub(super) const NACHWIRKEN: f64 = 0.15;
 
 impl Merk {
     /// Führt aus, was Zeiger, Finger und Touchpad seit dem letzten Bild getan haben. Gibt zurück,
@@ -49,6 +49,7 @@ impl Merk {
         } else {
             let offen = Zustand {
                 werkzeug: Some(Werkzeug::Zuschnitt),
+                vollansicht: z.vollansicht,
                 ..Zustand::neu(z.einstellungen.clone(), Vec::new(), z.jetzt)
             };
             Flaechen::neu(&offen, ctx.content_rect()).foto
@@ -77,13 +78,20 @@ impl Merk {
         } else {
             64.0
         };
+        // Ohne untere Leiste gehört auch der Rand darunter zum Foto
+        let ohne_leiste = matches!(z.werkzeug, None | Some(Werkzeug::Zuschnitt));
+        let ende = if z.vollansicht && ohne_leiste {
+            f32::INFINITY
+        } else {
+            flaeche.bottom()
+        };
         let ebene = ui.layer_id();
         let bereich = |ort: Pos2| {
             if ctx.layer_id_at(ort).is_some_and(|oben| oben != ebene) {
                 Bereich::Sonst
             } else if vorschau.contains(ort) && z.werkzeug.is_none() && !z.vollansicht {
                 Bereich::Vorschauleiste
-            } else if ort.y > kopf && ort.y < flaeche.bottom() {
+            } else if ort.y > kopf && ort.y < ende {
                 Bereich::Foto
             } else {
                 Bereich::Sonst
@@ -95,7 +103,7 @@ impl Merk {
         let ms = ctx.input(|i| i.time) * 1000.0;
         let mut gesten = self.gesten.eingabe(Eingabe::Zeit, ms, &umfeld);
         for ereignis in ctx.input(|i| i.events.clone()) {
-            let griff = |ort| offen && zuschnitt_flaeche::griff(ausschnitt, ort);
+            let griff = |ort| offen && !z.original && zuschnitt_flaeche::griff(ausschnitt, ort);
             let Some(eingabe) = self.leser.lesen(&ereignis, bereich, griff) else {
                 continue;
             };
@@ -112,12 +120,18 @@ impl Merk {
         }
 
         let mut gerollt = 0.0;
+        let (mut zuschnitt, mut zoom) = (*zuschnitt, bearbeitung.zoom);
         for geste in gesten {
+            // Folgt im selben Bild noch ein Schieben, rechnet es schon mit dem neuen Zoom
+            if let Geste::ZoomAuf(neu) = geste {
+                zuschnitt = zuschnitt.gezoomt(neu / zoom);
+                zoom = neu;
+            }
             self.ausfuehren(
                 ctx,
                 geste,
                 blatt,
-                zuschnitt,
+                &zuschnitt,
                 foto.size(),
                 bearbeitung.mitte,
                 &mut gerollt,

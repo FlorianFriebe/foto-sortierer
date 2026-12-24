@@ -176,6 +176,21 @@ pub struct Ansehen {
     pub mit_hinweis: BTreeSet<FotoId>,
 }
 
+/// Fertige Bilder werden gerade an einen anderen Ort kopiert (S6, S52). Das geht weiter, auch wenn
+/// die Ansicht wechselt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Export {
+    pub auswahl: AuswahlId,
+    pub fotos: Vec<FotoId>,
+    pub ort: PathBuf,
+    /// so viele sind durch
+    pub fertig: usize,
+    /// Die letzten Bilder entstehen noch im Zielordner, kopiert ist noch nichts.
+    pub wartet: bool,
+    /// „Abbrechen“ ist gedrückt, das Bild in Arbeit kommt noch an
+    pub bricht_ab: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Zahlen {
     pub gesamt: usize,
@@ -273,6 +288,7 @@ pub struct Zustand {
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
+    pub export: Option<Export>,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
     /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
@@ -301,6 +317,7 @@ impl Zustand {
             vollbild: false,
             vergleich: None,
             ansehen: Ansehen::default(),
+            export: None,
             einstellungen_offen: None,
             jetzt,
             lauf: format!("{:016x}", zufall()),
@@ -489,8 +506,14 @@ impl Zustand {
     /// Bearbeitung eines Fotos, solange nichts geändert ist der Vorschlag.
     pub fn bearbeitung(&self, auswahl: &Auswahl, id: &FotoId) -> Bearbeitung {
         match auswahl.fotos.get(id).and_then(|s| s.bearbeitung.as_ref()) {
-            Some(b) => b.clone(),
-            None => self.vorschlag(&auswahl.rahmen, self.foto(id)),
+            Some(b) if !b.zuschnitt_offen => b.clone(),
+            b => {
+                let vorschlag = self.vorschlag(&auswahl.rahmen, self.foto(id));
+                match b {
+                    Some(b) => b.clone().mit_vorschlag(&vorschlag),
+                    None => vorschlag,
+                }
+            }
         }
     }
 
@@ -545,7 +568,7 @@ impl Zustand {
                 let lage = auswahl
                     .fotos
                     .get(&f.id)
-                    .and_then(|s| s.bearbeitung.as_ref())
+                    .and_then(|s| s.zugeschnitten_als())
                     .map_or_else(|| f.lage(), |b| Some(b.lage));
                 let hoch = lage.map(|lage| lage == Lage::Hochkant);
                 match self.ansehen.filter {

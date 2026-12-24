@@ -16,7 +16,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::{Bild, Schrift, Stand, fokusring, gefaerbt, mit_hinweis, taster_mit};
+use super::{Bild, Schrift, Stand, fokusring, gefaerbt, liste::zu_sehen, mit_hinweis, taster_mit};
 use crate::{
     Aussehen,
     aufklapp::Aufklappfeld,
@@ -120,7 +120,7 @@ pub fn zeigen(ui: &Ui, bauteil: &Response, punkte: &[Menuepunkt<'_>]) -> Option<
 
 /// Tasten in einer aufgeklappten Liste. Zuerst liegt die Tastatur auf der Zeile `beginn`.
 /// Mit Tab geht es im Kreis, damit sie nicht hinter das Aufgeklappte gerät.
-pub(super) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
+pub(crate) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
     // Beim Zugehen nimmt die Liste nichts mehr an
     if zeilen.is_empty() || !ui.is_enabled() {
         return;
@@ -162,7 +162,7 @@ pub(super) fn zeilentasten(ui: &Ui, zeilen: &[Response], beginn: usize) {
     }
 }
 
-fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Response {
+pub(crate) fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Response {
     let farben = Aussehen::von(ui.ctx()).farben;
     let breite = ui.available_width();
     let text_links = 12.0 + SYMBOL + 10.0;
@@ -178,6 +178,9 @@ fn zeile(ui: &mut Ui, bauteil: Id, punkt: &Menuepunkt<'_>) -> Response {
     // Ein Menü geht noch zu, während das nächste schon aufgeht. Deshalb gehört die Zeile zum Bauteil.
     let id = bauteil.with(punkt.teil);
     let antwort = taster_mit(ui, id, punkt.teil, lage, Sense::click(), info);
+    if !zu_sehen(ui, lage) {
+        return antwort;
+    }
     let stand = Stand::von(ui.ctx(), &antwort);
     let grund = (punkt.an && stand.ueberfahren).then_some(farben.hoch);
     let maler = ui.painter();

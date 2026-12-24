@@ -203,9 +203,25 @@ impl FertigesBild {
         }
     }
 
+    /// Etwas näher heran, die Form bleibt. Für das Überfahren.
+    pub(crate) fn naeher(mut self, faktor: f32) -> Self {
+        if self.feld == EINS {
+            self.sicht.groesse /= faktor.max(1.0);
+        } else {
+            let mitte = EINS.center();
+            let rand = |p: Pos2| mitte + (p - mitte) * faktor;
+            self.feld = Rect::from_min_max(rand(self.feld.min), rand(self.feld.max));
+        }
+        self
+    }
+
     pub fn ohne_text(mut self) -> Self {
         self.text = None;
         self
+    }
+
+    pub(crate) fn hat_text(&self) -> bool {
+        self.text.is_some()
     }
 
     /// Wo das ganze Foto liegt, auch was abgeschnitten ist, wenn das Bild `lage` füllt.

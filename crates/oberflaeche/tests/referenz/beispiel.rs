@@ -42,6 +42,14 @@ const FOTOS: [Eintrag; 14] = [
     (3, "schnee", 2530, (2025, 12, 26)),
 ];
 
+/// Farben des Fotos „nebel“, wie sie die Vorlage nennt. Wie sie entstehen, prüft `bild`.
+pub const FARBEN: [[u8; 3]; 4] = [
+    [0xae, 0x8c, 0x93],
+    [0x13, 0x1a, 0x2d],
+    [0x56, 0x54, 0x75],
+    [0xea, 0xcf, 0xb1],
+];
+
 const NOTIZ: &str =
     "Unser erster Tag auf der Insel. Wir sind früh los und haben am Hafen gefrühstückt.";
 
@@ -175,6 +183,38 @@ pub fn nachladen(ctx: &Context, bilder: &mut Bilder) -> bool {
             bilder.setzen(ctx, &id, art, bild.clone());
             neu = true;
         }
+    }
+    neu
+}
+
+/// Legt den Text auf das Foto, das dran ist, und auf das nächste. `false`, wenn nichts fehlte.
+#[allow(dead_code, reason = "nur für den Vergleich")]
+pub fn texte_nachladen(ctx: &Context, z: &Zustand, bilder: &mut Bilder) -> bool {
+    use oberflaeche::ansicht::aussuchen::text::auf_dem_foto;
+
+    let vorn = z.aktuell().cloned();
+    let danach = z.aktiv().and_then(|a| z.naechstes(a, vorn.as_ref()));
+    let nebel = foto(7).id;
+    if vorn.as_ref() == Some(&nebel) && bilder.farben(&nebel).is_none() {
+        bilder.farben_setzen(&nebel, FARBEN.to_vec());
+    }
+    let mut neu = false;
+    for id in vorn.into_iter().chain(danach) {
+        if bilder.da(&id, Fassung::Text) {
+            continue;
+        }
+        let (auswahl, info) = (z.aktiv().unwrap(), z.foto(&id).unwrap());
+        let (groesse, wie) = ((info.breite, info.hoehe), z.bearbeitung(auswahl, &id));
+        let verhaeltnis = kern::zuschnitt::lage(groesse, &wie, &auswahl.rahmen).verhaeltnis;
+        let Some((_, satz)) = auf_dem_foto(z, &id) else {
+            continue;
+        };
+        let groesse = [1.0, 1.0 / verhaeltnis].map(|w: f32| (1024.0 * w).round() as u32);
+        let auflage = satz.auflage(&image::RgbImage::new(groesse[0], groesse[1]));
+        let groesse = groesse.map(|w| w as usize);
+        let bild = ColorImage::from_rgba_premultiplied(groesse, &auflage);
+        bilder.setzen(ctx, &id, Fassung::Text, bild);
+        neu = true;
     }
     neu
 }

@@ -328,7 +328,7 @@ pub const FORMATE: [[f32; 2]; 8] = [
 ];
 
 /// Mitgelieferte Textstile. Die ersten drei stammen aus dem Prototyp, die übrigen aus S42.
-/// Ihre genauen Werte legt C34 am fertigen Bild fest.
+/// Ihre Werte sind am fertigen Bild geprüft.
 pub fn mitgelieferte_stile() -> Vec<BenannterStil> {
     let stil = |name: &str, stil: TextStil| BenannterStil {
         name: name.into(),

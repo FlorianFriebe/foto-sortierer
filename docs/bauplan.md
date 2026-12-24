@@ -159,7 +159,7 @@ Unbekannte Felder bleiben erhalten.
 
 Stand und Einstellungen sichert ein eigener Faden, Bilder und Kopie im Zielordner ein zweiter. Jede gesicherte Änderung erhöht `folge` in der Auswahl. Danach,
 nicht nach der Uhr, entscheidet sich, welcher Stand neuer ist. Ist es die Kopie, gilt sie beim Start. Lässt sich der Stand beim Schließen nicht sichern, bleibt
-das Fenster offen und fragt nach: „Noch einmal“ oder „Trotzdem schließen“.
+das Fenster offen und fragt nach: „Noch einmal“ oder „Trotzdem schließen“. Dieselbe Nachfrage kommt, solange noch exportiert wird.
 
 ## 4. Was übernommen wird
 

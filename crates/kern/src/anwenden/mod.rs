@@ -186,6 +186,19 @@ impl Lauf<'_> {
         if neu == vorher {
             return;
         }
+        self.ausschnitt_zeigen(&vorher, &neu);
+        let Some(auswahl) = self.z.aktiv() else {
+            return;
+        };
+        // Licht, Notiz und Linien legen den Ausschnitt nicht fest, sonst bliebe vielleicht der
+        // Platzhalter stehen, bis der Vorschlag da ist.
+        let stand = auswahl.fotos.get(foto);
+        if stand.and_then(|s| s.zugeschnitten_als()).is_none()
+            && neu.drehung == vorher.drehung
+            && neu.zuschnitt() == vorher.zuschnitt()
+        {
+            neu.zuschnitt_offen_lassen();
+        }
         let eintragen = |a: &mut Auswahl| {
             a.fotos.entry(foto.clone()).or_default().bearbeitung = Some(neu);
         };
@@ -193,6 +206,15 @@ impl Lauf<'_> {
             self.auswahl_und_bilder(eintragen);
         } else {
             self.auswahl(eintragen);
+        }
+    }
+
+    /// „Vorher“ zeigt das ganze Foto. Ändert sich dabei der Ausschnitt, endet es, sonst geschähe das
+    /// ungesehen. Beim Anpassen ist der Ausschnitt auch bei „Vorher“ zu sehen.
+    fn ausschnitt_zeigen(&mut self, vorher: &Bearbeitung, neu: &Bearbeitung) {
+        let gleich = neu.drehung == vorher.drehung && neu.zuschnitt() == vorher.zuschnitt();
+        if !gleich && self.z.werkzeug != Some(Werkzeug::Anpassen) {
+            self.z.original = false;
         }
     }
 
@@ -358,6 +380,8 @@ impl Lauf<'_> {
             if v.gross.take().is_none() {
                 self.z.vergleich = None;
             }
+        } else if self.z.original {
+            self.z.original = false;
         } else if self.z.horizont {
             self.z.horizont = false;
         } else if self.z.werkzeug.is_some() && !zuschneiden {
@@ -449,6 +473,7 @@ impl Lauf<'_> {
             | Befehl::BegradigenSetzen(..)
             | Befehl::HorizontFinden
             | Befehl::HorizontZeichnen(..)
+            | Befehl::HorizontGezogen(..)
             | Befehl::HilfslinieSetzen(..)
             | Befehl::HilfslinieWechseln
             | Befehl::HilfslinieDrehen => self.befehl_zuschnitt(befehl),
@@ -462,11 +487,14 @@ impl Lauf<'_> {
             | Befehl::DatumsformatSetzen(..)
             | Befehl::NotizSetzen(..)
             | Befehl::StilSetzen(..)
+            | Befehl::StilAnwenden(..)
             | Befehl::StilMerken(..)
+            | Befehl::StilUmbenennen(..)
             | Befehl::StilEntfernen(..)
             | Befehl::StilFuerOrdner(..)
             | Befehl::StilAusgeben(..)
             | Befehl::StilEinlesen
+            | Befehl::StilEingelesen(..)
             | Befehl::TextplatzSetzen(..)
             | Befehl::FarbeMerken(..) => self.befehl_text(befehl),
             Befehl::FilterSetzen(..)
@@ -480,6 +508,8 @@ impl Lauf<'_> {
             | Befehl::BildEntfernen(..)
             | Befehl::BilderEntfernen
             | Befehl::Exportieren
+            | Befehl::ExportierenNach { .. }
+            | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)
             | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
             Befehl::EinstellungenOeffnen(..)

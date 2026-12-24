@@ -83,20 +83,23 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     }
     let flaechen = Flaechen::neu(blatt.z, ganz);
     an(ui, flaechen.foto, blatt, karte::zeichnen);
-    if blatt.z.werkzeug == Some(Werkzeug::Zuschnitt)
-        && let Some(karte) = karte::lage(ui.ctx())
-    {
+    if let Some(karte) = karte::lage(ui.ctx()) {
+        // Auch danach noch, bis der dunkle Rand ausgeblendet ist
         an(ui, karte.foto, blatt, zuschnitt_flaeche::zeichnen);
-        an(ui, karte.ausschnitt, blatt, hilfslinien::zeichnen);
-        an(ui, karte.foto, blatt, horizont::zeichnen);
+        if blatt.z.werkzeug == Some(Werkzeug::Zuschnitt) {
+            an(ui, karte.ausschnitt, blatt, hilfslinien::zeichnen);
+            an(ui, karte.foto, blatt, horizont::zeichnen);
+        }
     }
+    if blatt.z.werkzeug == Some(Werkzeug::Text) {
+        an(ui, flaechen.foto, blatt, text::platz::ziehen);
+    }
+    if !blatt.z.vollansicht {
+        an(ui, flaechen.foto, blatt, hinweise::zeichnen);
+    }
+    voll::vorschauleiste(ui, flaechen.vorschau, blatt);
     if blatt.z.vollansicht {
         voll::zeichnen(ui, blatt);
-    } else {
-        an(ui, flaechen.foto, blatt, hinweise::zeichnen);
-        if blatt.z.werkzeug.is_none() {
-            an(ui, flaechen.vorschau, blatt, vorschau::zeichnen);
-        }
     }
     an(ui, flaechen.leiste, blatt, leiste::zeichnen);
 }

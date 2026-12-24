@@ -14,7 +14,7 @@ use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
 use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
-use oberflaeche::schliessen::Antwort;
+use oberflaeche::schliessen::{Anlass, Antwort};
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
@@ -46,6 +46,8 @@ pub struct Programm {
     gleich_starten: bool,
     /// „Trotzdem schließen“: Der letzte Stand darf fehlen.
     trotzdem: bool,
+    /// Dieselbe Antwort, während exportiert wird: Der Rest darf fehlen, der letzte Stand nicht.
+    export_egal: bool,
 }
 
 impl Programm {
@@ -88,6 +90,7 @@ impl Programm {
             pruefen: std::env::var_os(PRUEFEN).is_some(),
             gleich_starten,
             trotzdem: std::env::var_os(PRUEFEN).is_some(),
+            export_egal: false,
         })
     }
 
@@ -130,9 +133,16 @@ impl Programm {
         self.fenster.melden(hinweise);
     }
 
-    /// Das Fenster soll zugehen: Es bleibt offen und sagt es, wenn der letzte Stand nicht sicher ist.
+    /// Das Fenster soll zugehen: Es bleibt offen und sagt es, wenn noch exportiert wird oder der
+    /// letzte Stand nicht sicher ist.
     fn schliessen_pruefen(&mut self, ctx: &Context) {
         if self.trotzdem || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        let egal = std::mem::take(&mut self.export_egal);
+        let export = self.zustand.export.as_ref();
+        if !egal && export.is_some_and(|e| !e.bricht_ab) {
+            self.offen_halten(ctx, Anlass::Export);
             return;
         }
         let Some(arbeiter) = &mut self.arbeiter else {
@@ -144,13 +154,29 @@ impl Programm {
         self.erledigen(ctx, auftraege);
         if let Err(grund) = ergebnis {
             tracing::warn!("Schließen angehalten: {grund}");
-            self.fenster.schliessen_nachfragen(grund);
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            // Auch wer es über die Taskleiste schließt, soll die Nachfrage sehen.
-            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(ViewportCommand::Focus);
-            ctx.request_repaint();
+            self.offen_halten(ctx, Anlass::Stand(grund));
         }
+    }
+
+    fn offen_halten(&mut self, ctx: &Context, anlass: Anlass) {
+        self.fenster.schliessen_nachfragen(anlass);
+        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        // Auch wer es über die Taskleiste schließt, soll die Nachfrage sehen.
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    fn beantwortet(&mut self, ctx: &Context, antwort: Antwort) {
+        match antwort {
+            Antwort::WeiterExportieren => return,
+            // Sichert beim nächsten Schließen wieder zuerst.
+            Antwort::NochEinmal => self.trotzdem = false,
+            // Der Stand muss trotzdem noch sicher sein.
+            Antwort::ExportAbbrechen => self.export_egal = true,
+            Antwort::TrotzdemSchliessen => self.trotzdem = true,
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
     /// Holt ab, was Arbeiter und Dialoge seit dem letzten Bild geschafft haben.
@@ -168,6 +194,7 @@ impl Programm {
         if let Some(arbeiter) = &self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
+            auftraege::farben::vorbereiten(&self.zustand, arbeiter, &mut self.bilder);
             let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
             self.gleiches
                 .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
@@ -246,13 +273,11 @@ impl eframe::App for Programm {
         let ctx = ui.ctx().clone();
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(&self.zustand, befehle);
+        let (befehle, hinweise) = vorerst::gebaut(befehle);
         self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
         if let Some(antwort) = self.fenster.schliessen_antwort() {
-            // „Noch einmal“ sichert beim nächsten Schließen wieder zuerst.
-            self.trotzdem = antwort == Antwort::TrotzdemSchliessen;
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            self.beantwortet(&ctx, antwort);
         }
         let bisher = self.zustand.einstellungen.fenster;
         let groesse = fenstergroesse(&ctx, bisher);
@@ -350,6 +375,117 @@ mod tests {
         p.ausfuehren(&ctx, [Befehl::Umbenennen(a.id, "Küche".into())]);
         p.trotzdem = true;
         assert!(!schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
+    }
+
+    /// Drei fertige Bilder werden kopiert, eins ist schon da. Dort steht der Export, bis eine
+    /// Nachricht an den letzten Rückgabewert kommt.
+    #[allow(clippy::unwrap_used)]
+    fn mitten_im_export(ordner: &Path, ctx: &Context) -> (Programm, std::sync::mpsc::Sender<()>) {
+        use kern::auswahl::{AuswahlId, FotoId, FotoStand};
+        use std::io::Write;
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let ziel = tempfile::Builder::new()
+            .prefix("Ziel")
+            .rand_bytes(0)
+            .tempdir_in(ordner);
+        let ziel = ziel.unwrap().keep();
+        let stick = tempfile::Builder::new()
+            .prefix("Stick")
+            .rand_bytes(0)
+            .tempdir_in(ordner);
+        let ort = stick.unwrap().keep();
+        let mut a = Auswahl::neu(AuswahlId("a".into()), zeit(Instant::now()).uhr);
+        a.ablage.ort = ziel.to_string_lossy().into_owned();
+        for nr in 1..=3 {
+            let mut wie = tempfile::Builder::new();
+            let wie = wie.prefix("bild").suffix(".jpg").rand_bytes(1);
+            let (mut datei, pfad) = wie.tempfile_in(&ziel).unwrap().keep().unwrap();
+            datei.write_all(&[nr; 1000]).unwrap();
+            let name = pfad.file_name().unwrap().to_string_lossy().into_owned();
+            let stand = FotoStand {
+                datei: Some(name.clone()),
+                ..Default::default()
+            };
+            a.fotos.insert(FotoId::neu(&name, 1, 1), stand);
+        }
+        let orte = Orte::in_ordner(ordner.join("Programm"));
+        Ablage::laden(orte.clone()).0.auswahl_sichern(&a).unwrap();
+        let mut p = Programm::starten(&orte, Ablage::laden(orte.clone()), ctx).unwrap();
+
+        let (auf, zu) = channel();
+        let (zu, rufe) = (Mutex::new(zu), AtomicUsize::new(0));
+        let tor = Context::default();
+        // Der Export meldet, dass er bereit ist, dass er beginnt, und dann jedes Bild.
+        tor.set_repaint_observer(move |_| {
+            if rufe.fetch_add(1, Ordering::SeqCst) == 2 {
+                let _ = zu.lock().unwrap().recv();
+            }
+        });
+        let (sender, post) = channel();
+        (p.rueckweg, p.post) = (Rueckweg::neu(sender, tor), post);
+        let fotos = a.fotos.keys().cloned().collect();
+        p.ausfuehren(
+            ctx,
+            [Befehl::ExportierenNach {
+                auswahl: a.id,
+                fotos,
+                ort,
+            }],
+        );
+        let beginn = Instant::now();
+        while p.zustand.export.as_ref().is_some_and(|e| e.fertig < 1) {
+            assert!(beginn.elapsed() < Duration::from_secs(20));
+            p.abholen(ctx);
+        }
+        (p, auf)
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn kopiert(ordner: &Path) -> Vec<u64> {
+        let da = std::fs::read_dir(ordner.join("Stick")).unwrap();
+        da.map(|e| e.unwrap().metadata().unwrap().len()).collect()
+    }
+
+    /// Gegenprüfung zu #116: Das Fenster ging mitten im Export ohne ein Wort zu.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn schliessen_fragt_waehrend_des_exports_nach() {
+        let ordner = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let (mut p, auf) = mitten_im_export(ordner.path(), &ctx);
+        assert!(schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
+        auf.send(()).unwrap();
+        let beginn = Instant::now();
+        while p.zustand.export.is_some() {
+            assert!(beginn.elapsed() < Duration::from_secs(20));
+            p.abholen(&ctx);
+        }
+        assert_eq!(kopiert(ordner.path()), [1000; 3]);
+        assert!(!schliessen(&mut p, &ctx).contains(&ViewportCommand::CancelClose));
+    }
+
+    /// Das Programm endet erst, wenn das Bild in Arbeit ganz da ist, und fängt kein neues an.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn ende_wartet_auf_das_bild_in_arbeit() {
+        let ordner = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let (mut p, auf) = mitten_im_export(ordner.path(), &ctx);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            auf.send(())
+        });
+        let beginn = Instant::now();
+        eframe::App::on_exit(&mut p, None);
+        assert!(
+            beginn.elapsed() >= Duration::from_millis(600),
+            "nicht gewartet"
+        );
+        assert!(beginn.elapsed() < FRIST, "zu lange gewartet");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(kopiert(ordner.path()), [1000]);
     }
 
     #[test]

@@ -3,8 +3,9 @@
 //! Verglichen wird, was da sein soll, mit der Liste der selbst geschriebenen Dateien. Alles
 //! andere im Zielordner ist fremd und wird nie überschrieben, umbenannt oder entfernt.
 //! Bricht der Abgleich ab, holt der nächste nach, was fehlt.
-#![allow(clippy::disallowed_methods)] // schreibt nur in den Zielordner
+#![allow(clippy::disallowed_methods)] // schreibt nur in den Zielordner, beim Export neue Dateien
 
+pub mod export;
 mod papierkorb;
 pub mod probe;
 #[cfg(test)]

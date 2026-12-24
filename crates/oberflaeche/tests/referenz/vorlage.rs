@@ -95,6 +95,8 @@ fn merkmal(teil: &serde_json::Value, mut lage: Rect) -> Merkmal {
 /// heißt, bekommt einen sprechenden Namen.
 fn name(teil: &str, hat_text: bool, hat_grund: bool) -> String {
     match teil {
+        // Im Prototyp heißt der Knopf wie der Hinweis, den er zeigt.
+        _ if teil.starts_with("toast:Hier öffnet sich") => "zielordner",
         "KBD" => "taste",
         "I" => "form",
         "U" => "strichgriff",
