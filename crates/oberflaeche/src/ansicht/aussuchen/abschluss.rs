@@ -39,7 +39,13 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         "{} Ja, {} Nein. Deine Originale sind unverändert.",
         zahlen.ja, zahlen.nein
     );
-    mitte(ui, Symbol::Haken, "Alles entschieden", &[&satz]);
+    mitte(
+        ui,
+        ui.max_rect(),
+        Symbol::Haken,
+        "Alles entschieden",
+        &[&satz],
+    );
     let taste = Aktion::Rueckgaengig.hinweis(&z.einstellungen);
     fuss(ui, |ui| {
         let mut knopf = Knopf::neu("undo", "Rückgängig")
@@ -76,10 +82,16 @@ fn noch_nicht(z: &Zustand, auswahl: &Auswahl) -> Option<String> {
         .then(|| "Hier sind keine Fotos. Unter „Ordner“ wählst du andere.".to_owned())
 }
 
-/// Zeichen, Überschrift und Sätze in der Mitte des Fensters.
-pub(in crate::ansicht) fn mitte(ui: &Ui, zeichen: Symbol, titel: &str, saetze: &[&str]) {
+/// Zeichen, Überschrift und Sätze in der Mitte von `platz`.
+pub(in crate::ansicht) fn mitte(
+    ui: &Ui,
+    platz: Rect,
+    zeichen: Symbol,
+    titel: &str,
+    saetze: &[&str],
+) {
     let farben = Aussehen::von(ui.ctx()).farben;
-    let (platz, maler) = (ui.max_rect(), ui.painter());
+    let maler = ui.painter();
     let gross = Schrift::neu(32.0, Schnitt::Halbfett, farben.text)
         .zeile_hoch(1.2)
         .gesperrt(-0.02);
