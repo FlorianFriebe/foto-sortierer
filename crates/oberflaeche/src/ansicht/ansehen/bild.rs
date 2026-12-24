@@ -9,7 +9,8 @@ use egui::{
 use kern::{
     auswahl::FotoId,
     befehl::Befehl,
-    zustand::{FotoInfo, Werkzeug},
+    kontrolle::Grund,
+    zustand::{Filter, FotoInfo, Werkzeug},
 };
 
 use super::{BEARBEITEN, gross::HALTEN, markieren};
@@ -19,9 +20,11 @@ use crate::{
     bewegung::{Uebergang, bewegt},
     farben::{Farben, durchsichtig, schatten},
     kennung::{Merkmal, melden},
+    schrift::{KLEIN, Schnitt},
     symbole::Symbol,
     teile::{
-        Bild, FertigesBild, Stand, fertig, fokusring, gefaerbt, gerundet, taster_mit, vergroessert,
+        Bild, FertigesBild, Schrift, Stand, fertig, fokusring, gefaerbt, gerundet, taster_mit,
+        vergroessert,
     },
 };
 
@@ -32,6 +35,29 @@ const LUECKE: f32 = 4.0;
 const SYMBOL: f32 = 20.0;
 /// Ecken beim Überfahren
 const RUNDER: f32 = 24.0;
+/// Der Hinweis am Bild. Neben ihm bleibt Platz für den Haken eines markierten Bildes.
+const WARNUNG: f32 = 16.0;
+const HAKEN: f32 = 34.0;
+
+/// Was bei der letzten Kontrolle am Bild steht (N13).
+fn warum(blatt: &Blatt<'_>, foto: &FotoId) -> Option<String> {
+    let ansehen = &blatt.z.ansehen;
+    if ansehen.filter != Filter::MitHinweis {
+        return None;
+    }
+    let gruende = ansehen
+        .mit_hinweis
+        .get(foto)?
+        .iter()
+        .map(|grund| match grund {
+            Grund::GesichtAngeschnitten => "Gesicht angeschnitten",
+            Grund::Unscharf => "Unscharf",
+            Grund::ZuKlein => "Zu klein",
+            Grund::TextZuLang => "Text zu lang",
+            Grund::KeinDatum => "Kein Datum",
+        });
+    Some(gruende.collect::<Vec<_>>().join(", "))
+}
 
 pub(super) fn bild_id(foto: &FotoId) -> Id {
     Id::unique(("ansehen::bild", foto))
@@ -82,10 +108,13 @@ impl Gezeichnet<'_> {
     pub fn zeichnen(&self, ui: &mut Ui, blatt: &mut Blatt<'_>) -> Antwort {
         let (ctx, lage, foto) = (ui.ctx().clone(), self.lage, &self.foto.id);
         let markiert = blatt.z.ansehen.markiert.contains(foto);
+        let warum = warum(blatt, foto);
+        let hinweis = warum.as_ref().map(|w| format!(", Hinweis: {w}"));
         let name = format!(
-            "{} groß ansehen{}",
+            "{} groß ansehen{}{}",
             self.foto.name,
-            if markiert { ", markiert" } else { "" }
+            if markiert { ", markiert" } else { "" },
+            hinweis.unwrap_or_default()
         );
         let knopf = |ui: &Ui, id: Id, teil: &str, lage: Rect, name: &str| {
             let info = WidgetInfo::labeled(Role::Button, ui.is_enabled(), name);
@@ -110,6 +139,9 @@ impl Gezeichnet<'_> {
         let innen = staende.iter().any(|s| s.tastatur);
         if !self.fliegt {
             self.malen(ui, blatt, id, ueber, markiert);
+            if let Some(warum) = &warum {
+                self.hinweis(ui, warum, markiert);
+            }
             let zeigen = ueber || innen;
             let knoepfe = [
                 (&nach, staende[1], &teile[0], Symbol::Regler),
@@ -203,6 +235,31 @@ impl Gezeichnet<'_> {
         if markiert {
             markieren::marke(ui, lage, rund, self.nr);
         }
+    }
+
+    /// Steht oben links am Bild, auf schmalen in mehreren Zeilen.
+    fn hinweis(&self, ui: &Ui, warum: &str, markiert: bool) {
+        let farben = Aussehen::von(ui.ctx()).farben;
+        let schrift = Schrift::neu(KLEIN, Schnitt::Mittel, farben.text);
+        let links = RAND + if markiert { HAKEN } else { 0.0 };
+        let (vorn, hinten, hoch) = (8.0 + WARNUNG + 6.0, 10.0, 5.0);
+        let platz = self.lage.width() - links - RAND - vorn - hinten;
+        let satz = schrift.zeilen(ui, warum, platz, 4);
+        let groesse = satz.size() + vec2(vorn + hinten, 2.0 * hoch);
+        let feld = Rect::from_min_size(self.lage.min + vec2(links, RAND), groesse);
+        let maler = ui.painter();
+        let dunkel = Color32::from_black_alpha(0x55);
+        schatten(maler, feld, 12.0, [0.0, 2.0], 8.0, 0.0, dunkel);
+        maler.rect_filled(feld, crate::farben::rund(12.0), farben.flaeche);
+        melden(ui.ctx(), || {
+            Merkmal::neu(format!("hinweis:{}", self.nr), feld)
+                .grund(farben.flaeche)
+                .ecken(12.0)
+        });
+        let zeile = satz.size().y / satz.rows.len().max(1) as f32;
+        let mitte = feld.min + vec2(8.0 + WARNUNG / 2.0, hoch + zeile / 2.0);
+        Bild::Voll(Symbol::Warnung).zeichnen(ui, maler, mitte, WARNUNG, farben.warn);
+        schrift.setzen(ui, maler, feld.min + vec2(vorn, hoch), satz, warum);
     }
 
     /// Zu sehen sind sie erst beim Überfahren oder mit der Tastatur.

@@ -14,6 +14,7 @@ use bild::schreiben::{Packen, packen};
 use bild::text::Angaben;
 use image::RgbImage;
 use kern::auswahl::Auswahl;
+use kern::kontrolle::Gesicht;
 use kern::rahmen::ausgabe;
 use kern::zuschnitt::lage;
 use kern::zustand::FotoInfo;
@@ -35,6 +36,10 @@ pub trait Werkstatt: Send + Sync + 'static {
     fn abdruck(&self, zwischen: &Zwischen, foto: &FotoInfo) -> Option<(u64, Option<Kopf>)>;
     /// Schärfe für den Vergleich ähnlicher Fotos
     fn schaerfe(&self, pfad: &Path) -> Option<f32>;
+    /// Gesichter für die letzte Kontrolle (N13)
+    fn gesichter(&self, _pfad: &Path) -> Vec<Gesicht> {
+        Vec::new()
+    }
     /// Das fertige JPEG für den Zielordner
     fn fertig(&self, auswahl: &Auswahl, bild: &Bild) -> Result<Vec<u8>, String>;
     /// Freier Platz in Bytes
@@ -115,6 +120,14 @@ impl Werkstatt for Echt {
     fn schaerfe(&self, pfad: &Path) -> Option<f32> {
         let foto = self.laden(pfad, auswerten::SEITE_SCHAERFE).ok()?;
         Some(auswerten::schaerfe(&foto.bild))
+    }
+
+    fn gesichter(&self, pfad: &Path) -> Vec<Gesicht> {
+        let foto = self.laden(pfad, auswerten::SEITE_SCHAERFE);
+        let gefunden = foto.map(|f| auswerten::gesichter(&f.bild, &gesichter));
+        let feld = |g: auswerten::Gesicht| [g.x, g.y, g.breite, g.hoehe];
+        // Lässt sich das Foto nicht laden, sagt das schon die Karte
+        gefunden.unwrap_or_default().into_iter().map(feld).collect()
     }
 
     fn fertig(&self, auswahl: &Auswahl, fertig: &Bild) -> Result<Vec<u8>, String> {

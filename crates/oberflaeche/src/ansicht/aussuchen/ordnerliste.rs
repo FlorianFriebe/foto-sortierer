@@ -2,7 +2,7 @@
 
 use egui::{Align, Color32, Id, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use kern::{
-    auswahl::{Auswahl, OrdnerWahl, Phase},
+    auswahl::{Auswahl, Entscheidung, OrdnerWahl, Phase},
     befehl::Befehl,
     zustand::{Ansicht, FotoInfo, ist_offen},
 };
@@ -41,7 +41,8 @@ const HAKEN: f32 = 20.0;
 const ORT_LAENGE: usize = 60;
 const ORT: &str = "ordnerliste-ort";
 
-/// Ein gewählter Ordner und was davon schon erledigt ist.
+/// Ein gewählter Ordner und was davon schon erledigt ist. Im zweiten Durchgang zählen nur die
+/// behaltenen Fotos.
 struct Zeile<'a> {
     ordner: &'a OrdnerWahl,
     erstes: Option<&'a FotoInfo>,
@@ -162,8 +163,10 @@ fn zaehlen<'a>(blatt: &Blatt<'a>, auswahl: &Auswahl, ordner: &[&'a OrdnerWahl]) 
         rest = &rest[stelle + 1..];
         let zeile = &mut zeilen[nr];
         zeile.erstes.get_or_insert(foto);
-        zeile.gesamt += 1;
-        zeile.fertig += usize::from(!ist_offen(auswahl, &foto.id));
+        let zaehlt = auswahl.phase == Phase::Aussuchen
+            || auswahl.entscheidung(&foto.id) == Some(Entscheidung::Ja);
+        zeile.gesamt += usize::from(zaehlt);
+        zeile.fertig += usize::from(zaehlt && !ist_offen(auswahl, &foto.id));
     }
     zeilen
 }
@@ -188,9 +191,10 @@ impl Zeile<'_> {
         let erledigt = self.gesamt > 0 && self.fertig == self.gesamt;
         let was = match phase {
             Phase::Aussuchen => "entschieden",
-            Phase::Zuschneiden => "erledigt",
+            Phase::Zuschneiden => "zugeschnitten",
         };
         let stand = match (self.gesamt, hier) {
+            (0, _) if phase == Phase::Zuschneiden => "Nichts behalten".to_owned(),
             (0, _) => "Keine passenden Fotos".to_owned(),
             (gesamt, true) => format!("Hier bist du gerade, {} von {gesamt} {was}", self.fertig),
             (gesamt, false) => format!("{} von {gesamt} {was}", self.fertig),

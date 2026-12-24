@@ -127,7 +127,7 @@ impl Lauf<'_> {
                 abweichend,
             } => self.stand_im_ziel(*stand, &sicherung, abweichend),
             Meldung::BilderMitHinweis(fotos) => {
-                self.z.ansehen.mit_hinweis = fotos.into_iter().collect();
+                self.z.ansehen.mit_hinweis = fotos;
             }
             Meldung::ExportWartet { bereit } => self.export_schreiben(bereit),
             Meldung::ExportLaeuft(fertig) => self.export_laeuft(fertig),
