@@ -14,6 +14,7 @@ use kern::zustand::FotoInfo;
 
 use crate::orte::Orte;
 use crate::stand::eigene_dateien;
+use crate::uebernahme::ist_zielordner;
 
 #[derive(Debug)]
 pub struct Fund {
@@ -74,7 +75,11 @@ struct Suche<'a> {
 
 impl Suche<'_> {
     fn durchgehen(&mut self, ordner: &Path, oben: bool) -> io::Result<()> {
-        let ist_ziel = self.ziele.contains(&vergleichbar(ordner)) || Orte::kopie(ordner).is_file();
+        // Fertige Bilder des Bilderrahmen-Swipers sind auch keine Fotos zum Aussuchen.
+        let vorgaenger = ist_zielordner(ordner);
+        let ist_ziel = vorgaenger
+            || self.ziele.contains(&vergleichbar(ordner))
+            || Orte::kopie(ordner).is_file();
         if ist_ziel && !oben {
             return Ok(());
         }
@@ -176,11 +181,22 @@ fn vergleichbar(pfad: &Path) -> String {
     text.trim_end_matches('/').to_owned()
 }
 
+/// Kennung eines einzelnen Fotos, dieselbe wie beim Durchsuchen. `None`, wenn es nicht da ist.
+pub(crate) fn kennung(pfad: &Path) -> Option<FotoId> {
+    let daten = fs::metadata(pfad).ok().filter(Metadata::is_file)?;
+    Some(kennung_aus(pfad, &daten))
+}
+
+fn kennung_aus(pfad: &Path, daten: &Metadata) -> FotoId {
+    let geaendert = DateTime::<Local>::from(daten.modified().unwrap_or(UNIX_EPOCH));
+    FotoId::neu(&pfad.to_string_lossy(), daten.len(), geaendert.timestamp())
+}
+
 fn info(pfad: PathBuf, daten: &Metadata) -> FotoInfo {
     let geaendert = daten.modified().unwrap_or(UNIX_EPOCH);
     let zeit = DateTime::<Local>::from(geaendert);
     FotoInfo {
-        id: FotoId::neu(&pfad.to_string_lossy(), daten.len(), zeit.timestamp()),
+        id: kennung_aus(&pfad, daten),
         name: pfad
             .file_stem()
             .unwrap_or_default()
