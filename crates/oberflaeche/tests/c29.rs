@@ -704,6 +704,12 @@ fn alle_sieben_hilfslinien_als_bild() {
         for lage in 0..lagen {
             let mit = bild(art, lage, false);
             mit.save(ordner.join(format!("{name}-{lage}.png"))).unwrap();
+            // Das Dreieck hat nur zwei Lagen, danach beginnt es von vorn
+            let lage = if art == LinienArt::Dreieck {
+                lage % 2
+            } else {
+                lage
+            };
             let um = |[x, y]: [f32; 2]| {
                 vec2(
                     if lage & 1 == 0 { x } else { 1.0 - x },

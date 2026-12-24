@@ -240,6 +240,8 @@ fn reihe_zum_rollen(
     let mut kind = bei(ui, lage, lage.left(), lage.width(), KNOPF);
     // Das Mausrad rollt die Reihe auch ohne Umschalttaste
     kind.style_mut().always_scroll_the_only_direction = true;
+    // In der Vorlage ist sie am Rand gerade abgeschnitten
+    kind.spacing_mut().scroll.fade.strength = 0.0;
     ScrollArea::horizontal()
         .id_salt("formate")
         .auto_shrink(false)
@@ -601,8 +603,8 @@ fn weitere_linien(
     let dreht = matches!(b.hilfslinie.art, LinienArt::Dreieck | LinienArt::Spirale);
     let erklaerung = match taste {
         _ if !dreht => "Nur bei Dreieck und Spirale".to_owned(),
-        Some(taste) => format!("Vier Lagen, auch mit {taste}"),
-        None => "Vier Lagen".to_owned(),
+        Some(taste) => format!("Andere Lage, auch mit {taste}"),
+        None => "Andere Lage".to_owned(),
     };
     Aufklappfeld::neu(&pfeil)
         .breite(230.0)

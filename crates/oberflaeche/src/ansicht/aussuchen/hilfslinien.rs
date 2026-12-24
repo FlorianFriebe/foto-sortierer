@@ -48,10 +48,16 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         LinienArt::Dreieck => dreieck(platz.size()),
         LinienArt::Spirale => spirale(platz.size()),
     };
+    // In beide Richtungen gespiegelt sieht das Dreieck wieder aus wie zu Beginn. So ändert jeder
+    // Druck auf „Drehen“ etwas
+    let lage = match linie.art {
+        LinienArt::Dreieck => linie.drehung & 1,
+        _ => linie.drehung,
+    };
     let strich = Stroke::new(1.0, farbe.gamma_multiply(g.deckkraft));
     for zug in zuege {
         let zug = zug.into_iter().map(|p| {
-            let p = gespiegelt(p, linie.drehung);
+            let p = gespiegelt(p, lage);
             g.ort(platz.min + p.to_vec2() * platz.size())
         });
         ui.painter().add(Shape::line(zug.collect(), strich));
