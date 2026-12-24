@@ -112,7 +112,9 @@ fn feld(ui: &mut Ui, teil: &str, name: &str, gezeigt: &str, in_karte: bool) -> R
     info.current_text_value = Some(gezeigt.to_owned());
     let antwort = taster(ui, teil, lage, Sense::click(), info);
     let stand = Stand::von(ui.ctx(), &antwort);
-    let grund = if stand.ueberfahren {
+    // Solange die Liste offen ist, bleibt es dunkler
+    let offen = !in_karte && Aufklappfeld::ist_offen(&antwort);
+    let grund = if stand.ueberfahren || offen {
         farben.druck
     } else {
         ruhe
@@ -176,7 +178,11 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
     let unten = eintrag
         .erklaerung
         .map(|e| (e, klein.zeilen(ui, e, platz, usize::MAX)));
-    let inhalt = oben.size().y + unten.as_ref().map_or(0.0, |(_, u)| u.size().y);
+    // egui rundet Zeilen auf ganze Bildpunkte, bei fünf Einträgen fehlten sonst zwei
+    let inhalt = titel.hoehe()
+        + unten
+            .as_ref()
+            .map_or(0.0, |(_, u)| u.rows.len() as f32 * klein.hoehe());
     let (_, lage) = ui.allocate_space(vec2(breite, 44.0_f32.max(inhalt + 12.0)));
 
     let info = WidgetInfo::selected(Role::ListBoxOption, ui.is_enabled(), an, eintrag.text);
@@ -195,10 +201,9 @@ fn zeile(ui: &mut Ui, eintrag: &Eintrag<'_>, an: bool) -> Response {
         ..Merkmal::neu(eintrag.teil, lage).ecken(12.0)
     });
     let mut ecke = pos2(lage.left() + 12.0, lage.center().y - inhalt / 2.0);
-    let hoehe = oben.size().y;
     let gekuerzt = oben.elided;
     titel.setzen(ui, maler, ecke, oben, eintrag.text);
-    ecke.y += hoehe;
+    ecke.y += titel.hoehe();
     if let Some((text, satz)) = unten {
         klein.setzen(ui, maler, ecke, satz, text);
     }
