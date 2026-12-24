@@ -171,7 +171,13 @@ pub struct Ansehen {
     /// von hier aus markiert Umschalt+Klick
     pub anker: Option<FotoId>,
     pub gross: Option<FotoId>,
+    /// `gross` wechselt dann von allein.
     pub diashow: bool,
+    /// Bilder der Diashow in ihrer Reihenfolge
+    pub reihe: Vec<FotoId>,
+    pub angehalten: bool,
+    /// Die Diashow hat das Vollbild eingeschaltet und beendet es auch wieder.
+    pub vollbild_an: bool,
     /// Bilder mit Hinweis, ermittelt außerhalb von `kern`
     pub mit_hinweis: BTreeSet<FotoId>,
 }
@@ -285,6 +291,8 @@ pub struct Zustand {
     /// „Vorher“ wird gezeigt
     pub original: bool,
     pub vollansicht: bool,
+    /// Dieses Foto kam aus der großen Ansicht. Nach dem Bearbeiten geht es dorthin zurück.
+    pub aus_gross: Option<FotoId>,
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
@@ -314,6 +322,7 @@ impl Zustand {
             horizont: false,
             original: false,
             vollansicht: false,
+            aus_gross: None,
             vollbild: false,
             vergleich: None,
             ansehen: Ansehen::default(),
@@ -559,6 +568,11 @@ impl Zustand {
 
     /// Was „Ansehen“ mit dem gewählten Filter zeigt.
     pub fn gezeigte(&self, auswahl: &Auswahl) -> Vec<FotoId> {
+        let fotos = self.fertige(auswahl, self.ansehen.filter);
+        fotos.into_iter().map(|f| f.id.clone()).collect()
+    }
+
+    pub(crate) fn fertige(&self, auswahl: &Auswahl, filter: Filter) -> Vec<&FotoInfo> {
         self.fotos(auswahl)
             .into_iter()
             .filter(|f| auswahl.entscheidung(&f.id) == Some(Entscheidung::Ja))
@@ -571,14 +585,13 @@ impl Zustand {
                     .and_then(|s| s.zugeschnitten_als())
                     .map_or_else(|| f.lage(), |b| Some(b.lage));
                 let hoch = lage.map(|lage| lage == Lage::Hochkant);
-                match self.ansehen.filter {
+                match filter {
                     Filter::Alle => true,
                     Filter::Quer => hoch == Some(false),
                     Filter::Hochkant => hoch == Some(true),
                     Filter::MitHinweis => self.ansehen.mit_hinweis.contains(&f.id),
                 }
             })
-            .map(|f| f.id.clone())
             .collect()
     }
 }

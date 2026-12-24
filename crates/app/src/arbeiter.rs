@@ -781,6 +781,7 @@ impl Arbeiter {
             && z.ansicht != Ansicht::Ordner
         {
             let reihe: Vec<_> = match z.ansicht {
+                Ansicht::Ansehen if z.ansehen.diashow => z.ansehen.reihe.clone(),
                 Ansicht::Ansehen => z.gezeigte(a),
                 _ => z.fotos(a).into_iter().map(|f| f.id.clone()).collect(),
             };

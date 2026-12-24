@@ -207,6 +207,7 @@ impl Lauf<'_> {
 
     /// Zeigt ein Foto und lädt gleich das nächste mit.
     fn zeigen(&mut self, foto: Option<FotoId>) {
+        self.z.aus_gross.take_if(|f| Some(&*f) != foto.as_ref());
         self.z.original = false;
         self.z.horizont = false;
         self.auswahl(|a| a.aktuell = foto.clone());
@@ -238,6 +239,9 @@ impl Lauf<'_> {
         if self.aktuell().is_none() || self.z.ansicht != Ansicht::Aussuchen {
             return;
         }
+        if werkzeug.is_none() && self.z.werkzeug.is_some() && self.z.aus_gross.is_some() {
+            return self.ansicht(Ansicht::Ansehen);
+        }
         self.z.werkzeug = werkzeug;
         self.z.original = false;
         self.z.horizont = false;
@@ -261,6 +265,8 @@ impl Lauf<'_> {
 
     /// Schließt alles, was nur zu einer Ansicht gehört.
     fn ansicht_leeren(&mut self) {
+        self.diashow_beenden();
+        self.z.aus_gross = None;
         self.z.vergleich = None;
         self.z.werkzeug = None;
         self.z.horizont = false;
@@ -345,8 +351,15 @@ impl Lauf<'_> {
         if self.z.ansicht == Ansicht::Aussuchen {
             self.auswahl_und_bilder(|_| {});
         }
+        let zurueck = self.z.aus_gross.take();
+        let zurueck = zurueck.filter(|_| ansicht == Ansicht::Ansehen);
+        let filter = self.z.ansehen.filter;
         self.ansicht_leeren();
         self.z.ansicht = ansicht;
+        if let Some(foto) = zurueck {
+            self.z.ansehen.filter = filter;
+            self.gross_zeigen(foto);
+        }
         if ansicht == Ansicht::Aussuchen {
             match self.aktuell() {
                 Some(foto) if self.dabei(&foto) != Dabei::Nein => self.laden(foto),
@@ -359,10 +372,11 @@ impl Lauf<'_> {
         // im zweiten Durchgang gehört der Zuschnitt dazu, Esc beendet dort den Durchgang
         let zuschneiden =
             self.im_zweiten_durchgang() && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+        let zuschneiden = zuschneiden && self.z.aus_gross.is_none();
         if self.z.einstellungen_offen.take().is_some() {
         } else if self.z.ansehen.gross.is_some() {
             self.z.ansehen.gross = None;
-            self.z.ansehen.diashow = false;
+            self.diashow_beenden();
         } else if let Some(v) = &mut self.z.vergleich {
             if v.gross.take().is_none() {
                 self.z.vergleich = None;
@@ -496,6 +510,7 @@ impl Lauf<'_> {
             | Befehl::ExportierenNach { .. }
             | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)
+            | Befehl::DiashowAnhalten(..)
             | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
             Befehl::EinstellungenOeffnen(..)
             | Befehl::EinstellungenSetzen(..)
