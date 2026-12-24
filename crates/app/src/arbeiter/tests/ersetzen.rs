@@ -699,3 +699,45 @@ fn ersetzen_ohne_grund_aendert_nichts() {
     assert_eq!(t.ersetzen("neu"), Hinweis::OrdnerSchonDa("neu".into()));
     assert_eq!(t.z.auswahlen, vorher);
 }
+
+/// Ein abgewählter Ordner nimmt seine Bilder aus dem Zielordner mit, und gewählt bringt er sie
+/// zurück. Solange er fehlt, bleibt alles liegen.
+#[test]
+fn abgewaehlter_ordner_nimmt_seine_bilder_erst_mit_wenn_er_da_ist() {
+    let mut t = Test::neu(&namen(2));
+    fs::create_dir(t.ort("zwei")).unwrap();
+    fs::write(t.ort("zwei").join("x.jpg"), "x").unwrap();
+    let zwei = t.text("zwei");
+    t.los(Befehl::NeueAuswahl);
+    t.ziel_waehlen();
+    t.los(Befehl::OrdnerHinzufuegen(vec![
+        t.ort("fotos"),
+        t.ort("zwei"),
+    ]));
+    t.bis("Ordner lesen", |t| t.z.fotos(t.a()).len() == 3);
+    t.los(Befehl::Starten);
+    t.entscheiden(&[true, true, true]);
+    let alle = t.fertige();
+    let id = t.a().id.clone();
+
+    fs::rename(t.ort("zwei"), t.ort("abgesteckt")).unwrap();
+    t = t.neustart();
+    t.los(Befehl::Weitermachen(id.clone()));
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ordner));
+    t.los(Befehl::OrdnerUmschalten(zwei.clone()));
+    t = t.neustart();
+    assert_eq!(t.fertige(), alle, "der Ordner fehlt nur");
+
+    // Er taucht erst wieder auf, nachdem er abgewählt ist.
+    fs::rename(t.ort("abgesteckt"), t.ort("zwei")).unwrap();
+    t = t.neustart();
+    t.bis("Bild weg", |t| t.fertige().len() == 2);
+    t.bis("Stand weiß es", |t| t.abgelegt() == 2);
+    assert_eq!(t.entschieden("zwei"), liste(&[("x", Ja)]));
+
+    t.los(Befehl::Weitermachen(id));
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ordner));
+    t.los(Befehl::OrdnerUmschalten(zwei));
+    let t = t.neustart();
+    assert_eq!(t.fertige(), alle);
+}

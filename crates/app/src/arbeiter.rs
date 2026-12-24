@@ -775,6 +775,7 @@ impl Arbeiter {
         self.post.abgleichen(Abgleich {
             auswahl: a.clone(),
             bilder,
+            raus: z.ausgeschlossen(a),
             neu_zaehlen,
             zeiten_fehlen,
         });
@@ -895,7 +896,7 @@ impl Arbeiter {
                 let betroffen: Vec<_> = z
                     .auswahlen
                     .iter()
-                    .filter(|a| a.ordner.iter().any(|o| o.gewaehlt && o.pfad == ordner))
+                    .filter(|a| a.ordner.iter().any(|o| o.pfad == ordner))
                     .filter(|a| {
                         let mut staende = a.fotos.values();
                         staende

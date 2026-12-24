@@ -396,6 +396,30 @@ impl Zustand {
         }
     }
 
+    /// Bekannte Fotos mit Ja, die nach [`Self::dabei`] sicher nicht mehr zur Auswahl gehören, etwa
+    /// wegen Zeitraum, Lage oder abgewähltem Ordner. Unbekannte fehlen hier: Ihr Ordner ist
+    /// vielleicht nur abgesteckt.
+    pub fn ausgeschlossen(&self, auswahl: &Auswahl) -> BTreeSet<FotoId> {
+        let gewaehlt = auswahl.ordner.iter().filter(|o| o.gewaehlt);
+        let gelesen = gewaehlt.filter_map(|o| self.bestand.get(&o.pfad)).flatten();
+        let im_ordner: HashSet<_> = gelesen.map(|f| &f.id).collect();
+        let (mut raus, mut vielleicht) = (BTreeSet::new(), HashSet::new());
+        for foto in self.bestand.values().flatten() {
+            if auswahl.entscheidung(&foto.id) != Some(Entscheidung::Ja) {
+                continue;
+            }
+            let da = im_ordner.contains(&foto.id) || self.ordner_noch_offen(auswahl, &foto.id);
+            if da && self.passt(auswahl, foto) != Dabei::Nein {
+                vielleicht.insert(&foto.id);
+            } else {
+                raus.insert(foto.id.clone());
+            }
+        }
+        // In einem zweiten Ordner sind seine Angaben vielleicht noch nicht gelesen.
+        raus.retain(|id| !vielleicht.contains(id));
+        raus
+    }
+
     /// Liegt `id` in einem gewählten Ordner der Auswahl, der noch nicht eingelesen ist?
     fn ordner_noch_offen(&self, auswahl: &Auswahl, id: &FotoId) -> bool {
         let Some((foto_pfad, _)) = foto_id_teile(id) else {
