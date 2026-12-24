@@ -16,7 +16,7 @@ use std::{
 use ablage::{orte::Orte, stand::Ablage};
 use bild::schreiben::{Packen, packen};
 use eframe::egui::{
-    Context, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    Context, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
     TouchPhase, Ui, Vec2, pos2, vec2,
 };
 use egui_kittest::{Harness, kittest::NodeT};
@@ -137,6 +137,22 @@ pub fn neigung(bild: &RgbImage) -> f32 {
     let (a, b) = (stelle(bild, [0.1, 0.5]), stelle(bild, [0.9, 0.5]));
     let weg = vec2((b[0] - a[0]) * 2400.0, (b[1] - a[1]) * 1600.0);
     weg.angle().to_degrees()
+}
+
+/// Wo sich zwei fertige Bilder deutlich unterscheiden, als Anteil des Bildes.
+pub fn unterschied(a: &RgbImage, b: &RgbImage) -> Rect {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let mut wo = Rect::NOTHING;
+    for ((x, y, a), b) in a.enumerate_pixels().zip(b.pixels()) {
+        if a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 60) {
+            wo.extend_with(pos2(x as f32, y as f32));
+        }
+    }
+    let (b, h) = (a.width() as f32, a.height() as f32);
+    Rect::from_min_max(
+        pos2(wo.min.x / b, wo.min.y / h),
+        pos2(wo.max.x / b, wo.max.y / h),
+    )
 }
 
 #[track_caller]
