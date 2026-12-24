@@ -133,17 +133,22 @@ impl Programm {
         kennung::aufzeichnen(ctx);
         let orte = Orte::in_ordner(wurzel.join("Programm"));
         let (ablage, geladen) = Ablage::laden(orte.clone());
-        assert_eq!(geladen.einstellungen, Einstellungen::default(), "wie neu");
+        if geladen.auswahlen.is_empty() {
+            assert_eq!(geladen.einstellungen, Einstellungen::default(), "wie neu");
+        }
         let beginn = Instant::now();
         let wecken = ctx.clone();
+        let z = Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn));
+        let arbeiter =
+            Arbeiter::starten(&orte, ablage, Echt, move || wecken.request_repaint()).unwrap();
+        arbeiter.start_ordner_lesen(&z);
         Self {
             fenster: Fenster::neu(true),
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone()).unwrap(),
             gleiches: Gleiches::default(),
-            z: Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn)),
-            arbeiter: Arbeiter::starten(&orte, ablage, Echt, move || wecken.request_repaint())
-                .unwrap(),
+            z,
+            arbeiter,
             beginn,
             fotos,
             ziel: wurzel.join("Bilderrahmen"),
@@ -242,6 +247,24 @@ impl Test {
         };
         t.ruhen();
         t
+    }
+
+    /// Beendet das Programm und öffnet es wieder. Dazwischen geschieht `dabei`.
+    fn neu_starten_mit(&mut self, dabei: impl FnOnce()) {
+        let mut alt = self.h.state_mut().take().unwrap();
+        let beginn = alt.beginn;
+        alt.arbeiter
+            .beenden(&mut alt.z, || zeit(beginn), Duration::from_secs(20));
+        dabei();
+        self.ruhen();
+    }
+
+    /// Klick auf die Karte der Startseite, in der diese Zeile steht
+    fn weitermachen(&mut self, zeile: &str) {
+        let ort = self.ort(zeile).unwrap();
+        self.klick_auf(ort - vec2(0.0, 120.0));
+        self.ruhen();
+        assert_eq!(self.z().ansicht, Ansicht::Aussuchen);
     }
 
     fn p(&self) -> &Programm {
@@ -765,4 +788,97 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
     assert!(t.stand() == vorher);
     t.taste(Key::Escape);
     assert!(t.z().einstellungen_offen.is_none());
+}
+
+/// Menü, Kalender und Textfelder auf der Ordnerseite: Enter gehört dem, was gerade offen ist.
+#[test]
+fn auf_der_ordnerseite_startet_enter_nichts_aus_versehen() {
+    let mut t = Test::neu("seite", GROSS);
+    t.klick("neu");
+    t.klick("pop:dazu");
+    t.gelesen();
+    t.klick("los");
+    t.klick("zort");
+
+    let name = t.ort("gtab:auswahl").unwrap();
+    t.klick_auf(name);
+    t.ruhen();
+    let feld = t.ort("Name der Auswahl").unwrap() + vec2(0.0, 37.0);
+    t.klick_auf(feld);
+    t.taste_mit(Key::A, Modifiers::COMMAND);
+    t.h.event(Event::Text("Omas Rahmen".into()));
+    t.taste(Key::Enter);
+    assert_eq!(t.a().name, "Omas Rahmen");
+    assert_eq!(t.z().ansicht, Ansicht::Ordner);
+
+    let kachel = t.ort("Berge").unwrap();
+    t.h.event(Event::PointerMoved(kachel));
+    t.h.step();
+    t.knopf(kachel, PointerButton::Secondary, true);
+    t.knopf(kachel, PointerButton::Secondary, false);
+    t.ruhen();
+    t.schuss_jetzt("menue");
+    assert!(t.sichtbar("Nur diesen Ordner starten"));
+    t.taste(Key::Enter);
+    assert_eq!(t.z().ansicht, Ansicht::Ordner, "hinter dem Menü gestartet");
+    t.taste(Key::Escape);
+
+    t.klick("Eigener");
+    t.schuss("eigener");
+    t.klick("zvon:kalender");
+    t.schuss_jetzt("kalender");
+    t.taste(Key::Enter);
+    assert_eq!(
+        t.z().ansicht,
+        Ansicht::Ordner,
+        "hinter dem Kalender gestartet"
+    );
+    t.taste(Key::Escape);
+
+    // Kacheln, Zeitraum und Summe nennen dieselbe Zahl, und mit ihr geht es los.
+    let zahl = t.z().fotos(t.a()).len();
+    assert!(
+        t.sichtbar(&format!("{zahl} von 9 Fotos")),
+        "{:?}",
+        t.texte()
+    );
+    assert!(t.sichtbar(&format!("2 Ordner, {zahl} Fotos im Zeitraum")));
+    t.klick("los");
+    assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
+    t.schuss("nur-zeitraum");
+    assert_eq!(t.z().zahlen(t.a()).gesamt, zahl);
+}
+
+/// Aufhören, Programm zu, später weiter. Beim dritten Mal fehlt ein Ordner, etwa der USB-Stick.
+#[test]
+fn nach_einem_neustart_geht_es_dort_weiter_wo_man_war() {
+    let mut t = Test::neu("neu", GROSS);
+    t.mit_maus_starten();
+    for _ in 0..7 {
+        t.geladen();
+        t.klick("ja");
+    }
+    let hier = t.aktuell().to_owned();
+    t.klick("heim");
+    let fotos = t.ordner.path().join("Fotos");
+    t.neu_starten_mit(|| {});
+    t.bis("Ordner gelesen", |t| t.sichtbar("7 von 9 entschieden"));
+    t.weitermachen("7 von 9 entschieden");
+    t.geladen();
+    assert_eq!((t.ja(), t.aktuell()), (7, &*hier));
+    t.klick("heim");
+
+    t.neu_starten_mit(|| fs::rename(fotos.join("Berge"), fotos.join("fort")).unwrap());
+    t.bis("Ordner fehlt", |t| t.sichtbar("Ordner nicht gefunden"));
+    t.schuss("ordner-fehlt");
+    let zeile = t.texte();
+    let zeile = zeile.iter().find(|t| t.ends_with(" entschieden")).unwrap();
+    t.weitermachen(zeile);
+    t.schuss("weiter-ohne-ordner");
+    // Ein Foto, das niemand sieht, lässt sich nicht entscheiden.
+    let vorher = t.stand();
+    t.klick("ja");
+    t.taste(Key::ArrowLeft);
+    assert!(t.stand() == vorher, "ungesehen entschieden");
+    assert_eq!(t.p().hinweise.last(), Some(&Hinweis::FotoNichtDa));
 }
