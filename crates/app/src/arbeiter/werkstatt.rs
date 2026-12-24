@@ -24,7 +24,7 @@ pub trait Werkstatt: Send + Sync + 'static {
     /// Nur Aufnahmezeit und Maße, ohne das Foto zu entpacken
     fn kopf(&self, pfad: &Path) -> io::Result<Kopf>;
     /// Mitte des schlauen Ausschnitts (S32, N19)
-    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32) -> [f32; 2];
+    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32, gesichter_schuetzen: bool) -> [f32; 2];
     fn horizont(&self, bild: &RgbImage) -> Option<f32>;
     fn vorschaubild(
         &self,
@@ -89,8 +89,12 @@ impl Werkstatt for Echt {
         bild::aufnahme::kopf(pfad)
     }
 
-    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32) -> [f32; 2] {
-        let gesichter = auswerten::gesichter(bild, &gesichter);
+    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32, gesichter_schuetzen: bool) -> [f32; 2] {
+        let gesichter = if gesichter_schuetzen {
+            auswerten::gesichter(bild, &gesichter)
+        } else {
+            Vec::new()
+        };
         auswerten::ausschnitt(bild, verhaeltnis, &gesichter)
     }
 

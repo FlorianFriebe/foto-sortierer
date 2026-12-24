@@ -34,6 +34,7 @@ pub enum Einheit {
     Mal,
     Megabyte,
     Grad,
+    Sekunden,
 }
 
 impl Einheit {
@@ -49,6 +50,7 @@ impl Einheit {
             Self::Ohne => format!("{plus}{}", glatt(wert)),
             Self::Prozent => format!("{} %", glatt(wert)),
             Self::Punkte => format!("{} px", glatt(wert)),
+            Self::Sekunden => format!("{} s", glatt(wert)),
             Self::Mal => format!("{}×", eine_stelle(wert)),
             Self::Megabyte => format!("{} MB", eine_stelle(wert)),
             Self::Grad if wert.fract() == 0.0 => format!("{plus}{}°", glatt(wert)),
@@ -67,7 +69,7 @@ pub enum Reglerart {
     Leiste,
     /// in den schmalen Spalten bei Text
     Schmal,
-    /// in den Einstellungen: Wert neben dem Balken, der Name steht links in der Zeile
+    /// in den Einstellungen: Der Name steht links in der Zeile, rechts vom Balken bleibt Platz.
     Zeile,
 }
 
@@ -394,21 +396,17 @@ impl Widget for Regler<'_> {
     fn ui(mut self, ui: &mut Ui) -> Response {
         let farben = Aussehen::von(ui.ctx()).farben;
         let masse = self.art.masse();
-        let breite = ui.available_width();
         let vorher = *self.wert;
         let zeile = self.art == Reglerart::Zeile;
-        let hoehe = if zeile {
-            masse.bahn
-        } else {
-            masse.kopf + masse.abstand + masse.bahn
-        };
-        let (_, lage) = ui.allocate_space(vec2(breite, hoehe));
+        let frei = if zeile { masse.wert + 8.0 } else { 0.0 };
+        let hoehe = masse.kopf + masse.abstand + masse.bahn;
+        let (_, mut lage) = ui.allocate_space(vec2(ui.available_width(), hoehe));
+        lage.max.x -= frei;
 
         // Der Wert ragt um seinen Innenabstand hinaus, damit die Zahl am Rand steht
-        let kopf = if zeile { masse.bahn } else { masse.kopf };
         let wert = Rect::from_min_size(
             pos2(lage.right() + 6.0 - masse.wert, lage.top()),
-            vec2(masse.wert, kopf),
+            vec2(masse.wert, masse.kopf),
         );
         if !zeile {
             let kasten =
@@ -426,12 +424,7 @@ impl Widget for Regler<'_> {
                     .on_hover_text(self.text);
             }
         }
-        let mut bahn = lage;
-        if zeile {
-            bahn.max.x = wert.left() - 8.0;
-        } else {
-            bahn.min.y += masse.kopf + masse.abstand;
-        }
+        let bahn = lage.with_min_y(lage.top() + masse.kopf + masse.abstand);
 
         let mut info = WidgetInfo::slider(ui.is_enabled(), f64::from(vorher), self.text);
         info.role = Role::Slider;
@@ -467,6 +460,7 @@ mod tests {
             (Einheit::Ohne, -7.0, "-7"),
             (Einheit::Prozent, 92.0, "92 %"),
             (Einheit::Punkte, 14.0, "14 px"),
+            (Einheit::Sekunden, 8.0, "8 s"),
             (Einheit::Mal, 1.0, "1,0×"),
             (Einheit::Megabyte, 2.5, "2,5 MB"),
             (Einheit::Grad, 1.3, "+1,3°"),

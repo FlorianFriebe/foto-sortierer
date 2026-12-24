@@ -1,0 +1,42 @@
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "sok"
+art = "lage"
+grund = "Zahlen, die sich ändern, sind überall gleich breit. „Fertig: 1 Ja, 2 Nein“ wird dadurch 3,6 Punkte breiter und die Leiste mit ihm."
+
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "bar unten"
+art = "lage"
+grund = "Zahlen, die sich ändern, sind überall gleich breit. „Fertig: 1 Ja, 2 Nein“ wird dadurch 3,6 Punkte breiter und die Leiste mit ihm."
+
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "einzeln"
+art = "lage"
+grund = "Zahlen, die sich ändern, sind überall gleich breit. „Fertig: 1 Ja, 2 Nein“ wird dadurch 3,6 Punkte breiter und die Leiste mit ihm."
+
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "taste"
+art = "lage"
+grund = "Zahlen, die sich ändern, sind überall gleich breit. „Fertig: 1 Ja, 2 Nein“ wird dadurch 3,6 Punkte breiter und die Leiste mit ihm."
+
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "text"
+art = "lage"
+text = "Einzeln durchgehen"
+grund = "Zahlen, die sich ändern, sind überall gleich breit. „Fertig: 1 Ja, 2 Nein“ wird dadurch 3,6 Punkte breiter und die Leiste mit ihm."
+
+[[ausnahme]]
+zustand = "aehnliche"
+teil = "foto"
+art = "lage"
+grund = "Der Prototyp hat das Segelboot nur einmal und zeigt es als zweites und drittes Foto vergrößert."
+
+[[ausnahme]]
+zustand = "aehnliche-gross"
+teil = "foto"
+art = "lage"
+grund = "Der Prototyp hat das Segelboot nur einmal und zeigt es als zweites und drittes Foto vergrößert."

@@ -29,7 +29,7 @@ use bild::aufnahme::Kopf;
 use bild::auswerten::Urteil;
 use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
-use kern::auswahl::{Auswahl, AuswahlId, Baustein, Entscheidung, FotoId};
+use kern::auswahl::{Auswahl, AuswahlId, Baustein, Entscheidung, FotoId, Rahmen};
 use kern::befehl::{Auftrag, Befehl, Meldung};
 use kern::umzug::Zielkennungen;
 use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
@@ -57,7 +57,7 @@ enum Ergebnis {
     Gezeigt {
         foto: FotoId,
         bild: Result<Foto, Ladefehler>,
-        vorschlag: Option<Vorschlag>,
+        vorschlag: Option<Berechnet>,
     },
     Horizont(FotoId, Option<f32>),
     /// Zu jedem gewählten Pfad der Ordner, der gemeint ist
@@ -98,7 +98,7 @@ enum Ergebnis {
     Masse {
         foto: FotoId,
         kopf: Option<Kopf>,
-        vorschlag: Option<Vorschlag>,
+        vorschlag: Option<Berechnet>,
     },
     /// Das Foto ließ sich nicht laden, und seine Maße waren beim Beginn auch sonst nicht bekannt.
     OhneMasse(FotoId, Ladefehler),
@@ -130,6 +130,37 @@ impl Bote {
             (self.wecken)();
         }
     }
+}
+
+/// Wofür ein Ausschnitt vorgeschlagen werden soll.
+#[derive(Clone, Debug)]
+struct Vorgabe {
+    rahmen: Rahmen,
+    /// Gesichter schützen (N19)
+    gesichter: bool,
+}
+
+impl Vorgabe {
+    /// `None` ohne schlauen Ausschnitt oder wenn schon einer berechnet ist.
+    fn fehlt(z: &Zustand, info: &FotoInfo, rahmen: &Rahmen) -> Option<Self> {
+        let b = &z.einstellungen.bedienung;
+        (b.schlauer_ausschnitt && info.mitte(rahmen).is_none()).then(|| Self {
+            rahmen: rahmen.clone(),
+            gesichter: b.gesichter_schuetzen,
+        })
+    }
+
+    fn mit(&self, mitte: [f32; 2]) -> Berechnet {
+        Berechnet {
+            vorschlag: Vorschlag::neu(&self.rahmen, mitte),
+            gesichter: self.gesichter,
+        }
+    }
+}
+
+struct Berechnet {
+    vorschlag: Vorschlag,
+    gesichter: bool,
 }
 
 struct Gemerktes {
@@ -791,6 +822,7 @@ impl Arbeiter {
             && z.ansicht != Ansicht::Ordner
         {
             let reihe: Vec<_> = match z.ansicht {
+                Ansicht::Ansehen if z.ansehen.diashow => z.ansehen.reihe.clone(),
                 Ansicht::Ansehen => z.gezeigte(a),
                 _ => z.fotos(a).into_iter().map(|f| f.id.clone()).collect(),
             };
@@ -823,16 +855,14 @@ impl Arbeiter {
     /// Was für ein Foto noch fehlt: es selbst oder der Vorschlag für den Rahmen der offenen Auswahl.
     fn zu_laden(&self, z: &Zustand, foto: &FotoId) -> Option<Arbeit> {
         let info = z.foto(foto)?;
-        let schlau = z.einstellungen.bedienung.schlauer_ausschnitt;
-        let rahmen = z.aktiv().map(|a| &a.rahmen);
-        let rahmen = rahmen.filter(|r| schlau && info.mitte(r).is_none());
+        let fuer = z.aktiv().and_then(|a| Vorgabe::fehlt(z, info, &a.rahmen));
         let fehlt = match self.fotos.get(foto) {
-            Some(bild) => bild.is_ok() && rahmen.is_some(),
+            Some(bild) => bild.is_ok() && fuer.is_some(),
             None => true,
         };
         fehlt.then(|| Arbeit::Zeigen {
             info: info.clone(),
-            rahmen: rahmen.cloned(),
+            fuer,
         })
     }
 
@@ -874,10 +904,8 @@ impl Arbeiter {
                 continue;
             }
             let angaben = ausgewertet.is_some_and(|fotos| fotos.contains(&info.id));
-            let ohne_vorschlag = z.einstellungen.bedienung.schlauer_ausschnitt
-                && !bearbeitet
-                && info.mitte(&a.rahmen).is_none();
-            if ohne_vorschlag || info.breite == 0 && !(bearbeitet && angaben) {
+            let fuer = Vorgabe::fehlt(z, info, &a.rahmen).filter(|_| !bearbeitet);
+            if fuer.is_some() || info.breite == 0 && !(bearbeitet && angaben) {
                 // Ob Quer oder Hochkant, steht erst mit den Maßen fest. Ließen sich die Angaben
                 // nicht lesen, fehlt auch die Aufnahmezeit für den Namen. Und nach einem frühen Ja
                 // entsteht das Bild erst mit dem Vorschlag für diesen Rahmen, sonst zweimal.
@@ -890,7 +918,7 @@ impl Arbeiter {
                 warten = true;
                 let arbeit = Arbeit::Masse {
                     info: info.clone(),
-                    rahmen: ohne_vorschlag.then(|| a.rahmen.clone()),
+                    fuer,
                 };
                 self.schlange.einreihen(Stufe::Gleich, arbeit);
                 continue;
@@ -1223,7 +1251,7 @@ fn masse_melden(
     z: &Zustand,
     foto: &FotoId,
     kopf: Option<Kopf>,
-    vorschlag: Option<Vorschlag>,
+    vorschlag: Option<Berechnet>,
 ) -> Vec<Meldung> {
     let Some(info) = z.foto(foto) else {
         return Vec::new();
@@ -1232,6 +1260,11 @@ fn masse_melden(
     if let Some(kopf) = kopf {
         Gemerkt::from(kopf).eintragen(&mut neu);
     }
+    // Vielleicht wurde inzwischen etwas anderes eingestellt. Dann kommt ein neuer
+    let b = &z.einstellungen.bedienung;
+    let vorschlag = vorschlag
+        .filter(|v| b.schlauer_ausschnitt && v.gesichter == b.gesichter_schuetzen)
+        .map(|v| v.vorschlag);
     match (&mut neu.vorschlag, vorschlag) {
         (Some(da), Some(dazu)) => da.dazu(dazu),
         (leer @ None, dazu) => *leer = dazu,

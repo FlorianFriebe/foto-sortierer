@@ -15,6 +15,12 @@ pub struct Horcher {
     an: bool,
     schritte: usize,
     werkzeug: Option<Werkzeug>,
+    /// so viele sind im Vergleich gewählt
+    gewaehlt: Option<usize>,
+}
+
+fn gewaehlt(z: &Zustand) -> Option<usize> {
+    z.vergleich.as_ref().map(|v| v.gewaehlt.len())
 }
 
 impl Horcher {
@@ -23,6 +29,7 @@ impl Horcher {
             an: z.einstellungen.bedienung.ton,
             schritte: z.aktiv().map_or(0, |a| a.verlauf.len()),
             werkzeug: z.werkzeug,
+            gewaehlt: gewaehlt(z),
         }
     }
 
@@ -31,13 +38,22 @@ impl Horcher {
         if auswahl.verlauf.len() < self.schritte {
             return Some(Ton::Rueckgaengig);
         }
-        if auswahl.verlauf.len() > self.schritte
-            && let Some(Schritt::Entschieden { vorher, .. }) = auswahl.verlauf.last()
+        if auswahl.verlauf.len() > self.schritte {
+            match auswahl.verlauf.last() {
+                Some(Schritt::Entschieden { vorher, .. }) => {
+                    return Some(match auswahl.entscheidung(&vorher.foto)? {
+                        Entscheidung::Ja => Ton::Ja,
+                        Entscheidung::Nein => Ton::Nein,
+                    });
+                }
+                Some(Schritt::Gruppe(_)) => return Some(Ton::Ja),
+                _ => {}
+            }
+        }
+        if let Some((vorher, jetzt)) = self.gewaehlt.zip(gewaehlt(z))
+            && vorher != jetzt
         {
-            return Some(match auswahl.entscheidung(&vorher.foto)? {
-                Entscheidung::Ja => Ton::Ja,
-                Entscheidung::Nein => Ton::Nein,
-            });
+            return Some(Ton::Wahl);
         }
         (z.werkzeug != self.werkzeug).then_some(if z.werkzeug.is_some() {
             Ton::Auf
@@ -62,5 +78,25 @@ impl Horcher {
                 spielen(Ton::Ziel);
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kern::einstellungen::Einstellungen;
+
+    use super::*;
+
+    /// Zu hören ist nur etwas, wenn der Schalter unter „Bedienung“ an ist, und das sofort.
+    #[test]
+    fn klingt_nur_wenn_eingeschaltet() {
+        let zeit = kern::zustand::Zeit {
+            ms: 0,
+            uhr: chrono::NaiveDateTime::default(),
+        };
+        let mut z = Zustand::neu(Einstellungen::default(), vec![], zeit);
+        assert!(!Horcher::neu(&z).an, "Vorgabe ist aus");
+        z.einstellungen.bedienung.ton = true;
+        assert!(Horcher::neu(&z).an);
     }
 }

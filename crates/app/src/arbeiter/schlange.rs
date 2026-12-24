@@ -10,12 +10,12 @@ use ablage::suche::Fund;
 use ablage::zwischen::{Gemerkt, Vorschau, Zwischen};
 use bild::aufnahme::Kopf;
 use bild::laden::{Foto, Ladefehler};
-use kern::auswahl::{AuswahlId, FotoId, Rahmen};
-use kern::zustand::{FotoInfo, Vorschlag};
+use kern::auswahl::{AuswahlId, FotoId};
+use kern::zustand::FotoInfo;
 
 use super::aehnlich::Sicherung;
 use super::werkstatt::Werkstatt;
-use super::{Bote, Ergebnis, SEITE};
+use super::{Berechnet, Bote, Ergebnis, SEITE, Vorgabe};
 
 /// Je kleiner, desto eher ist die Arbeit dran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,10 +30,10 @@ pub(super) enum Stufe {
 
 #[derive(Clone, Debug)]
 pub(super) enum Arbeit {
-    /// `rahmen` ist gesetzt, wenn ein Ausschnitt vorgeschlagen werden soll.
+    /// `fuer` ist gesetzt, wenn ein Ausschnitt vorgeschlagen werden soll.
     Zeigen {
         info: FotoInfo,
-        rahmen: Option<Rahmen>,
+        fuer: Option<Vorgabe>,
     },
     Horizont(FotoInfo),
     /// Nachsehen, ob das Dateien oder Ordner sind
@@ -56,10 +56,10 @@ pub(super) enum Arbeit {
         fotos: Vec<(FotoId, PathBuf, i64)>,
     },
     Vorschaubild(FotoInfo),
-    /// Maße eines Fotos, das dafür ganz gelesen werden muss, mit `rahmen` auch der Ausschnitt
+    /// Maße eines Fotos, das dafür ganz gelesen werden muss, mit `fuer` auch der Ausschnitt
     Masse {
         info: FotoInfo,
-        rahmen: Option<Rahmen>,
+        fuer: Option<Vorgabe>,
     },
     /// Fingerabdruck, um ähnliche und doppelte Fotos zu finden
     Abdruck(FotoInfo),
@@ -460,9 +460,9 @@ impl<W: Werkstatt> Faeden<W> {
                 mit_angaben: HashSet::new(),
                 merkmale: HashMap::new(),
             }),
-            Arbeit::Masse { info, rahmen } => {
+            Arbeit::Masse { info, fuer } => {
                 let grund = Err(Ladefehler::Beschaedigt);
-                Some(self.masse(info, rahmen.as_ref(), grund))
+                Some(self.masse(info, fuer.as_ref(), grund))
             }
             Arbeit::MerkmaleSichern => None,
         };
@@ -482,7 +482,7 @@ impl<W: Werkstatt> Faeden<W> {
 
     fn tun(&self, nr: u64, arbeit: Arbeit) -> Option<Ergebnis> {
         Some(match arbeit {
-            Arbeit::Zeigen { info, rahmen } => self.zeigen(&info, rahmen.as_ref()),
+            Arbeit::Zeigen { info, fuer } => self.zeigen(&info, fuer.as_ref()),
             Arbeit::Horizont(info) => {
                 let foto = self.werkstatt.laden(&info.pfad, SEITE).ok();
                 let grad = foto.and_then(|f| self.werkstatt.horizont(&f.bild));
@@ -540,9 +540,9 @@ impl<W: Werkstatt> Faeden<W> {
                     kopf,
                 }
             }
-            Arbeit::Masse { info, rahmen } => {
+            Arbeit::Masse { info, fuer } => {
                 let foto = self.werkstatt.laden(&info.pfad, SEITE);
-                self.masse(&info, rahmen.as_ref(), foto)
+                self.masse(&info, fuer.as_ref(), foto)
             }
             Arbeit::Abdruck(info) => {
                 let (abdruck, kopf) = self.werkstatt.abdruck(&self.zwischen, &info).unzip();
@@ -566,10 +566,10 @@ impl<W: Werkstatt> Faeden<W> {
         })
     }
 
-    fn zeigen(&self, info: &FotoInfo, rahmen: Option<&Rahmen>) -> Ergebnis {
+    fn zeigen(&self, info: &FotoInfo, fuer: Option<&Vorgabe>) -> Ergebnis {
         let bild = self.werkstatt.laden(&info.pfad, SEITE);
-        let vorschlag = match (&bild, rahmen) {
-            (Ok(foto), Some(r)) => Some(self.vorschlag(foto, r)),
+        let vorschlag = match (&bild, fuer) {
+            (Ok(foto), Some(fuer)) => Some(self.vorschlag(foto, fuer)),
             _ => None,
         };
         Ergebnis::Gezeigt {
@@ -580,14 +580,15 @@ impl<W: Werkstatt> Faeden<W> {
     }
 
     /// Der Vorschlag ist nur eine Hilfe. Scheitert er, gilt die Mitte.
-    fn vorschlag(&self, foto: &Foto, rahmen: &Rahmen) -> Vorschlag {
-        let quer = rahmen.verhaeltnis();
+    fn vorschlag(&self, foto: &Foto, fuer: &Vorgabe) -> Berechnet {
+        let quer = fuer.rahmen.verhaeltnis();
         let hochkant = foto.groesse.0 < foto.groesse.1;
         let verhaeltnis = if hochkant { 1.0 / quer } else { quer };
         let mitte = catch_unwind(AssertUnwindSafe(|| {
-            self.werkstatt.vorschlag(&foto.bild, verhaeltnis)
+            self.werkstatt
+                .vorschlag(&foto.bild, verhaeltnis, fuer.gesichter)
         }));
-        Vorschlag::neu(rahmen, mitte.unwrap_or([0.5; 2]))
+        fuer.mit(mitte.unwrap_or([0.5; 2]))
     }
 
     /// Vielleicht ließ sich das Foto nicht laden. Sind die Maße trotzdem bekannt, gilt die Mitte,
@@ -596,16 +597,16 @@ impl<W: Werkstatt> Faeden<W> {
     fn masse(
         &self,
         info: &FotoInfo,
-        rahmen: Option<&Rahmen>,
+        fuer: Option<&Vorgabe>,
         foto: Result<Foto, Ladefehler>,
     ) -> Ergebnis {
         let foto = match foto {
             Err(grund) if info.breite == 0 => return Ergebnis::OhneMasse(info.id.clone(), grund),
             foto => foto.ok(),
         };
-        let vorschlag = rahmen.map(|r| match &foto {
-            Some(foto) => self.vorschlag(foto, r),
-            None => Vorschlag::neu(r, [0.5; 2]),
+        let vorschlag = fuer.map(|fuer| match &foto {
+            Some(foto) => self.vorschlag(foto, fuer),
+            None => fuer.mit([0.5; 2]),
         });
         Ergebnis::Masse {
             foto: info.id.clone(),

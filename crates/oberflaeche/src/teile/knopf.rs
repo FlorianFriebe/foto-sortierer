@@ -283,7 +283,7 @@ impl Knopf<'_> {
             dazu(bild.platz(masse.symbol).x);
         }
         if let Some(taste) = taste {
-            dazu(tastenbreite(ui, taste, false));
+            dazu(tastenbreite(ui, taste, Tastengroesse::Normal));
         }
         let text = self.schrift(Color32::BLACK).breite(ui, self.text);
         if !self.text.is_empty() {
@@ -388,7 +388,7 @@ impl Widget for Knopf<'_> {
                     pos2(x, mitte),
                     Align2::LEFT_CENTER,
                     wort,
-                    false,
+                    Tastengroesse::Normal,
                     vorn,
                 );
             }
@@ -470,30 +470,58 @@ fn haken(ui: &Ui, mitte: Pos2, an: bool, farben: &Farben) {
     });
 }
 
+/// Wie groß ein Tastenhinweis ist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tastengroesse {
+    /// in der Ecke eines Werkzeugs
+    Klein,
+    /// in Knöpfen
+    Normal,
+    /// in der Übersicht der Tasten
+    Gross,
+}
+
+struct Tastenmasse {
+    hoehe: f32,
+    innen: f32,
+    ecken: f32,
+    schrift: f32,
+    symbol: f32,
+}
+
+impl Tastengroesse {
+    const fn masse(self) -> Tastenmasse {
+        let (hoehe, innen, ecken, schrift, symbol) = match self {
+            Self::Klein => (16.0, 4.0, 5.0, 10.0, 10.0),
+            Self::Normal => (19.0, 5.0, 6.0, 11.0, 12.0),
+            Self::Gross => (26.0, 5.0, 8.0, 13.0, 12.0),
+        };
+        Tastenmasse {
+            hoehe,
+            innen,
+            ecken,
+            schrift,
+            symbol,
+        }
+    }
+}
+
 /// Tastenhinweis. `ort` ist die Stelle, an der `anker` liegt.
 ///
 /// Pfeile werden als Symbol gezeichnet. In [`Knopf`] und [`Werkzeugknopf`] geht das von allein.
 pub fn taste(ui: &Ui, ort: Pos2, anker: Align2, wort: &str, farbe: Color32) -> Rect {
-    taste_in(ui, ui.painter(), ort, anker, wort, false, farbe)
+    let groesse = Tastengroesse::Normal;
+    taste_in(ui, ui.painter(), ort, anker, wort, groesse, farbe)
 }
 
-fn tastenmasse(klein: bool) -> (f32, f32, f32, f32) {
-    // Höhe, Abstand innen, Ecken, Schriftgröße
-    if klein {
-        (16.0, 4.0, 5.0, 10.0)
-    } else {
-        (19.0, 5.0, 6.0, 11.0)
-    }
-}
-
-pub(super) fn tastenbreite(ui: &Ui, wort: &str, klein: bool) -> f32 {
-    let (hoehe, innen, _, groesse) = tastenmasse(klein);
+pub(crate) fn tastenbreite(ui: &Ui, wort: &str, groesse: Tastengroesse) -> f32 {
+    let masse = groesse.masse();
     let inhalt = if pfeil(wort).is_some() {
-        groesse + if klein { 0.0 } else { 1.0 }
+        masse.symbol
     } else {
-        Schrift::neu(groesse, Schnitt::Halbfett, Color32::BLACK).breite(ui, wort)
+        Schrift::neu(masse.schrift, Schnitt::Halbfett, Color32::BLACK).breite(ui, wort)
     };
-    hoehe.max(inhalt + 2.0 * innen)
+    masse.hoehe.max(inhalt + 2.0 * masse.innen)
 }
 
 /// Winkel, um den der Pfeil nach rechts gedreht wird
@@ -505,32 +533,32 @@ fn pfeil(wort: &str) -> Option<f32> {
     }
 }
 
-pub(super) fn taste_in(
+pub(crate) fn taste_in(
     ui: &Ui,
     maler: &Painter,
     ort: Pos2,
     anker: Align2,
     wort: &str,
-    klein: bool,
+    groesse: Tastengroesse,
     farbe: Color32,
 ) -> Rect {
-    let (hoehe, _, ecken, groesse) = tastenmasse(klein);
-    let lage = anker.anchor_size(ort, vec2(tastenbreite(ui, wort, klein), hoehe));
+    let masse = groesse.masse();
+    let (ecken, zeichen) = (masse.ecken, masse.symbol);
+    let lage = anker.anchor_size(ort, vec2(tastenbreite(ui, wort, groesse), masse.hoehe));
     let grund = durchsichtig(farbe, 0.11);
     maler.rect_filled(lage, rund(ecken), grund);
     if let Some(winkel) = pfeil(wort) {
-        let groesse = groesse + if klein { 0.0 } else { 1.0 };
         symbol(
             maler,
             lage.center(),
-            groesse,
+            zeichen,
             Symbol::Pfeil,
             false,
             winkel,
             farbe,
         );
     } else {
-        let schrift = Schrift::neu(groesse, Schnitt::Halbfett, farbe);
+        let schrift = Schrift::neu(masse.schrift, Schnitt::Halbfett, farbe);
         let satz = schrift.zeile(ui, wort, f32::INFINITY);
         schrift.malen(ui, maler, lage.center() - satz.size() / 2.0, satz);
     }
@@ -539,13 +567,13 @@ pub(super) fn taste_in(
         if pfeil(wort).is_some() {
             merkmal
         } else {
-            merkmal.text(wort, groesse, Schnitt::Halbfett, farbe)
+            merkmal.text(wort, masse.schrift, Schnitt::Halbfett, farbe)
         }
     });
     if pfeil(wort).is_some() {
         melden(ui.ctx(), || {
-            let groesse = Vec2::splat(groesse + if klein { 0.0 } else { 1.0 });
-            Merkmal::neu("symbol", Rect::from_center_size(lage.center(), groesse))
+            let platz = Rect::from_center_size(lage.center(), Vec2::splat(zeichen));
+            Merkmal::neu("symbol", platz)
         });
     }
     lage
@@ -698,10 +726,11 @@ impl Widget for Werkzeugknopf<'_> {
             // Selbst vergebene Tasten können lang sein. Dann steht die Taste nur im Hinweis
             let frei = (breite - SYMBOL) / 2.0 - 3.0;
             let taste = self.taste.filter(|_| tasten);
-            if let Some(taste) = taste.filter(|t| tastenbreite(ui, t, true) <= frei) {
+            let klein = Tastengroesse::Klein;
+            if let Some(taste) = taste.filter(|t| tastenbreite(ui, t, klein) <= frei) {
                 let ort = lage.right_top() + vec2(-3.0, 3.0);
                 let farbe = if an { farben.aufaw } else { farben.leise };
-                taste_in(ui, maler, ort, Align2::RIGHT_TOP, taste, true, farbe);
+                taste_in(ui, maler, ort, Align2::RIGHT_TOP, taste, klein, farbe);
             }
         });
         if stand.tastatur {
