@@ -9,21 +9,22 @@ use std::path::Path;
 
 use eframe::egui::{Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use image::{RgbImage, imageops};
-use kern::auswahl::Entscheidung;
+use kern::auswahl::{Bearbeitung, Entscheidung};
 use oberflaeche::kennung;
 use programm::{FOTO, GROSS, KLEIN, Test, motiv, speichern};
 
-/// Je Foto der Serie: so weit ist das Motiv verschoben und so stark verwischt.
-const SERIE: [(f32, f32); 3] = [(0.0, 0.8), (150.0, 0.0), (300.0, 5.0)];
+/// Je Foto der Serie: so weit ist das Motiv verschoben, und so viel davon ist verwischt.
+const SERIE: [(f32, f32); 3] = [(0.0, 0.25), (150.0, 0.0), (300.0, 0.9)];
 
 fn aus_der_serie(nr: usize) -> RgbImage {
-    let (weiter, wackeln) = SERIE[nr];
-    let bild = motiv(2400, 1600, 8, weiter);
-    if wackeln > 0.0 {
-        imageops::fast_blur(&bild, wackeln)
-    } else {
-        bild
+    let (weiter, anteil) = SERIE[nr];
+    let mut bild = motiv(2400, 1600, 8, weiter);
+    let weich = imageops::fast_blur(&bild, 4.0);
+    for (scharf, weich) in bild.iter_mut().zip(weich.iter()) {
+        let wert = f32::from(*scharf) * (1.0 - anteil) + f32::from(*weich) * anteil;
+        *scharf = wert.round() as u8;
     }
+    bild
 }
 
 /// Eine Serie zwischen zwei anderen Fotos. Zu sehen ist ihr erstes, die Schärfe steht fest.
@@ -55,6 +56,14 @@ fn mit_serie(name: &'static str) -> Test {
     t
 }
 
+/// Entscheidung und geltende Bearbeitung jedes Fotos, dazu die Länge des Verlaufs.
+fn offen(t: &Test) -> (Vec<(Option<Entscheidung>, Bearbeitung)>, usize) {
+    let (z, a) = (t.z(), t.a());
+    let fotos = z.fotos(a).into_iter();
+    let je_foto = fotos.map(|f| (a.entscheidung(&f.id), z.bearbeitung(a, &f.id)));
+    (je_foto.collect(), a.verlauf.len())
+}
+
 /// Welches Foto der Serie in dieser fertigen Datei steckt: das mit dem kleinsten Unterschied.
 fn welches(daten: &[u8]) -> usize {
     let fertig = image::load_from_memory(daten).unwrap().into_rgb8();
@@ -80,7 +89,7 @@ fn welches(daten: &[u8]) -> usize {
 #[test]
 fn zwei_waehlen_fertig_und_mit_einem_zurueck_alles_wieder_offen() {
     let mut t = mit_serie("vergleich");
-    let (originale, vorher) = (t.originale(), t.stand());
+    let (originale, vorher) = (t.originale(), offen(&t));
     assert!(t.ziel().is_empty());
     t.klick("Vergleichen");
     let fotos = t.z().vergleich.clone().unwrap().fotos;
@@ -119,7 +128,7 @@ fn zwei_waehlen_fertig_und_mit_einem_zurueck_alles_wieder_offen() {
 
     // Ein Schritt nimmt alle drei zurück, und die Dateien gehen
     t.taste(Key::Backspace);
-    assert!(t.stand() == vorher, "nicht wie vorher");
+    assert_eq!(offen(&t), vorher);
     assert_eq!((t.ja(), t.aktuell()), (0, "IMG_2"));
     t.bis("fertige Bilder fort", |t| t.ziel().is_empty());
     assert_eq!(t.originale(), originale);
@@ -129,14 +138,22 @@ fn zwei_waehlen_fertig_und_mit_einem_zurueck_alles_wieder_offen() {
 fn halten_zeigt_kurz_gross_und_esc_geht_einzeln_weiter() {
     let mut t = mit_serie("halten");
     let vorher = t.stand();
-    t.taste(Key::S);
+    let schritte = |t: &mut Test, zahl: usize| (0..zahl).for_each(|_| t.h.step());
+    t.h.key_press(Key::S);
+    schritte(&mut t, 7);
+    t.schuss_jetzt("flug-auf");
+    t.ruhen();
     let ort = t.ort("sbild").unwrap();
     t.klick_auf(ort + vec2(0.0, -300.0));
     t.knopf(ort, PointerButton::Primary, true);
+    schritte(&mut t, 26);
+    t.schuss_jetzt("flug-gross");
     t.ruhen();
     assert!(t.ort("sgr").is_some() && t.ort("szu").is_none());
     t.schuss_jetzt("gehalten");
     t.knopf(ort, PointerButton::Primary, false);
+    schritte(&mut t, 5);
+    t.schuss_jetzt("flug-zurueck");
     t.ruhen();
     assert!(t.ort("sgr").is_none() && t.z().vergleich.is_some());
     t.taste(Key::Escape);

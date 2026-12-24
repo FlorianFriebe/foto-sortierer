@@ -374,8 +374,8 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         kasten(aufbau.oben, TITEL),
         kasten(aufbau.oben + TITEL + 4.0, ZEILE),
     );
-    for nr in 0..v.fotos.len() {
-        kachel(ui, blatt, v, nr, aufbau.fotos[nr], &mut merk);
+    for (nr, lage) in aufbau.fotos.iter().enumerate() {
+        kachel(ui, blatt, v, nr, *lage, &mut merk);
     }
     if !ui.input(|i| i.pointer.any_down()) {
         merk.verbraucht = false;
@@ -597,7 +597,7 @@ fn hineinfliegen(
         nach: ende(0.0, 1.0, ECKEN),
     };
     for (nr, (foto, nach)) in v.fotos.iter().zip(&aufbau.fotos).enumerate() {
-        if let Some(bild) = bild_fuer(ui, blatt.z, blatt.bilder, foto, *nach) {
+        if let Some(bild) = bild_fuer(ui, blatt.z, blatt.bilder, foto, von) {
             blatt
                 .fluege
                 .holen(ui.ctx(), &flugname(nr), bild, von, *nach, weg);
