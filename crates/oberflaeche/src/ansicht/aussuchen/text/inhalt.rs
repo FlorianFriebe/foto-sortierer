@@ -3,7 +3,7 @@
 //! Oben steht, was auf dem Foto zu sehen ist. Darunter liegt immer genau ein Feld: zum Datum, zum
 //! Ort oder zur Notiz.
 
-use egui::{Align, Color32, Context, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Context, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use kern::{
     auswahl::{Datumsformat, FotoId, TextTeil},
     befehl::Befehl,
@@ -186,7 +186,7 @@ fn schreibweise(ui: &Ui, teil: &str, lage: Rect, text: &str, an: bool) -> bool {
     let jetzt = gefaerbt(ui.ctx(), antwort.id, grund.unwrap_or(Color32::TRANSPARENT));
     maler.rect_filled(lage, rund(9.0), jetzt);
     let schrift = Schrift::neu(KLEIN, schnitt, vorn);
-    let platz = lage.width() - 2.0;
+    let platz = lage.width();
     // „26. September 2025“ ist fett zu lang, dann steht das Jahr darunter
     let zeilen = match text.rsplit_once(' ') {
         Some((tag, jahr)) if schrift.breite(ui, text) > platz + 0.5 => vec![tag, jahr],
@@ -248,7 +248,12 @@ fn ort(ui: &mut Ui, blatt: &mut Blatt<'_>, foto: &FotoId) {
     );
     let zeilen = schrift.zeilen(ui, &satz, unten.width(), 2);
     let gekuerzt = zeilen.elided;
-    schrift.setzen(ui, ui.painter(), unten.min, zeilen, &satz);
+    let kasten = Rect::from_min_size(unten.min, zeilen.size()).with_max_x(unten.right());
+    schrift.malen(ui, ui.painter(), unten.min, zeilen);
+    melden(ui.ctx(), || {
+        // Die Vorlage zählt den Rand links und rechts mit
+        schrift.nennen(Merkmal::neu("text", kasten.expand2(vec2(4.0, 0.0))), &satz)
+    });
     let lesen = ui.interact(unten, id(ORT).with("satz"), Sense::hover());
     lesen.widget_info(|| WidgetInfo::labeled(Role::Label, true, &satz));
     mit_hinweis(lesen, gekuerzt, &satz, None);
