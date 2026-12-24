@@ -59,6 +59,14 @@ fn lage(p: &Programm) -> karte::Lage {
     karte::lage(&p.ctx).unwrap()
 }
 
+/// Hilfslinien auf dem Foto. Ebenso heißen die Griffe der Regler, die haben eine andere Farbe.
+fn linien(p: &Programm) -> Vec<Merkmal> {
+    let farbe = Some(egui::Color32::from_white_alpha(0x73));
+    let mut alle = aufgezeichnet(&p.ctx);
+    alle.retain(|m| m.teil == "strichgriff" && m.grund == farbe);
+    alle
+}
+
 fn rad(um: Vec2, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -453,7 +461,7 @@ fn vorher_zeigt_das_ganze_foto_ohne_ecken() {
     p.ruhen();
     let l = lage(&p);
     assert_eq!(l.foto, l.ausschnitt);
-    assert!(p.lage("strichgriff").is_none());
+    assert!(linien(&p).is_empty());
     // Wo eben eine Ecke lag, ändert Ziehen den Zoom nicht
     ziehen(&mut p, ecke, vec2(-40.0, -30.0));
     assert_eq!(bearbeitung(&p.z).zoom, 2.0);
@@ -470,10 +478,7 @@ fn hilfslinien_drittel_und_raster() {
         p.tun(Befehl::HilfslinieSetzen(Hilfslinie { art, drehung: 0 }));
         p.ruhen();
         let hell = lage(&p).ausschnitt.expand(1.0);
-        let linien: Vec<Merkmal> = aufgezeichnet(&p.ctx)
-            .into_iter()
-            .filter(|m| m.teil == "strichgriff")
-            .collect();
+        let linien = linien(&p);
         assert_eq!(linien.len(), anzahl);
         assert!(linien.iter().all(|l| hell.contains_rect(l.lage)));
     }
