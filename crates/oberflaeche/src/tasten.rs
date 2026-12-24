@@ -509,6 +509,14 @@ fn beim_aussuchen(z: &Zustand, aktion: Aktion) -> Option<Befehl> {
     Some(befehl)
 }
 
+/// Wirkt auch, solange etwas aufgeklappt ist: Es ändert nichts an der Auswahl.
+const fn ueberall(befehl: &Befehl) -> bool {
+    matches!(
+        befehl,
+        Befehl::VollbildUmschalten | Befehl::Schriftgroesse(_) | Befehl::EinstellungenOeffnen(_)
+    )
+}
+
 /// Wohin die Tasten gingen, als das letzte Bild fertig war. Bis dahin hat egui Esc schon verarbeitet.
 #[derive(Clone, Copy, Debug, Default)]
 struct Empfaenger {
@@ -592,6 +600,8 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
             continue;
         }
         let befehl = befehl(z, kuerzel, gehalten);
+        // Hinter etwas Aufgeklapptem geschieht nichts, sonst entschiede ein Pfeil das Foto dahinter
+        let befehl = befehl.filter(|b| !vorher.aufgeklappt || ueberall(b));
         if let (Some(_), Some(aktion)) = (&befehl, Aktion::zu(kuerzel, &z.einstellungen)) {
             let jetzt = ctx.input(|i| i.time);
             ctx.data_mut(|d| d.insert_temp(zuletzt(), (aktion, jetzt)));
