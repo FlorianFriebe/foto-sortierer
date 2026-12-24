@@ -94,6 +94,7 @@ pub struct Knopf<'a> {
     /// lässt sich ein- und ausschalten, statt nur einmal zu wirken
     schaltet: bool,
     gezeigt: bool,
+    schmale_ziffern: bool,
     auf: Untergrund,
     grund: Option<Color32>,
     breite: Option<f32>,
@@ -114,6 +115,7 @@ impl<'a> Knopf<'a> {
             an: false,
             schaltet: false,
             gezeigt: false,
+            schmale_ziffern: false,
             auf: Untergrund::Karte,
             grund: None,
             breite: None,
@@ -164,6 +166,12 @@ impl<'a> Knopf<'a> {
     /// Bei `Haken`: Zu diesem Wort ist gerade das Feld zu sehen.
     pub fn gezeigt(mut self, gezeigt: bool) -> Self {
         self.gezeigt = gezeigt;
+        self
+    }
+
+    /// Ziffern so breit, wie sie aussehen, für feste Beschriftungen wie „16:9“.
+    pub(crate) fn schmale_ziffern(mut self) -> Self {
+        self.schmale_ziffern = true;
         self
     }
 
@@ -246,7 +254,7 @@ impl Knopf<'_> {
             Art::Haupt | Art::Gross | Art::Start => Schnitt::Halbfett,
             _ => Schnitt::Mittel,
         };
-        Schrift::neu(groesse, schnitt, farbe)
+        Schrift::neu(groesse, schnitt, farbe).schmale_ziffern(self.schmale_ziffern)
     }
 
     /// Breite ohne den Text und die des Textes.

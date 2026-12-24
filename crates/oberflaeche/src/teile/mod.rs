@@ -43,7 +43,7 @@ use crate::{
     bewegung::{Uebergang, bewegt},
     farben::{Farben, rund},
     kennung::{self, Merkmal, kennung, melden},
-    schrift::{Schnitt, schrift},
+    schrift::{Schnitt, schmale_ziffern, schrift},
     symbole::{Symbol, Zeilen, symbol, zeilen},
 };
 
@@ -195,6 +195,7 @@ pub(crate) struct Schrift {
     zeile: f32,
     /// zusätzlicher Abstand zwischen Buchstaben im Verhältnis zur Größe
     sperrung: f32,
+    schmale_ziffern: bool,
 }
 
 /// So weit liegt die Grundlinie von Inter unter der Mitte der Zeile, im Verhältnis zur Größe.
@@ -208,6 +209,7 @@ impl Schrift {
             farbe,
             zeile: 1.45,
             sperrung: 0.0,
+            schmale_ziffern: false,
         }
     }
 
@@ -220,15 +222,29 @@ impl Schrift {
         Self { sperrung, ..self }
     }
 
+    /// Ziffern so breit, wie sie aussehen. Gibt es nur in [`Schnitt::Mittel`].
+    pub(crate) fn schmale_ziffern(self, schmal: bool) -> Self {
+        let schmale_ziffern = schmal && self.schnitt == Schnitt::Mittel;
+        Self {
+            schmale_ziffern,
+            ..self
+        }
+    }
+
     fn hoehe(self) -> f32 {
         self.groesse * self.zeile
     }
 
     fn format(self) -> TextFormat {
+        let schrift = if self.schmale_ziffern {
+            schmale_ziffern(self.groesse)
+        } else {
+            schrift(self.groesse, self.schnitt)
+        };
         TextFormat {
             line_height: Some(self.hoehe()),
             extra_letter_spacing: self.sperrung * self.groesse,
-            ..TextFormat::simple(schrift(self.groesse, self.schnitt), self.farbe)
+            ..TextFormat::simple(schrift, self.farbe)
         }
     }
 
