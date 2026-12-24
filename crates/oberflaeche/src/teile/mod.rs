@@ -24,6 +24,7 @@ pub use knopf::{Art, Knopf, Werkzeugknopf, taste};
 pub use leiste::Leiste;
 pub use liste::{Auswahlliste, Eintrag};
 pub use menue::Menuepunkt;
+pub(crate) use regler::beim_foto_loslassen;
 pub use regler::{Einheit, Regler, Reglerart};
 pub use umschaltung::{Schalter, Teil, Umschaltung};
 
