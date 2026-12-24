@@ -1,8 +1,0 @@
-zuschnitt-eigenes karte auf
-zuschnitt-eigenes zus z-crop
-zuschnitt-hoch karte auf
-zuschnitt-hoch zus z-crop
-zuschnitt-horizont karte auf
-zuschnitt-horizont zus z-crop
-zuschnitt-quer karte auf
-zuschnitt-quer zus z-crop

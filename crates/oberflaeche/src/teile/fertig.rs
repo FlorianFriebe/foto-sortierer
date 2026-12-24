@@ -220,6 +220,10 @@ impl FertigesBild {
         self
     }
 
+    pub(crate) fn hat_text(&self) -> bool {
+        self.text.is_some()
+    }
+
     /// Wo das ganze Foto liegt, auch was abgeschnitten ist, wenn das Bild `lage` füllt.
     pub fn foto_lage(&self, lage: Rect) -> Rect {
         let feld = Rect::from_min_size(

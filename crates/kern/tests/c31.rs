@@ -1,0 +1,263 @@
+//! Licht übertragen, „Vorher“ und Zurücksetzen, ohne Fenster (C31).
+#![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
+
+use std::collections::HashMap;
+
+use chrono::{Duration, NaiveDate, NaiveDateTime};
+use kern::{
+    anwenden,
+    auswahl::*,
+    befehl::{Auftrag, Befehl, Hinweis, Meldung},
+    einstellungen::Einstellungen,
+    verlauf::Schritt,
+    zustand::{FotoInfo, Werkzeug, Zeit, Zustand},
+};
+
+fn uhr() -> NaiveDateTime {
+    let tag = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    tag.and_hms_opt(18, 0, 0).unwrap()
+}
+
+struct Test {
+    z: Zustand,
+    ms: u64,
+}
+
+const LICHT: Licht = Licht {
+    automatisch: true,
+    hell: 20,
+    kontrast: -10,
+    waerme: 5,
+    saettigung: 30,
+};
+
+impl Test {
+    /// „Meer“ mit sechs Fotos, 2 bis 4 sind sich ähnlich, und „Berge“ mit dreien.
+    fn neu() -> Self {
+        let jetzt = Zeit { ms: 0, uhr: uhr() };
+        let mut t = Self {
+            z: Zustand::neu(Einstellungen::default(), vec![], jetzt),
+            ms: 0,
+        };
+        t.los(Befehl::NeueAuswahl);
+        for (ordner, anzahl) in [("D:\\Meer", 6), ("D:\\Berge", 3)] {
+            let neu_fuer = t.z.aktiv().map(|a| a.id.clone());
+            t.los(Befehl::Gemeldet(Meldung::OrdnerGelesen {
+                ordner: ordner.into(),
+                fotos: (0..anzahl).map(|n| foto(ordner, n)).collect(),
+                neu_fuer,
+            }));
+        }
+        t.los(Befehl::ZielordnerSetzen("D:\\Fertig".into()));
+        t.los(Befehl::Starten);
+        t
+    }
+
+    fn los(&mut self, befehl: Befehl) -> Vec<Auftrag> {
+        self.ms += 1000;
+        let uhr = uhr() + Duration::milliseconds(self.ms as i64);
+        anwenden(&mut self.z, befehl, Zeit { ms: self.ms, uhr })
+    }
+
+    fn a(&self) -> &Auswahl {
+        self.z.aktiv().unwrap()
+    }
+
+    fn b(&self, ordner: &str, n: u32) -> Bearbeitung {
+        self.z.bearbeitung(self.a(), &foto(ordner, n).id)
+    }
+
+    /// Alles, was eine Bearbeitung ändern kann. Die Zeit läuft immer weiter.
+    fn stand(&self) -> (HashMap<FotoId, FotoStand>, Vec<Schritt>) {
+        let a = self.a();
+        (a.fotos.clone().into_iter().collect(), a.verlauf.clone())
+    }
+
+    fn zeigen(&mut self, ordner: &str, n: u32) {
+        self.los(Befehl::FotoZeigen(foto(ordner, n).id));
+        assert_eq!(self.z.aktuell(), Some(&foto(ordner, n).id));
+    }
+
+    /// Bearbeitet das aktuelle Foto in allem, was sich übertragen lässt, und in manchem anderen.
+    fn bearbeiten(&mut self) {
+        self.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+        self.los(Befehl::LageWechseln);
+        self.los(Befehl::BegradigenSetzen(3.0));
+        self.los(Befehl::WerkzeugOeffnen(Werkzeug::Anpassen));
+        self.los(Befehl::LichtSetzen(LICHT));
+    }
+}
+
+fn foto(ordner: &str, n: u32) -> FotoInfo {
+    let pfad = format!("{ordner}\\IMG_{n}.jpg");
+    FotoInfo {
+        id: FotoId::neu(&pfad, 1000 + u64::from(n), 0),
+        pfad: pfad.into(),
+        name: format!("IMG_{n}"),
+        breite: 3000,
+        hoehe: 2000,
+        zeit: uhr() - Duration::days(400 - i64::from(n) * 30),
+        aufnahme_bekannt: true,
+        geaendert: 0,
+        aehnlich: (ordner == "D:\\Meer" && (2..5).contains(&n)).then_some(1),
+        verwackelt: false,
+        vorschlag: None,
+    }
+}
+
+fn hinweise(auftraege: &[Auftrag]) -> Vec<&Hinweis> {
+    auftraege
+        .iter()
+        .filter_map(|a| match a {
+            Auftrag::Hinweis(h) => Some(h),
+            _ => None,
+        })
+        .collect()
+}
+
+fn abgleiche(auftraege: &[Auftrag]) -> usize {
+    let ist = |a: &&Auftrag| matches!(a, Auftrag::Abgleichen(_));
+    auftraege.iter().filter(ist).count()
+}
+
+#[test]
+fn auf_aehnliche_uebertragen_ist_ein_schritt() {
+    let mut t = Test::neu();
+    // Ein ähnliches Foto ist schon behalten und selbst bearbeitet
+    t.zeigen("D:\\Meer", 2);
+    t.los(Befehl::LichtSetzen(Licht {
+        hell: -7,
+        ..Licht::default()
+    }));
+    t.los(Befehl::Drehen(1));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.zeigen("D:\\Meer", 3);
+    t.bearbeiten();
+    let vorher = t.a().clone();
+    let von = t.b("D:\\Meer", 3);
+    assert_ne!(von.begradigen, 0.0);
+    let eigenes = t.b("D:\\Meer", 2);
+
+    let auftraege = t.los(Befehl::AufAehnlicheUebertragen);
+    assert_eq!(hinweise(&auftraege), [&Hinweis::Uebertragen(2)]);
+    assert_eq!(abgleiche(&auftraege), 1, "fertige Bilder folgen, einmal");
+    assert_eq!(t.a().verlauf.len(), vorher.verlauf.len() + 1);
+    assert!(matches!(
+        t.a().verlauf.last(),
+        Some(Schritt::Uebertragen { .. })
+    ));
+    for n in [2, 4] {
+        let b = t.b("D:\\Meer", n);
+        assert_eq!(b.licht, LICHT);
+        assert_eq!(
+            (b.begradigen, b.lage, b.form, b.zoom, b.mitte),
+            (von.begradigen, von.lage, von.form, von.zoom, von.mitte)
+        );
+    }
+    // Die Drehung gehört zum einzelnen Foto, die Entscheidungen auch
+    assert_eq!(t.b("D:\\Meer", 2).drehung, eigenes.drehung);
+    assert_eq!(t.a().entscheidung(&foto("D:\\Meer", 4).id), None);
+    for n in [0, 1, 5] {
+        assert_eq!(t.b("D:\\Meer", n), Bearbeitung::default());
+    }
+
+    let auftraege = t.los(Befehl::Rueckgaengig);
+    assert_eq!(abgleiche(&auftraege), 1, "fertige Bilder gehen mit zurück");
+    assert_eq!(t.a().fotos, vorher.fotos);
+    assert_eq!(t.a().verlauf, vorher.verlauf);
+}
+
+#[test]
+fn licht_auf_den_ordner_ist_ein_schritt_und_laesst_den_zuschnitt() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 1);
+    t.los(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+    t.los(Befehl::BegradigenSetzen(-4.0));
+    let zuschnitt = t.b("D:\\Meer", 1);
+    t.zeigen("D:\\Meer", 0);
+    t.bearbeiten();
+    let vorher = t.a().clone();
+
+    let auftraege = t.los(Befehl::LichtAufOrdner);
+    let hinweis = Hinweis::LichtFuerOrdner {
+        fotos: 5,
+        ordner: "Meer".into(),
+    };
+    assert_eq!(hinweise(&auftraege), [&hinweis]);
+    assert_eq!(abgleiche(&auftraege), 1);
+    assert_eq!(t.a().verlauf.len(), vorher.verlauf.len() + 1);
+    let soll = Bearbeitung {
+        licht: LICHT,
+        ..zuschnitt
+    };
+    assert_eq!(t.b("D:\\Meer", 1), soll);
+    for n in 2..6 {
+        let soll = Bearbeitung {
+            licht: LICHT,
+            ..Bearbeitung::default()
+        };
+        assert_eq!(t.b("D:\\Meer", n), soll);
+    }
+    for n in 0..3 {
+        assert_eq!(
+            t.b("D:\\Berge", n),
+            Bearbeitung::default(),
+            "anderer Ordner"
+        );
+    }
+
+    assert_eq!(abgleiche(&t.los(Befehl::Rueckgaengig)), 1);
+    assert_eq!(t.a().fotos, vorher.fotos);
+}
+
+#[test]
+fn ohne_aehnliche_fotos_aendert_sich_nichts() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 0);
+    t.bearbeiten();
+    let vorher = t.stand();
+    let auftraege = t.los(Befehl::AufAehnlicheUebertragen);
+    assert_eq!(hinweise(&auftraege), [&Hinweis::KeineAehnlichen]);
+    assert_eq!(t.stand(), vorher);
+}
+
+#[test]
+fn vorher_aendert_nie_die_bearbeitung() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 3);
+    t.bearbeiten();
+    let vorher = t.stand();
+    for an in [true, false, true] {
+        let auftraege = t.los(Befehl::VorherZeigen(an));
+        assert_eq!(t.z.original, an);
+        assert_eq!(t.stand(), vorher);
+        assert_eq!(abgleiche(&auftraege), 0);
+    }
+    // Übertragen gilt für das Bearbeitete, auch wenn gerade „Vorher“ zu sehen ist
+    t.los(Befehl::AufAehnlicheUebertragen);
+    assert_eq!(t.b("D:\\Meer", 4).licht, LICHT);
+}
+
+#[test]
+fn zuruecksetzen_laesst_den_zuschnitt_und_automatisch_die_regler() {
+    let mut t = Test::neu();
+    t.zeigen("D:\\Meer", 3);
+    t.bearbeiten();
+    let auftraege = t.los(Befehl::AutomatischUmschalten);
+    assert_eq!(hinweise(&auftraege), [&Hinweis::Automatisch(false)]);
+    let ohne = Licht {
+        automatisch: false,
+        ..LICHT
+    };
+    assert_eq!(t.b("D:\\Meer", 3).licht, ohne);
+    let auftraege = t.los(Befehl::AutomatischUmschalten);
+    assert_eq!(hinweise(&auftraege), [&Hinweis::Automatisch(true)]);
+
+    let vorher = t.b("D:\\Meer", 3);
+    t.los(Befehl::Zuruecksetzen);
+    let soll = Bearbeitung {
+        licht: Licht::default(),
+        ..vorher
+    };
+    assert_eq!(t.b("D:\\Meer", 3), soll);
+}

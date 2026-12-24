@@ -272,7 +272,7 @@ impl eframe::App for Programm {
         let ctx = ui.ctx().clone();
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(&self.zustand, befehle);
+        let (befehle, hinweise) = vorerst::gebaut(befehle);
         self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
         if let Some(antwort) = self.fenster.schliessen_antwort() {

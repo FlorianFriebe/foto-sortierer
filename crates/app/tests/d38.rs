@@ -28,7 +28,7 @@ use kern::{
     auswahl::{Auswahl, Baustein},
     befehl::{Auftrag, Befehl, Hinweis},
     einstellungen::Uebergaenge,
-    zustand::{Ansicht, Zeit, Zustand},
+    zustand::{Ansicht, Werkzeug, Zeit, Zustand},
 };
 use oberflaeche::{bilder::Bilder, kennung, rahmen::Fenster};
 
@@ -267,7 +267,7 @@ impl Test {
         });
         ausgabe.textures_delta.clear();
         if self.vorerst {
-            let (erlaubt, hinweise) = vorerst::gebaut(&self.z, befehle);
+            let (erlaubt, hinweise) = vorerst::gebaut(befehle);
             self.hinweise.extend(hinweise);
             befehle = erlaubt;
         }
@@ -551,16 +551,17 @@ fn vom_aussuchen_bis_nach_dem_neustart() {
     let fertige = dateien(&t.ziel(), false);
 
     // Was andere Pakete bauen, öffnet nichts Leeres.
-    for (teil, was) in [
-        ("gross:0", "Groß ansehen"),
-        ("dia", "Diashow"),
-        ("nach:0", "Zuschnitt"),
-    ] {
+    for (teil, was) in [("gross:0", "Groß ansehen"), ("dia", "Diashow")] {
         t.links(teil);
         assert_eq!(t.hinweise.last(), Some(&Hinweis::NochNichtGebaut(was)));
         assert_eq!(t.z.ansicht, Ansicht::Ansehen);
-        assert!(t.z.ansehen.gross.is_none() && t.z.werkzeug.is_none());
+        assert!(t.z.ansehen.gross.is_none());
     }
+    t.links("nach:0");
+    assert_eq!(t.z.ansicht, Ansicht::Aussuchen);
+    assert_eq!(t.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    t.links("go:ansehen");
+    assert_eq!(t.z.ansicht, Ansicht::Ansehen);
 
     t.links("raus:0");
     t.bis("eins weniger", |t| dateien(&t.ziel(), false).len() == 2);

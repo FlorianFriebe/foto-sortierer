@@ -173,6 +173,36 @@ fn verschieben_rastet_in_der_mitte_ein_und_bleibt_im_foto() {
 }
 
 #[test]
+fn schritt_mit_der_taste_haelt_in_der_mitte_und_bleibt_im_foto() {
+    let b = Bearbeitung {
+        zoom: 2.0,
+        ..Bearbeitung::default()
+    };
+    let l = lage((1600, 900), &b, &Rahmen::default());
+    let [x, y] = l.schritt([0.5, 0.5], [0.005, 0.0]);
+    assert!(nah(x, 0.51, 1e-5) && y == 0.5, "rastet nicht zurück");
+    assert_eq!(l.schritt([0.48, 0.52], [0.05, -0.05]), [0.5, 0.5]);
+    assert_eq!(l.schritt([0.9, 0.1], [0.2, -0.2]), [1.0, 0.0]);
+    let ohne = lage((1600, 900), &Bearbeitung::default(), &Rahmen::default());
+    assert_eq!(ohne.schritt([0.3, 0.7], [0.2, 0.2]), [0.3, 0.7]);
+}
+
+#[test]
+fn gezoomt_ist_derselbe_ausschnitt_wie_neu_gerechnet() {
+    let mit = |zoom, art| {
+        let b = Bearbeitung {
+            zoom,
+            lage: art,
+            ..Bearbeitung::default()
+        };
+        lage((3000, 2000), &b, &Rahmen::default())
+    };
+    let (ist, soll) = (mit(2.0, Lage::Quer).gezoomt(1.5), mit(3.0, Lage::Quer));
+    assert!(nah(ist.breite, soll.breite, 1e-6) && nah(ist.hoehe, soll.hoehe, 1e-6));
+    assert_eq!(mit(1.0, Lage::Ganz).gezoomt(2.0), mit(1.0, Lage::Ganz));
+}
+
+#[test]
 fn mitte_auf_einen_punkt() {
     let b = Bearbeitung {
         zoom: 4.0,
