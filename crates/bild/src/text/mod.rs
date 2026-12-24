@@ -10,6 +10,7 @@ mod weich;
 mod zeichnen;
 
 pub use inhalt::{Angaben, datum, inhalt};
+pub use umbruch::schriftdatei;
 
 use kern::auswahl::{Ausrichtung, Farbe, Hintergrund, TextEinst, TextStil, Umbruch};
 use umbruch::{Gemessen, ZEILE, Zeile};
