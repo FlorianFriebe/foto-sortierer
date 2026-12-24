@@ -214,9 +214,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
         let z = t.z();
         assert!(z.werkzeug.is_none() && z.vergleich.is_none() && !z.vollansicht);
     }
-    t.taste(Key::X);
-    assert!(t.vorerst("Horizont zeichnen"));
-    assert!(t.z().werkzeug.is_none());
     assert!(t.stand() == vorher, "am Foto hat sich etwas geändert");
     t.klick("einst");
     t.schuss("einstellungen");

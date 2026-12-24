@@ -15,7 +15,6 @@ pub fn gebaut(z: &Zustand, befehle: Vec<Befehl>) -> (Vec<Befehl>, Vec<Hinweis>) 
         let was = match befehl {
             Befehl::VergleichOeffnen => "Vergleichen",  // D36
             Befehl::Vollansicht(true) => "Vollansicht", // C35
-            Befehl::HorizontZeichnen(true) => "Horizont zeichnen", // C30
             Befehl::WerkzeugOeffnen(w) | Befehl::WerkzeugUmschalten(w)
                 if z.werkzeug != Some(*w) =>
             {
