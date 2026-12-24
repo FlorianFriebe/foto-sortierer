@@ -324,11 +324,22 @@ fn merkmale_halten_das_beenden_nicht_auf() {
 }
 
 /// Drei Fotos mit bekannten Maßen, aber noch ohne Ausschnitt, weil das Laden hängt.
+///
+/// Die Angaben kommen vor dem Start. Danach belegen die drei Fotos bei vier Kernen alle Fäden, und
+/// bis das Laden weitergeht, käme nichts anderes mehr dran.
 fn ohne_ausschnitt() -> Test {
     let mut t = Test::neu(&namen(3));
     t.probe.laden_haengt.store(true, Ordering::SeqCst);
-    t.auswahl_starten();
+    t.auswahl_vorbereiten();
     t.bis("Angaben", |t| !t.arbeiter().ausgewertet.is_empty());
+    t.los(Befehl::Starten);
+    t.bis("Laden hängt", |t| {
+        !t.probe.geladen.lock().unwrap().is_empty()
+    });
+    let rahmen = &t.a().rahmen;
+    let fotos = t.z.fotos(t.a());
+    let offen = |f: &&FotoInfo| f.breite > 0 && f.mitte(rahmen).is_none();
+    assert_eq!(fotos.into_iter().filter(offen).count(), 3);
     t
 }
 

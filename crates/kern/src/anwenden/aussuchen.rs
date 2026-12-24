@@ -4,7 +4,7 @@ use super::Lauf;
 use crate::auswahl::{Entscheidung, FotoId, OrdnerWahl, Phase, Sammeln};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::verlauf::{self, Schritt, setzen};
-use crate::zustand::{Ansicht, Dabei, Werkzeug, ist_offen};
+use crate::zustand::{Ansicht, Dabei, Werkzeug, Zustand, ist_offen};
 
 const LAGE_FEHLT: &str =
     "Ob dieses Foto quer oder hochkant ist, steht erst fest, wenn es geladen ist.";
@@ -217,13 +217,21 @@ impl Lauf<'_> {
             Some(Schritt::Entfernt { vorher }) => Some(vorher.len()),
             _ => None,
         };
-        let begradigt = matches!(letzter, Some(Schritt::Begradigt { .. }));
+        let am_foto = matches!(
+            letzter,
+            Some(Schritt::Begradigt { .. } | Schritt::Zurueckgesetzt { .. })
+        );
+        let gezeigt = |z: &Zustand| Some(z.bearbeitung(z.aktiv()?, z.aktuell()?));
+        let vorher = gezeigt(self.z);
         let mut foto = None;
         self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
+        if let Some((vorher, neu)) = vorher.zip(gezeigt(self.z)) {
+            self.ausschnitt_zeigen(&vorher, &neu);
+        }
         if let Some(anzahl) = entfernt {
             self.hinweis(Hinweis::WiederDa(anzahl));
         }
-        if begradigt && foto == self.aktuell() {
+        if am_foto && foto == self.aktuell() {
             // Es liegt schon da, Werkzeug und Ansicht bleiben
             foto = None;
         }

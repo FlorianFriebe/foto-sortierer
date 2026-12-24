@@ -467,6 +467,93 @@ fn vorher_zeigt_das_ganze_foto_ohne_ecken() {
     assert_eq!(bearbeitung(&p.z).zoom, 2.0);
 }
 
+/// Vorher wanderte der Ausschnitt weiter, ohne dass man es sah.
+#[test]
+fn vorher_endet_sobald_sich_der_ausschnitt_aendert() {
+    type Eingabe = (&'static str, fn(&mut Programm));
+    let eingaben: [Eingabe; 6] = [
+        ("Ziehen", |p| ziehen(p, MITTE, vec2(60.0, 30.0))),
+        ("Mausrad", |p| {
+            p.bild(16.0, vec![rad(vec2(0.0, 60.0), Modifiers::NONE)]);
+        }),
+        ("Pfeil hoch", |p| {
+            p.bild(16.0, taste(Key::ArrowUp, Modifiers::NONE));
+        }),
+        ("+", |p| {
+            p.bild(16.0, taste(Key::Plus, Modifiers::NONE));
+        }),
+        ("−", |p| {
+            p.bild(16.0, taste(Key::Minus, Modifiers::NONE));
+        }),
+        ("0", |p| {
+            p.bild(16.0, taste(Key::Num0, Modifiers::NONE));
+        }),
+    ];
+    for (name, eingeben) in eingaben {
+        let mut p = offen_mit_zoom(2.0);
+        p.bild(16.0, taste(Key::O, Modifiers::NONE));
+        p.ruhen();
+        assert!(p.z.original && p.lage("vorh").is_some(), "{name}");
+        let vorher = bearbeitung(&p.z);
+        eingeben(&mut p);
+        p.ruhen();
+        assert_ne!(bearbeitung(&p.z), vorher, "{name} wirkt sofort");
+        assert!(!p.z.original && p.lage("vorh").is_none(), "{name}");
+        let l = lage(&p);
+        assert_ne!(l.foto, l.ausschnitt, "{name}: der Rahmen ist wieder da");
+    }
+}
+
+/// Mit Esc, erst „Vorher“, dann der Zuschnitt.
+#[test]
+fn esc_beendet_erst_vorher() {
+    for offen in [true, false] {
+        let mut p = Programm::neu("aussuchen");
+        if offen {
+            p.bild(16.0, taste(Key::Z, Modifiers::NONE));
+        }
+        p.bild(16.0, taste(Key::O, Modifiers::NONE));
+        p.ruhen();
+        assert!(p.lage("vorh").is_some());
+        p.bild(16.0, taste(Key::Escape, Modifiers::NONE));
+        p.ruhen();
+        assert!(!p.z.original && p.lage("vorh").is_none());
+        assert_eq!(p.z.werkzeug.is_some(), offen);
+        p.bild(16.0, taste(Key::Escape, Modifiers::NONE));
+        assert_eq!(p.z.werkzeug, None);
+    }
+}
+
+/// Zurücksetzen und Zurücknehmen entscheiden nichts, auch nicht an einem behaltenen Foto.
+#[test]
+fn zuruecksetzen_und_strg_z_lassen_das_foto_liegen() {
+    let mut p = Programm::neu("aussuchen");
+    let foto = p.aktuell();
+    p.tun(Befehl::Entscheiden(Entscheidung::Ja));
+    p.tun(Befehl::FotoZeigen(foto.clone()));
+    p.tun(Befehl::WerkzeugOeffnen(Werkzeug::Zuschnitt));
+    p.tun(Befehl::ZoomSetzen(2.5));
+    p.ruhen();
+    p.z.einstellungen.aussehen.uebergaenge = Uebergaenge::Lebhaft;
+    let vorher = bearbeitung(&p.z);
+    for (key, modifiers, zurueck) in [
+        (Key::Num0, Modifiers::NONE, false),
+        (Key::Z, Modifiers::COMMAND, true),
+        (Key::Num0, Modifiers::NONE, false),
+        (Key::Backspace, Modifiers::NONE, true),
+    ] {
+        p.bild(16.0, taste(key, modifiers));
+        assert_eq!(bearbeitung(&p.z) == vorher, zurueck, "{key:?}");
+        for _ in 0..10 {
+            p.bild(16.0, vec![]);
+            assert_eq!(karte::gewischt(&p.ctx), 0.0, "{key:?}");
+            assert!(p.lage("karte auf").is_some(), "{key:?}");
+        }
+        assert_eq!(p.aktuell(), foto);
+        assert_eq!(p.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    }
+}
+
 #[test]
 fn hilfslinien_drittel_und_raster() {
     let mut p = offen();

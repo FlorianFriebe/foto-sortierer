@@ -186,6 +186,10 @@ impl Lauf<'_> {
         if neu == vorher {
             return;
         }
+        self.ausschnitt_zeigen(&vorher, &neu);
+        let Some(auswahl) = self.z.aktiv() else {
+            return;
+        };
         // Licht, Notiz und Linien legen den Ausschnitt nicht fest, sonst bliebe vielleicht der
         // Platzhalter stehen, bis der Vorschlag da ist.
         let stand = auswahl.fotos.get(foto);
@@ -202,6 +206,15 @@ impl Lauf<'_> {
             self.auswahl_und_bilder(eintragen);
         } else {
             self.auswahl(eintragen);
+        }
+    }
+
+    /// „Vorher“ zeigt das ganze Foto. Ändert sich dabei der Ausschnitt, endet es, sonst geschähe das
+    /// ungesehen. Beim Anpassen ist der Ausschnitt auch bei „Vorher“ zu sehen.
+    fn ausschnitt_zeigen(&mut self, vorher: &Bearbeitung, neu: &Bearbeitung) {
+        let gleich = neu.drehung == vorher.drehung && neu.zuschnitt() == vorher.zuschnitt();
+        if !gleich && self.z.werkzeug != Some(Werkzeug::Anpassen) {
+            self.z.original = false;
         }
     }
 
@@ -381,6 +394,8 @@ impl Lauf<'_> {
             if v.gross.take().is_none() {
                 self.z.vergleich = None;
             }
+        } else if self.z.original {
+            self.z.original = false;
         } else if self.z.horizont {
             self.z.horizont = false;
         } else if self.z.werkzeug.is_some() && !zuschneiden {
