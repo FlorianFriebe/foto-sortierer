@@ -1,8 +1,8 @@
 //! Spalte „Platz“ und das Verschieben auf dem Foto (C33).
 
 use egui::{
-    Color32, Context, CursorIcon, Id, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
-    WidgetInfo,
+    Color32, Context, CursorIcon, Id, Modifiers, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    Ui, Vec2, WidgetInfo,
     emath::Rot2,
     epaint::{RectShape, StrokeKind::Outside},
     pos2, vec2,
@@ -182,12 +182,11 @@ pub fn ziehen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let Some(vorn) = vorn.filter(|v| v.bild == ctx.cumulative_pass_nr()) else {
         return;
     };
-    let verhaeltnis = vorn.lage.aspect_ratio();
     let bekannt = z.aktuell().zip(stil(z)).zip(textplatz(z));
     let Some(((foto, stil), platz)) = bekannt else {
         return;
     };
-    let Some(satz) = gesetzt(z, foto, verhaeltnis, stil, platz) else {
+    let Some(satz) = gesetzt(z, foto, stil, platz) else {
         return;
     };
     let kasten = vorn.feld(satz.kasten);
@@ -254,7 +253,7 @@ pub fn ziehen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 fest,
             } => {
                 let kante = kante + weg.x / vorn.lage.width();
-                let neu = gezogen(z, foto, verhaeltnis, (rechts, kante, fest), stil, platz);
+                let neu = gezogen(z, foto, (rechts, kante, fest), stil, platz);
                 if let Some((neuer_stil, neuer_platz)) = neu {
                     if neuer_stil != *stil {
                         blatt.befehl(Befehl::StilSetzen(neuer_stil));
@@ -346,7 +345,6 @@ fn eingerastet(anfang: f32, frei: f32, weg: f32) -> (f32, Option<f32>) {
 fn gezogen(
     z: &Zustand,
     foto: &FotoId,
-    verhaeltnis: f32,
     (rechts, kante, fest): (bool, f32, f32),
     stil: &TextStil,
     platz: [f32; 2],
@@ -364,7 +362,7 @@ fn gezogen(
     // Weiter als bis zum Rand geht es nicht, sonst müsste die andere Seite weichen
     let hoechstens = (raum * 100.0 + 0.001).floor().max(15.0);
     neu.breite = (weit * 100.0).round().clamp(15.0, hoechstens) as u8;
-    let breite = gesetzt(z, foto, verhaeltnis, &neu, platz)?.kasten[2];
+    let breite = gesetzt(z, foto, &neu, platz)?.kasten[2];
     let (frei, links) = (1.0 - breite, if rechts { fest } else { fest - breite });
     let x = if frei > 1e-4 {
         (links / frei).clamp(0.0, 1.0)
@@ -381,10 +379,12 @@ fn tasten(ui: &Ui, blatt: &mut Blatt<'_>, text: &Response, platz: [f32; 2], frei
         return;
     }
     let weg = ui.input_mut(|i| {
-        let weit = if i.modifiers.shift { 10.0 } else { 1.0 };
-        let mut zahl = |taste| i.count_and_consume_key(Default::default(), taste) as f32;
+        let mut zahl = |taste| {
+            let weit = i.count_and_consume_key(Modifiers::SHIFT, taste) * 10;
+            (weit + i.count_and_consume_key(Modifiers::NONE, taste)) as f32
+        };
         let quer = zahl(ArrowRight) - zahl(ArrowLeft);
-        weit * vec2(quer, zahl(ArrowDown) - zahl(ArrowUp))
+        vec2(quer, zahl(ArrowDown) - zahl(ArrowUp))
     });
     if weg == Vec2::ZERO {
         return;

@@ -12,6 +12,7 @@ use bild::text::{Angaben, Satz};
 use egui::{Align, Color32, Context, Rect, Response, Ui, UiBuilder, Vec2, pos2, vec2};
 use kern::{
     auswahl::{Farbe, FotoId, OrdnerWahl, TextStil},
+    rahmen::form,
     zustand::Zustand,
 };
 
@@ -125,9 +126,21 @@ fn farbwahl(
         .flatten()
 }
 
-/// Wortlaut und Satz des Textes auf einem Foto. `verhaeltnis` ist die Breite des fertigen Bildes
-/// durch seine Höhe. `None`, wenn nichts darauf steht.
-pub fn auf_dem_foto(z: &Zustand, foto: &FotoId, verhaeltnis: f32) -> Option<(String, Satz)> {
+/// Form des fertigen Bildes, wie in der Datei gerundet.
+fn bildform(z: &Zustand, foto: &FotoId) -> Option<f32> {
+    let (auswahl, info) = z.aktiv().zip(z.foto(foto))?;
+    // Solange die Größe nicht bekannt ist, gilt überall 3:2
+    let groesse = match info.breite {
+        0 => (6000, 4000),
+        breite => (breite, info.hoehe),
+    };
+    let bearbeitung = z.bearbeitung(auswahl, foto);
+    let voll = auswahl.volle_aufloesung;
+    Some(form(groesse, &bearbeitung, &auswahl.rahmen, voll))
+}
+
+/// Wortlaut und Satz des Textes auf einem Foto. `None`, wenn nichts darauf steht.
+pub fn auf_dem_foto(z: &Zustand, foto: &FotoId) -> Option<(String, Satz)> {
     let (auswahl, info) = z.aktiv().zip(z.foto(foto))?;
     let ordner = ordner(z, foto);
     let bearbeitung = z.bearbeitung(auswahl, foto);
@@ -139,18 +152,12 @@ pub fn auf_dem_foto(z: &Zustand, foto: &FotoId, verhaeltnis: f32) -> Option<(Str
     let (einst, eigener) = (&auswahl.text, ordner.and_then(|o| o.stil.as_ref()));
     let wortlaut = bild::text::inhalt(einst, eigener.unwrap_or(&einst.stil), &angaben)?;
     let platz = bearbeitung.textplatz;
-    let satz = bild::text::fuer_foto(einst, eigener, platz, &angaben, verhaeltnis)?;
+    let satz = bild::text::fuer_foto(einst, eigener, platz, &angaben, bildform(z, foto)?)?;
     Some((wortlaut, satz))
 }
 
 /// Der Text auf einem Foto, wenn dieser Stil und dieser Platz gälten.
-fn gesetzt(
-    z: &Zustand,
-    foto: &FotoId,
-    verhaeltnis: f32,
-    stil: &TextStil,
-    platz: [f32; 2],
-) -> Option<Satz> {
+fn gesetzt(z: &Zustand, foto: &FotoId, stil: &TextStil, platz: [f32; 2]) -> Option<Satz> {
     let (auswahl, info) = z.aktiv().zip(z.foto(foto))?;
     let bearbeitung = z.bearbeitung(auswahl, foto);
     let angaben = Angaben {
@@ -158,13 +165,8 @@ fn gesetzt(
         ort: ordner(z, foto).map_or("", |o| &o.ort),
         notiz: &bearbeitung.notiz,
     };
-    bild::text::fuer_foto(
-        &auswahl.text,
-        Some(stil),
-        Some(platz),
-        &angaben,
-        verhaeltnis,
-    )
+    let form = bildform(z, foto)?;
+    bild::text::fuer_foto(&auswahl.text, Some(stil), Some(platz), &angaben, form)
 }
 
 /// Meldet den Text auf einem Foto für den Vergleich mit der Vorlage. `lage` ist das gezeichnete
@@ -177,7 +179,7 @@ pub(super) fn aufdruck_melden(
     groesse: Vec2,
 ) {
     melden(ctx, || {
-        let Some((wortlaut, satz)) = auf_dem_foto(z, foto, groesse.x / groesse.y) else {
+        let Some((wortlaut, satz)) = auf_dem_foto(z, foto) else {
             return Merkmal::neu("aufdruck", lage);
         };
         let [x, y, breite, hoehe] = satz.textfeld();
