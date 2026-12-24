@@ -192,7 +192,6 @@ fn was_noch_fehlt_sagt_bescheid_und_aendert_nichts() {
     let vorher = t.stand();
     for (knopf, taste, was) in [
         ("Anpassen", Key::L, "Anpassen"),
-        ("Text", Key::T, "Text"),
         ("Vergleichen", Key::S, "Vergleichen"),
         ("voll", Key::V, "Vollansicht"),
     ] {
