@@ -71,6 +71,9 @@ pub fn an(
 /// Der Inhalt unter der Kopfzeile.
 pub(crate) fn inhalt(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let ganz = ui.ctx().content_rect();
+    if blatt.z.ansicht == Ansicht::Aussuchen && blatt.z.vergleich.is_none() {
+        aehnliche::hinaus(ui, blatt);
+    }
     let teil = match blatt.z.ansicht {
         Ansicht::Start => start::zeichnen,
         Ansicht::Ordner => ordner::zeichnen,
@@ -91,6 +94,9 @@ pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             ansehen::gross::zeichnen
         };
         an(ui, ganz, blatt, teil);
+    }
+    if blatt.z.ansicht == Ansicht::Aussuchen {
+        aehnliche::gross(ui, blatt);
     }
     if einfuehrung::offen(blatt.z) {
         an(ui, ganz, blatt, einfuehrung::zeichnen);
