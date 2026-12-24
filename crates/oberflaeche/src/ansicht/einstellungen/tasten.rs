@@ -282,12 +282,25 @@ fn eintrag(ui: &Ui, lage: Rect, titel: &str, aktionen: &[Aktion], einstellungen:
 }
 
 /// Eine Zeile der Einstellungen: links der Text, rechts die Bedienteile in ihrer festen Spalte.
-/// `klein` steht unter dem Text und wird vorgelesen, sobald es sich ändert.
+/// `klein` steht unter dem Text.
 pub(in crate::ansicht) fn zeile(
     ui: &mut Ui,
     titel: &str,
     schnitt: Schnitt,
     klein: Option<&str>,
+    hoehe: f32,
+    inhalt: impl FnOnce(&mut Ui),
+) -> Rect {
+    zeile_mit(ui, titel, schnitt, klein, false, hoehe, inhalt)
+}
+
+/// `meldet`: Was klein darunter steht, wird vorgelesen, sobald es sich ändert.
+fn zeile_mit(
+    ui: &mut Ui,
+    titel: &str,
+    schnitt: Schnitt,
+    klein: Option<&str>,
+    meldet: bool,
     hoehe: f32,
     inhalt: impl FnOnce(&mut Ui),
 ) -> Rect {
@@ -298,22 +311,33 @@ pub(in crate::ansicht) fn zeile(
     let leise = Schrift::neu(NEBEN, Schnitt::Normal, farben.leise).zeile_hoch(1.4);
     let oben = gross.zeile(ui, titel, links);
     let unten = klein.map(|k| (k, leise.zeilen(ui, k, links, 5)));
-    let text = oben.size().y + unten.as_ref().map_or(0.0, |(_, u)| u.size().y);
+    // Ungerundet, damit sich über viele Zeilen nichts verschiebt
+    let titelhoehe = GRUND * 1.45;
+    let zeilen = unten.as_ref().map_or(0, |(_, u)| u.rows.len());
+    let text = titelhoehe + zeilen as f32 * NEBEN * 1.4;
     let (_, lage) = ui.allocate_space(vec2(breite, hoehe.max(text + 8.0)));
 
     let maler = ui.painter();
     let mut ecke = pos2(lage.left(), lage.center().y - text / 2.0);
-    let titelhoehe = oben.size().y;
+    if !meldet {
+        let satz = klein.map_or(titel.to_owned(), |klein| format!("{titel}. {klein}"));
+        let kasten = Rect::from_min_size(ecke, vec2(links, text));
+        let id = Id::unique("einstellungen::zeile").with(titel);
+        let antwort = ui.interact(kasten, id, Sense::hover());
+        antwort.widget_info(|| WidgetInfo::labeled(Role::Label, true, &satz));
+    }
     gross.setzen(ui, maler, ecke, oben, titel);
     ecke.y += titelhoehe;
     if let Some((text, satz)) = unten {
         let kasten = Rect::from_min_size(ecke, satz.size());
         leise.setzen(ui, maler, ecke, satz, text);
-        let id = Id::unique("tasten::sagt").with(titel);
-        let antwort = ui.interact(kasten, id, Sense::hover());
-        antwort.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
-        ui.ctx()
-            .accesskit_node_builder(id, |knoten| knoten.set_live(Live::Polite));
+        if meldet {
+            let id = Id::unique("tasten::sagt").with(titel);
+            let antwort = ui.interact(kasten, id, Sense::hover());
+            antwort.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
+            ui.ctx()
+                .accesskit_node_builder(id, |knoten| knoten.set_live(Live::Polite));
+        }
     }
 
     let rechts = lage.with_min_x(lage.right() - SPALTE);
@@ -379,7 +403,7 @@ fn aendern(ui: &mut Ui, blatt: &mut Blatt<'_>, stand: &mut Stand) {
             let sagt = stand.sagt.clone().filter(|(a, _)| a == aktion);
             let sagt = sagt.as_ref().map(|(_, text)| text.as_str());
             let name = aktion.name();
-            zeile(ui, name, Schnitt::Normal, sagt, 48.0, |ui| {
+            zeile_mit(ui, name, Schnitt::Normal, sagt, true, 48.0, |ui| {
                 for platz in 0..2 {
                     if let Some(leerer) = feld(ui, *aktion, platz, einstellungen, stand) {
                         neu = Some(leerer);

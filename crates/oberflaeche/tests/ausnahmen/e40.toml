@@ -1,0 +1,47 @@
+# Schlauer Ausschnitt und Gesichter schützen (design.md 9). Beide liegen hier noch unter dem Rand der Karte.
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "text"
+art = "ueberzaehlig"
+text = "Schlauer Ausschnitt"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "text"
+art = "ueberzaehlig"
+text = "Sucht bei neuen Fotos die beste Stelle aus. Ausgeschaltet gilt die Mitte."
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "eschlau"
+art = "ueberzaehlig"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "text"
+art = "ueberzaehlig"
+text = "Gesichter schützen"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "text"
+art = "ueberzaehlig"
+text = "Der schlaue Ausschnitt schneidet kein Gesicht an."
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "egesicht"
+art = "ueberzaehlig"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."
+
+[[ausnahme]]
+zustand = "einstellungen-bedien"
+teil = "form"
+art = "ueberzaehlig"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 in die Gruppe „Zuschneiden und Text“."

@@ -5,6 +5,7 @@ pub mod bedienung;
 pub mod neue;
 pub mod tasten;
 pub mod ueber;
+pub(super) mod zeilen;
 
 use egui::{
     Align, Area, Color32, CornerRadius, Id, Order, Rect, Role, ScrollArea, Sense, Ui, UiBuilder,
