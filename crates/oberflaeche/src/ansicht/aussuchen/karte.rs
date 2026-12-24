@@ -10,8 +10,10 @@ mod wechsel;
 use std::collections::HashMap;
 
 use egui::{
-    Align, Color32, Context, Id, Mesh, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo, emath::Rot2,
-    epaint::RectShape, pos2, vec2,
+    Align, Color32, Context, Id, Mesh, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo,
+    emath::Rot2,
+    epaint::{RectShape, TextShape},
+    pos2, vec2,
 };
 use kern::{
     auswahl::FotoId,
@@ -553,6 +555,9 @@ impl Merk {
             let grund = farben.grund.gamma_multiply(decke);
             fertig::flaeche(maler, lage, ecken, drehung, grund);
         }
+        if z.original {
+            vorher_malen(ui, lage, drehung);
+        }
         let gedreht = |r: Rect| {
             let mitte = lage.center();
             let drehen = Rot2::from_angle(drehung.to_radians());
@@ -724,6 +729,35 @@ fn decke(z: &Zustand, gezogen: f32) -> f32 {
         NaechstesFoto::Kaum => 0.9 - 0.5 * nah,
         NaechstesFoto::Deutlicher => 0.68 - 0.4 * nah,
     }
+}
+
+/// Marke „Vorher“ oben links auf dem Foto (N17). Beim Wischen neigt sie sich mit.
+fn vorher_malen(ui: &Ui, karte: Rect, drehung: f32) {
+    const TEXT: &str = "Vorher";
+    let schrift = Schrift::neu(13.0, Schnitt::Halbfett, Color32::WHITE);
+    let innen = vec2(12.0, 5.0);
+    let satz = schrift.zeile(ui, TEXT, f32::INFINITY);
+    let groesse = vec2(satz.size().x, 18.8) + 2.0 * innen;
+    let lage = Rect::from_min_size(karte.min + Vec2::splat(14.0), groesse);
+    let grund = Color32::from_black_alpha(0xaa);
+
+    let winkel = drehung.to_radians();
+    let mitte = karte.center() + Rot2::from_angle(winkel) * (lage.center() - karte.center());
+    let maler = ui.painter();
+    let gedreht = Rect::from_center_size(mitte, groesse);
+    fertig::flaeche(maler, gedreht, 10.0, drehung, grund);
+    if drehung == 0.0 {
+        let ecke = lage.left_center() + vec2(innen.x, -satz.size().y / 2.0);
+        schrift.malen(ui, maler, ecke, satz);
+    } else {
+        let ecke = mitte - Rot2::from_angle(winkel) * (satz.size() / 2.0);
+        maler.add(TextShape::new(ecke, satz, Color32::WHITE).with_angle(winkel));
+    }
+    melden(ui.ctx(), || {
+        schrift.nennen(Merkmal::neu("vorh", lage).grund(grund).ecken(10.0), TEXT)
+    });
+    let sagen = ui.interact(gedreht, Id::unique("vorh"), Sense::hover());
+    sagen.widget_info(|| WidgetInfo::labeled(Role::Label, true, TEXT));
 }
 
 /// Statt eines Fotos, das sich nicht öffnen lässt.

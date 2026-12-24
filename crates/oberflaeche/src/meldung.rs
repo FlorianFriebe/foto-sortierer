@@ -167,6 +167,16 @@ impl From<Hinweis> for Inhalt {
                 "Zu diesem Foto gibt es keine ähnlichen.".into(),
                 false,
             ),
+            Hinweis::Automatisch(an) => (
+                Bild::Symbol(Symbol::Zauberstab),
+                if an {
+                    "Automatisch verbessert"
+                } else {
+                    "Wieder wie das Original"
+                }
+                .into(),
+                false,
+            ),
             Hinweis::KeinHorizont => (
                 Bild::Symbol(Symbol::Linie),
                 "Kein Horizont gefunden. Mit X zeichnest du ihn selbst.".into(),
