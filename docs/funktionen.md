@@ -12,7 +12,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | S3 | Klick auf die Kachel wählt an und ab | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
 | S4 | Doppelklick startet nur diesen Ordner, auch im Kachelmenü | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
 | S5 | Rechte Maustaste auf der Kachel halten zeigt die Fotos groß, Mausrad blättert | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
-| S6 | Behaltene eines Ordners exportieren, im Kachelmenü | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
+| S6 | Behaltene eines Ordners exportieren, im Kachelmenü | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
 | S7 | „Neins noch einmal zeigen“ im Kachelmenü | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
 | S8 | „Ganz von vorn“ im Kachelmenü. Fertige Bilder bleiben, bis neu entschieden ist. | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
 | S9 | Ordner aus der Liste nehmen, Fotos bleiben | [B20](https://github.com/FlorianFriebe/foto-sortierer/issues/21) | ✓ |
@@ -56,7 +56,7 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 | S24 | Hinweise: leicht verwackelt, kein Aufnahmedatum, zu klein (unter ¾ der Auflösung) | [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) | ✓ |
 | S25 | Abschluss mit Zahlen, Dauer, nächstem Ordner | [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38) | |
 | N11 | Zähler mit Bilderstapel und Ring zur Zielmenge | [B27](https://github.com/FlorianFriebe/foto-sortierer/issues/28) | ✓ |
-| N12 | Vollansicht zeigt nur das Foto, alle Gesten und Tasten gelten | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36) | |
+| N12 | Vollansicht zeigt nur das Foto, alle Gesten und Tasten gelten | [C35](https://github.com/FlorianFriebe/foto-sortierer/issues/36) | ✓ |
 | N13 | Letzte Kontrolle: Bilder mit Hinweis gesammelt ansehen | [D37](https://github.com/FlorianFriebe/foto-sortierer/issues/38) | |
 | N14 | Weg bei Ja einstellbar: nach rechts oder zur Auswahl | [B24](https://github.com/FlorianFriebe/foto-sortierer/issues/25) | ✓ |
 
@@ -66,35 +66,35 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 |---|---|---|---|
 | S26 | Drehen um 90°, R und Umschalt+R | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
 | S27 | Quer oder Hochkant, H | [B25](https://github.com/FlorianFriebe/foto-sortierer/issues/26) | ✓ |
-| S28 | Ganz: ganzes Foto mit Rand, F | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| S29 | Ausschnitt verschieben, auch Doppeltippen und halten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
-| S30 | Ausschnitt vergrößern: Ecke, Rad, zwei Finger, + und −, Regler, 1- bis 8-fach | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | |
-| S31 | Zurücksetzen mit 0 und Knopf | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
+| S28 | Ganz: ganzes Foto mit Rand, F | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
+| S29 | Ausschnitt verschieben, auch Doppeltippen und halten | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | ✓ |
+| S30 | Ausschnitt vergrößern: Ecke, Rad, zwei Finger, + und −, Regler, 1- bis 8-fach | [C28](https://github.com/FlorianFriebe/foto-sortierer/issues/29) | ✓ |
+| S31 | Zurücksetzen mit 0 und Knopf | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
 | S32 | Schlauer Ausschnitt für neue Fotos, abschaltbar | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | ✓ |
-| S33 | Rand bei Ganz: Unscharf mit Stärke, Fotofarbe, Schwarz, Weiß, „Für alle neuen nehmen“ | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| S34 | Begradigen mit Regler, jetzt ±45° in Zehnteln | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| S35 | Horizont von allein, Umschalt+X | [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | |
-| S36 | Horizont zeichnen, X | [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | |
-| S37 | Automatisch verbessern, E | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
-| S38 | Helligkeit, Kontrast, Zurücksetzen | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
-| S39 | Hilfslinien: aus, Drittel, Raster, Goldener Schnitt, Diagonale, Dreieck, Spirale, vier Lagen, I und Umschalt+I | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| N15 | Formate Rahmen, 16:9, 16:10, 3:2, 4:3, 5:4, 1:1, 2:1, 21:9, eigene merken und entfernen | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | |
-| N16 | Wärme und Sättigung | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
-| N17 | Vorher und Nachher, O | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
-| N18 | Bearbeitung auf ähnliche Fotos übertragen, Licht auf den ganzen Ordner, beides rückgängig zu machen | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | |
+| S33 | Rand bei Ganz: Unscharf mit Stärke, Fotofarbe, Schwarz, Weiß, „Für alle neuen nehmen“ | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
+| S34 | Begradigen mit Regler, jetzt ±45° in Zehnteln | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
+| S35 | Horizont von allein, Umschalt+X | [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | ✓ |
+| S36 | Horizont zeichnen, X | [C30](https://github.com/FlorianFriebe/foto-sortierer/issues/31) | ✓ |
+| S37 | Automatisch verbessern, E | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | ✓ |
+| S38 | Helligkeit, Kontrast, Zurücksetzen | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | ✓ |
+| S39 | Hilfslinien: aus, Drittel, Raster, Goldener Schnitt, Diagonale, Dreieck, Spirale, vier Lagen, I und Umschalt+I | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
+| N15 | Formate Rahmen, 16:9, 16:10, 3:2, 4:3, 5:4, 1:1, 2:1, 21:9, eigene merken und entfernen | [C29](https://github.com/FlorianFriebe/foto-sortierer/issues/30) | ✓ |
+| N16 | Wärme und Sättigung | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | ✓ |
+| N17 | Vorher und Nachher, O | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | ✓ |
+| N18 | Bearbeitung auf ähnliche Fotos übertragen, Licht auf den ganzen Ordner, beides rückgängig zu machen | [C31](https://github.com/FlorianFriebe/foto-sortierer/issues/32) | ✓ |
 | N19 | Gesichter schützen: der vorgeschlagene Ausschnitt schneidet kein Gesicht an | [A14](https://github.com/FlorianFriebe/foto-sortierer/issues/15) | ✓ |
 
 ## Text aufs Bild
 
 | Nr. | Verhalten | Paket | fertig |
 |---|---|---|---|
-| S40 | Text an und aus, T. Das Öffnen allein ändert nichts am Bild. | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | |
-| S41 | Datum in vier Schreibweisen, Ort je Ordner, Notiz je Foto, immer ein Feld sichtbar | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | |
-| S42 | Schriftart, Größe, Farbe, Großbuchstaben, Hintergrund; Stile merken, löschen, je Ordner, als `.textstil` ausgeben und einlesen; sieben mitgeliefert: Dezent, Klassisch, Postkarte, Schatten, Dunkles Band, Glas, Plakat | [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | |
-| N20 | Text frei ziehen, einrasten, neun feste Plätze, für alle Fotos oder nur dieses | [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | |
-| N21 | Textbox: Breite, Ausrichtung mit Blocksatz, drei Arten von Umbruch | [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | |
-| N22 | Hintergrund Verlauf, Unschärfe, Kasten mit Farbe, Stärke, Höhe | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | |
-| N23 | Eigene Farbauswahl mit Farben aus dem Foto | [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | |
+| S40 | Text an und aus, T. Das Öffnen allein ändert nichts am Bild. | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | ✓ |
+| S41 | Datum in vier Schreibweisen, Ort je Ordner, Notiz je Foto, immer ein Feld sichtbar | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | ✓ |
+| S42 | Schriftart, Größe, Farbe, Großbuchstaben, Hintergrund; Stile merken, löschen, je Ordner, als `.textstil` ausgeben und einlesen; sieben mitgeliefert: Dezent, Klassisch, Postkarte, Schatten, Dunkles Band, Glas, Plakat | [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | ✓ |
+| N20 | Text frei ziehen, einrasten, neun feste Plätze, für alle Fotos oder nur dieses | [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | ✓ |
+| N21 | Textbox: Breite, Ausrichtung mit Blocksatz, drei Arten von Umbruch | [C33](https://github.com/FlorianFriebe/foto-sortierer/issues/34) | ✓ |
+| N22 | Hintergrund Verlauf, Unschärfe, Kasten mit Farbe, Stärke, Höhe | [C32](https://github.com/FlorianFriebe/foto-sortierer/issues/33) | ✓ |
+| N23 | Eigene Farbauswahl mit Farben aus dem Foto | [C34](https://github.com/FlorianFriebe/foto-sortierer/issues/35) | ✓ |
 
 ## Zwei Durchgänge
 
@@ -108,15 +108,15 @@ Hat eine Zeile kein Häkchen, ist die Funktion nicht fertig. Abgehakt wird im Pu
 
 | Nr. | Verhalten | Paket | fertig |
 |---|---|---|---|
-| S46 | Öffnen über Zähler, Schritt 3, G | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
-| S47 | Filter Alle, Quer, Hochkant | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
-| S48 | Markieren mit Strg, Umschalt, Strg+A, Esc hebt auf | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
+| S46 | Öffnen über Zähler, Schritt 3, G | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
+| S47 | Filter Alle, Quer, Hochkant | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
+| S48 | Markieren mit Strg, Umschalt, Strg+A, Esc hebt auf | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
 | S49 | Groß ansehen, blättern, rechts halten zeigt kurz | [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40) | |
-| S50 | Nachbearbeiten, der Dateiname bleibt | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
-| S51 | Eins, Markierte oder alle Gezeigten entfernen, rückgängig zu machen | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
-| S52 | Exportieren in einen Ordner: Markierte, sonst alle Gezeigten, vorhandene Dateien bleiben | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
+| S50 | Nachbearbeiten, der Dateiname bleibt | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
+| S51 | Eins, Markierte oder alle Gezeigten entfernen, rückgängig zu machen | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
+| S52 | Exportieren in einen Ordner: Markierte, sonst alle Gezeigten, vorhandene Dateien bleiben | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
 | S53 | Diashow mit Dauer, Übergang, Reihenfolge, Auswahl, Datum, Vollbild | [D39](https://github.com/FlorianFriebe/foto-sortierer/issues/40) | |
-| S54 | Zielordner öffnen | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | |
+| S54 | Zielordner öffnen | [D38](https://github.com/FlorianFriebe/foto-sortierer/issues/39) | ✓ |
 
 ## Rund ums Programm
 
