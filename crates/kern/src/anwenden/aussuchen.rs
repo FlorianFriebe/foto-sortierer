@@ -205,8 +205,13 @@ impl Lauf<'_> {
             _ => None,
         };
         let begradigt = matches!(letzter, Some(Schritt::Begradigt { .. }));
+        let zweiter = self.im_zweiten_durchgang();
         let mut foto = None;
         self.auswahl_und_bilder(|a| foto = verlauf::rueckgaengig(a).flatten());
+        if zweiter && !self.im_zweiten_durchgang() {
+            // Zurück beim Aussuchen gehört der Zuschnitt nicht mehr dazu.
+            self.z.werkzeug = None;
+        }
         if let Some(anzahl) = entfernt {
             self.hinweis(Hinweis::WiederDa(anzahl));
         }

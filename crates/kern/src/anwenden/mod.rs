@@ -29,8 +29,9 @@ const PAUSE_MS: u64 = 60_000;
 pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     let vergangen = jetzt.ms.saturating_sub(z.jetzt.ms);
     z.jetzt = jetzt;
+    // Auf der Schlussseite ist die Arbeit getan, dort steht die Dauer.
     if z.ansicht == Ansicht::Aussuchen
-        && let Some(auswahl) = z.aktiv_mut()
+        && let Some(auswahl) = z.aktiv_mut().filter(|a| a.aktuell.is_some())
     {
         auswahl.dauer_ms += vergangen.min(PAUSE_MS);
     }
@@ -200,9 +201,13 @@ impl Lauf<'_> {
     fn zeigen(&mut self, foto: Option<FotoId>) {
         self.z.original = false;
         self.z.horizont = false;
+        let foto = foto.or_else(|| self.neue_fotos_aussuchen());
         self.auswahl(|a| a.aktuell = foto.clone());
         match foto {
-            Some(foto) => self.laden(foto),
+            Some(foto) => {
+                self.laden(foto);
+                self.zuschnitt_bereitlegen();
+            }
             None => {
                 self.z.werkzeug = None;
                 self.z.vollansicht = false;
@@ -310,7 +315,8 @@ impl Lauf<'_> {
             Some(_) if !war_da && self.aktuelles_da() => self.foto_pruefen(),
             Some(_) => {}
             None => {
-                if let Some(foto) = self.erstes_offenes() {
+                let foto = self.erstes_offenes();
+                if let Some(foto) = foto.or_else(|| self.neue_fotos_aussuchen()) {
                     self.zeigen(Some(foto));
                 }
             }
@@ -340,7 +346,10 @@ impl Lauf<'_> {
         self.z.ansicht = ansicht;
         if ansicht == Ansicht::Aussuchen {
             match self.aktuell() {
-                Some(foto) if self.dabei(&foto) != Dabei::Nein => self.laden(foto),
+                Some(foto) if self.dabei(&foto) != Dabei::Nein => {
+                    self.laden(foto);
+                    self.zuschnitt_bereitlegen();
+                }
                 _ => self.foto_pruefen(),
             }
         }

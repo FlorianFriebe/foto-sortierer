@@ -12,6 +12,7 @@ use crate::auswahl::{
     ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
+use crate::kontrolle::Grund;
 
 /// Zeitpunkt eines Befehls. `kern` hat keine eigene Uhr.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +173,8 @@ pub struct Ansehen {
     pub anker: Option<FotoId>,
     pub gross: Option<FotoId>,
     pub diashow: bool,
-    /// Bilder mit Hinweis, ermittelt außerhalb von `kern`
-    pub mit_hinweis: BTreeSet<FotoId>,
+    /// Bilder mit Hinweis und warum, ermittelt außerhalb von `kern`
+    pub mit_hinweis: BTreeMap<FotoId, Vec<Grund>>,
 }
 
 /// Fertige Bilder werden gerade an einen anderen Ort kopiert (S6, S52). Das geht weiter, auch wenn
@@ -384,11 +385,7 @@ impl Zustand {
             .filter(|o| o.gewaehlt)
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
-            .filter(|f| {
-                self.im_zeitraum(auswahl, f)
-                    && self.passt(auswahl, f) != Dabei::Nein
-                    && gesehen.insert(&f.id)
-            })
+            .filter(|f| self.koennte_passen(auswahl, f) && gesehen.insert(&f.id))
             .collect()
     }
 
@@ -398,6 +395,12 @@ impl Zustand {
             || foto
                 .tag_fuer_zeitraum()
                 .is_some_and(|tag| auswahl.zeitraum.enthaelt(tag, heute))
+    }
+
+    /// Passt das Foto zu Zeitraum und Lage, soweit das schon feststeht? In welchem Ordner es liegt,
+    /// zählt hier nicht.
+    pub(crate) fn koennte_passen(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+        self.im_zeitraum(auswahl, foto) && self.passt(auswahl, foto) != Dabei::Nein
     }
 
     /// Passt das Foto zu Zeitraum und Lage? Was davon schon feststeht, schließt es auch dann aus,
@@ -569,7 +572,7 @@ impl Zustand {
                     Filter::Alle => true,
                     Filter::Quer => hoch == Some(false),
                     Filter::Hochkant => hoch == Some(true),
-                    Filter::MitHinweis => self.ansehen.mit_hinweis.contains(&f.id),
+                    Filter::MitHinweis => self.ansehen.mit_hinweis.contains_key(&f.id),
                 }
             })
             .map(|f| f.id.clone())
