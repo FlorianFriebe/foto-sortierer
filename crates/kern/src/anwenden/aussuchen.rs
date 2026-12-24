@@ -39,10 +39,11 @@ impl Lauf<'_> {
     /// Hält für ein Ja fest, wie das Foto gerade gezeigt wird. Ein späterer Vorschlag oder eine
     /// andere Vorgabe für den Rand ändert dann kein Bild mehr, das schon entschieden ist.
     pub(super) fn vorschlag_festhalten(&mut self, foto: &FotoId) {
-        let Some(info) = self.z.foto(foto).filter(|f| f.breite > 0) else {
+        let info = self.z.foto(foto).filter(|f| f.breite > 0);
+        let (Some(info), Some(a)) = (info, self.z.aktiv()) else {
             return;
         };
-        let vorschlag = self.z.vorschlag(Some(info));
+        let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
             stand.bearbeitung.get_or_insert(vorschlag);

@@ -5,6 +5,7 @@ mod ansehen;
 mod aussuchen;
 mod durchgang;
 mod ersetzen;
+mod im_ziel;
 mod licht;
 mod meldungen;
 mod ordner;
@@ -18,7 +19,7 @@ mod vorlagen;
 mod zuschnitt;
 
 use crate::auswahl::{Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand};
-use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use crate::zustand::{Ansehen, Ansicht, Dabei, Werkzeug, Zeit, Zustand, ist_offen};
 
 /// Längere Pausen zählen nicht zur Dauer des Aussuchens.
@@ -40,6 +41,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
         z,
         auftraege: Vec::new(),
     };
+    let echt = !nur_buchfuehrung(lauf.z, &befehl);
     lauf.ausfuehren(befehl);
     // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
     if let Some(id) = ausgesucht
@@ -52,6 +54,9 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     {
         lauf.auftrag(Auftrag::Nummerieren(id));
     }
+    if echt {
+        lauf.folge_zaehlen();
+    }
     lauf.auftraege
 }
 
@@ -60,10 +65,47 @@ struct Lauf<'a> {
     auftraege: Vec<Auftrag>,
 }
 
+/// Sichert der Befehl höchstens, wo jemand gerade ist oder wo ein fertiges Bild liegt? Ein solcher
+/// Stand ist nicht neuer als eine Kopie, in der mehr entschieden ist. Im Zweifel `false`.
+fn nur_buchfuehrung(z: &Zustand, befehl: &Befehl) -> bool {
+    match befehl {
+        // Mit einem Entwurf oder noch ungelesenen Ordnern ändern diese Befehle wirklich etwas.
+        Befehl::Startseite | Befehl::Weitermachen(_) | Befehl::AnsichtOeffnen(_) => {
+            z.entwurf.is_none() && z.angefordert.is_empty()
+        }
+        Befehl::FotoZeigen(_) => true,
+        Befehl::Gemeldet(Meldung::OrdnerGelesen { neu_fuer, .. }) => {
+            neu_fuer.is_none() && z.angefordert.is_empty()
+        }
+        Befehl::Gemeldet(meldung) => matches!(
+            meldung,
+            Meldung::FotoAusgewertet(_)
+                | Meldung::FotosAusgewertet(_)
+                | Meldung::Abgelegt { .. }
+                | Meldung::StandImZiel { .. }
+        ),
+        _ => false,
+    }
+}
+
 impl Lauf<'_> {
     fn auftrag(&mut self, auftrag: Auftrag) {
         if !self.auftraege.contains(&auftrag) {
             self.auftraege.push(auftrag);
+        }
+    }
+
+    /// Jeder geänderte Stand ist neuer als alle davor. Hier, damit es keine Änderung vergisst,
+    /// auch nicht Umbenennen oder Zurücknehmen.
+    fn folge_zaehlen(&mut self) {
+        for auswahl in &mut self.z.auswahlen {
+            let gesichert = self.auftraege.iter().any(|auftrag| {
+                matches!(auftrag, Auftrag::StandSichern(id) | Auftrag::StandSofortSichern(id)
+                    if *id == auswahl.id)
+            });
+            if gesichert {
+                auswahl.weiterzaehlen(&self.z.lauf);
+            }
         }
     }
 

@@ -1,13 +1,14 @@
 //! Alles, was das Programm gerade weiß. Geändert wird es nur in [`crate::anwenden`].
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::PathBuf;
 
 use chrono::NaiveDateTime;
 
 use crate::anwenden::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::{
-    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Sammeln, TextTeil,
+    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Rahmen, Sammeln, TextTeil,
     ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
@@ -41,10 +42,37 @@ pub struct FotoInfo {
     pub aehnlich: Option<u32>,
     pub verwackelt: bool,
     /// vorgeschlagener Ausschnitt (S32, N19)
-    pub vorschlag: Option<[f32; 2]>,
+    pub vorschlag: Option<Vorschlag>,
+}
+
+/// Vorgeschlagene Mitten eines Fotos. Jede gilt nur für das Seitenverhältnis, für das sie berechnet
+/// ist, denn dasselbe Foto kann in mehreren Auswahlen mit verschiedenen Rahmen liegen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vorschlag(Vec<(f32, [f32; 2])>);
+
+impl Vorschlag {
+    pub fn neu(rahmen: &Rahmen, mitte: [f32; 2]) -> Self {
+        Self(vec![(rahmen.verhaeltnis(), mitte)])
+    }
+
+    pub fn dazu(&mut self, neuer: Self) {
+        self.0.retain(|(v, _)| neuer.0.iter().all(|(n, _)| n != v));
+        self.0.extend(neuer.0);
+    }
+
+    fn mitte(&self, rahmen: &Rahmen) -> Option<[f32; 2]> {
+        let gesucht = rahmen.verhaeltnis();
+        let passend = self.0.iter().find(|(v, _)| *v == gesucht);
+        passend.map(|(_, mitte)| *mitte)
+    }
 }
 
 impl FotoInfo {
+    /// Vorgeschlagene Mitte für diesen Rahmen, falls schon eine berechnet ist.
+    pub fn mitte(&self, rahmen: &Rahmen) -> Option<[f32; 2]> {
+        self.vorschlag.as_ref().and_then(|v| v.mitte(rahmen))
+    }
+
     pub fn hochkant(&self) -> bool {
         self.lage() == Some(Lage::Hochkant)
     }
@@ -239,10 +267,13 @@ pub struct Zustand {
     pub ansehen: Ansehen,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
+    /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
+    pub lauf: String,
 }
 
 impl Zustand {
-    pub fn neu(einstellungen: Einstellungen, auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+    pub fn neu(einstellungen: Einstellungen, mut auswahlen: Vec<Auswahl>, jetzt: Zeit) -> Self {
+        auswahlen.iter_mut().for_each(Auswahl::herkunft_festhalten);
         Self {
             einstellungen,
             auswahlen,
@@ -263,6 +294,7 @@ impl Zustand {
             ansehen: Ansehen::default(),
             einstellungen_offen: None,
             jetzt,
+            lauf: format!("{:016x}", zufall()),
         }
     }
 
@@ -412,15 +444,20 @@ impl Zustand {
     pub fn bearbeitung(&self, auswahl: &Auswahl, id: &FotoId) -> Bearbeitung {
         match auswahl.fotos.get(id).and_then(|s| s.bearbeitung.as_ref()) {
             Some(b) => b.clone(),
-            None => self.vorschlag(self.foto(id)),
+            None => self.vorschlag(&auswahl.rahmen, self.foto(id)),
         }
     }
 
+    pub(crate) fn anfangslage(&self, id: &FotoId) -> Lage {
+        let info = self.foto(id);
+        info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer)
+    }
+
     /// Womit ein Foto beginnt.
-    pub(crate) fn vorschlag(&self, info: Option<&FotoInfo>) -> Bearbeitung {
+    pub(crate) fn vorschlag(&self, rahmen: &Rahmen, info: Option<&FotoInfo>) -> Bearbeitung {
         Bearbeitung {
             lage: info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer),
-            mitte: info.and_then(|f| f.vorschlag).unwrap_or([0.5; 2]),
+            mitte: info.and_then(|f| f.mitte(rahmen)).unwrap_or([0.5; 2]),
             rand: self.einstellungen.rand,
             ..Bearbeitung::default()
         }
@@ -487,4 +524,10 @@ pub fn ist_offen(auswahl: &Auswahl, foto: &FotoId) -> bool {
             entscheidung == Some(Entscheidung::Ja) && !stand.is_some_and(|s| s.zugeschnitten)
         }
     }
+}
+
+/// Eine Zahl, die sich auch über Neustarts und Rechner hinweg nicht wiederholt.
+pub(crate) fn zufall() -> u64 {
+    // Jeder `RandomState` hat eigene, vom Betriebssystem gewürfelte Schlüssel.
+    RandomState::new().build_hasher().finish()
 }
