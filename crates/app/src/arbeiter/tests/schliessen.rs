@@ -322,3 +322,120 @@ fn merkmale_halten_das_beenden_nicht_auf() {
         "Beenden hat auf die Merkmale gewartet"
     );
 }
+
+/// Drei Fotos mit bekannten Maßen, aber noch ohne Ausschnitt, weil das Laden hängt.
+fn ohne_ausschnitt() -> Test {
+    let mut t = Test::neu(&namen(3));
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    t.auswahl_starten();
+    t.bis("Angaben", |t| !t.arbeiter().ausgewertet.is_empty());
+    t
+}
+
+/// Ein Ja, dessen Ausschnitt beim Schließen noch fehlt, wird fertig, solange die Zeit reicht.
+#[test]
+fn schnelles_ja_wird_beim_schliessen_noch_fertig() {
+    let mut t = ohne_ausschnitt();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    let (probe, schlange) = (t.probe.clone(), t.arbeiter().schlange.clone());
+    let frei = std::thread::spawn(move || {
+        while schlange.weiter() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // So lange hätte ein Schließen ohne Warten längst gedauert
+        std::thread::sleep(Duration::from_millis(300));
+        probe.laden_haengt.store(false, Ordering::SeqCst);
+    });
+    t.beenden(Duration::from_secs(20));
+    frei.join().unwrap();
+    t.post.warte_ende();
+    assert_eq!(t.fertige().len(), 2);
+}
+
+/// Reicht die Zeit nicht, sagt der Stand die Wahrheit, und der nächste Start holt das Bild nach.
+#[test]
+fn was_beim_schliessen_fehlt_kommt_beim_naechsten_start() {
+    let mut t = ohne_ausschnitt();
+    let id = t.a().id.clone();
+    let foto = t.aktuell();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.beenden(Duration::from_millis(500));
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.post.warte_ende();
+    assert_eq!(t.fertige().len(), 0);
+    let stand = auf_der_platte(&t, &id);
+    assert_eq!(stand.entscheidung(&foto), Some(Entscheidung::Ja));
+    assert_eq!(stand.fotos[&foto].datei, None);
+
+    let mut t = Test::in_ordner(t.ordner);
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("nachgeholt", |t| {
+        t.z.auswahlen[0].fotos[&foto].datei.is_some()
+    });
+    assert_eq!(t.fertige().len(), 1);
+}
+
+/// Auch die Nummern stimmen nach dem Nachholen: Das fehlende Bild kommt nicht einfach ans Ende.
+#[test]
+fn nachgeholtes_bild_bekommt_seine_nummer_nach_der_aufnahmezeit() {
+    let mut t = mit_nummern();
+    let erstes = t.z.fotos(t.a())[0].id.clone();
+    t.los(Befehl::FotoZeigen(erstes));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.beenden(Duration::from_millis(500));
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.post.warte_ende();
+    assert_eq!(t.fertige().len(), 2);
+
+    let mut t = Test::in_ordner(t.ordner);
+    t.arbeiter().start_ordner_lesen(&t.z);
+    t.bis("nachgeholt", |t| t.fertige().len() == 3);
+    t.beenden(Duration::from_secs(20));
+    assert_eq!(reihenfolge(&t), ["bild0000", "bild0001", "bild0002"]);
+}
+
+/// Beim Verlassen fehlt noch der Ausschnitt des letzten Ja. Gezählt wird erst mit seinem Bild.
+#[test]
+fn verlassen_zaehlt_das_letzte_ja_mit() {
+    let mut t = mit_nummern();
+    let erstes = t.z.fotos(t.a())[0].id.clone();
+    t.los(Befehl::FotoZeigen(erstes));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Startseite);
+    let id = t.z.auswahlen[0].id.clone();
+    t.bis("Abgleich ohne das letzte", |t| !t.post.gleicht_ab(&id));
+    t.probe.laden_haengt.store(false, Ordering::SeqCst);
+    t.bis("alle", |t| t.fertige().len() == 3);
+    t.beenden(Duration::from_secs(20));
+    assert_eq!(reihenfolge(&t), ["bild0000", "bild0001", "bild0002"]);
+}
+
+fn reihenfolge(t: &Test) -> Vec<String> {
+    let fertige = t.fertige();
+    fertige.iter().map(|(_, i)| i[..8].to_owned()).collect()
+}
+
+/// Bild 1 und 2 sind fertig und heißen nach ihrer Nummer. Für Bild 0 fehlt noch der Ausschnitt, und
+/// das Laden hängt.
+fn mit_nummern() -> Test {
+    let mut t = Test::neu(&namen(3));
+    t.auswahl_starten();
+    let mut ablage = t.a().ablage.clone();
+    ablage.name.teile = vec![Baustein::Nummer];
+    t.los(Befehl::AblageSetzen(ablage));
+    t.bis("alle geladen", |t| {
+        let rahmen = &t.a().rahmen;
+        let mut fotos = t.z.fotos(t.a()).into_iter();
+        !t.arbeiter().ausgewertet.is_empty() && fotos.all(|f| f.mitte(rahmen).is_some())
+    });
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.bis("zwei Bilder", |t| t.fertige().len() == 2);
+    t.probe.laden_haengt.store(true, Ordering::SeqCst);
+    for info in t.z.bestand.values_mut().flatten() {
+        info.vorschlag = None;
+    }
+    t
+}

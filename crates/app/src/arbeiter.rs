@@ -99,6 +99,8 @@ enum Ergebnis {
         kopf: Option<Kopf>,
         vorschlag: Option<Vorschlag>,
     },
+    /// Das Foto ließ sich nicht laden, und seine Maße waren beim Beginn auch sonst nicht bekannt.
+    OhneMasse(FotoId, Ladefehler),
     Gesichert(Was, io::Result<()>),
     /// Kopie des Stands im Zielordner
     Kopie(AuswahlId, Result<(), datei::Fehler>),
@@ -156,6 +158,8 @@ pub struct Arbeiter {
     neueste: Neueste,
     /// Auswahlen mit einem Ja, für das noch die Maße des Fotos fehlen
     unvollstaendig: BTreeSet<AuswahlId>,
+    /// Fotos, die sich zuletzt nicht laden ließen und deren Maße fehlen
+    unlesbar: HashSet<FotoId>,
     /// Auswahlen, deren Zielordner zuletzt nicht erreichbar war
     gescheitert: BTreeSet<AuswahlId>,
     /// Gemeldete Störungen. Jede erscheint einmal, bis sie behoben ist.
@@ -263,6 +267,7 @@ impl Arbeiter {
             ausgewertet: HashMap::new(),
             neueste: Neueste::default(),
             unvollstaendig: BTreeSet::new(),
+            unlesbar: HashSet::new(),
             gescheitert: BTreeSet::new(),
             stoerungen: BTreeMap::new(),
             kopie_gescheitert: BTreeMap::new(),
@@ -475,15 +480,19 @@ impl Arbeiter {
             let id = a.id.clone();
             self.abgleichen(z, &id, true);
         }
-        self.schlange.beenden();
+        self.schlange.schliessen();
         self.post.eilen();
         let mut versuche = Versuche::default();
+        let mut knapp = false;
         loop {
             self.versuchen(z, &uhr, &mut versuche, &mut rest);
             if !versuche.gruende.is_empty() {
                 self.post.kopie_zuerst();
             }
-            if self.post.leer() && versuche.wieder_ab.is_empty() {
+            // Erst fragen, dann nachsehen, wie in [`Self::stand_sichern`]. Ein frühes Ja wartet noch
+            // auf Maße oder Ausschnitt, sein Bild kommt erst danach zur Post.
+            let gerechnet = knapp || !self.schlange.fertige_warten();
+            if gerechnet && self.post.leer() && versuche.wieder_ab.is_empty() {
                 match self.ergebnisse.try_recv() {
                     Ok(ergebnis) => self.spaet(z, ergebnis, uhr(), &mut versuche, &mut rest),
                     Err(_) => break,
@@ -494,6 +503,8 @@ impl Arbeiter {
                 break;
             }
             if vergangen + RESERVE.min(frist / 2) >= frist {
+                knapp = true;
+                self.schlange.beenden();
                 self.post.abbrechen();
             }
             self.warten(z, &uhr, beginn, frist, &mut versuche, &mut rest);
@@ -586,6 +597,9 @@ impl Arbeiter {
     }
 
     fn einarbeiten(&mut self, z: &mut Zustand, ergebnis: Ergebnis, jetzt: Zeit) -> Vec<Auftrag> {
+        if let Ergebnis::OhneMasse(foto, grund) = ergebnis {
+            return self.ohne_masse(z, &foto, &grund, jetzt);
+        }
         // Mit den Maßen dieses Fotos lässt sich vielleicht ablegen, was bisher warten musste.
         let vermessen = match &ergebnis {
             Ergebnis::Gezeigt {
@@ -600,19 +614,60 @@ impl Arbeiter {
             rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         if let Some(foto) = vermessen {
+            self.unlesbar.remove(&foto);
             // Beim Laden galt vielleicht noch ein anderer Rahmen.
             if self.fotos.contains_key(&foto)
                 && let Some(arbeit) = self.zu_laden(z, &foto)
             {
                 self.schlange.einreihen(Stufe::Gleich, arbeit);
             }
-            for id in self.unvollstaendig.clone() {
-                let wartet =
-                    |a: &Auswahl| a.id == id && a.entscheidung(&foto) == Some(Entscheidung::Ja);
-                if z.auswahlen.iter().any(wartet) {
-                    self.abgleichen(z, &id, false);
-                }
+            self.wartende_abgleichen(z, &foto);
+        }
+        rest
+    }
+
+    /// Gleicht ab, was auf dieses Foto gewartet hat.
+    fn wartende_abgleichen(&mut self, z: &Zustand, foto: &FotoId) {
+        for id in self.unvollstaendig.clone() {
+            let wartet = |a: &Auswahl| a.id == id && a.entscheidung(foto) == Some(Entscheidung::Ja);
+            if z.auswahlen.iter().any(wartet) {
+                self.abgleichen(z, &id, false);
             }
+        }
+    }
+
+    /// Kamen die Maße an, während das Foto vergeblich geladen wurde, geht es mit ihnen weiter. Ein
+    /// neuer Auftrag dafür wurde verworfen, solange dieser noch lief.
+    fn ohne_masse(
+        &mut self,
+        z: &mut Zustand,
+        foto: &FotoId,
+        grund: &Ladefehler,
+        jetzt: Zeit,
+    ) -> Vec<Auftrag> {
+        let Some(info) = z.foto(foto) else {
+            return Vec::new();
+        };
+        let (name, bekannt) = (info.name.clone(), info.breite > 0);
+        // Ohne neue Angaben nur einmal, sonst liefe das im Kreis.
+        if self.unlesbar.insert(foto.clone()) || bekannt {
+            self.wartende_abgleichen(z, foto);
+        }
+        let ausgewertet = z.bestand.iter().any(|(ordner, fotos)| {
+            self.ausgewertet.contains_key(ordner) && fotos.iter().any(|f| f.id == *foto)
+        });
+        let gewollt = z
+            .auswahlen
+            .iter()
+            .any(|a| !a.ablage.ort.is_empty() && a.entscheidung(foto) == Some(Entscheidung::Ja));
+        if bekannt || !ausgewertet || !gewollt {
+            return Vec::new();
+        }
+        // Mehr ist über dieses Foto nicht zu erfahren, sein Bild fehlt.
+        let mut rest = Vec::new();
+        for meldung in self.nicht_abgelegt(foto, &name, &grund.to_string()) {
+            let auftraege = anwenden(z, Befehl::Gemeldet(meldung), jetzt);
+            rest.extend(self.verteilen(z, auftraege, jetzt.ms));
         }
         rest
     }
@@ -757,7 +812,7 @@ impl Arbeiter {
             }
         }
         self.unvollstaendig.remove(id);
-        let mut zeiten_fehlen = false;
+        let mut warten = false;
         let mut bilder = Vec::new();
         for info in z.fotos(a) {
             if a.entscheidung(&info.id) != Some(Entscheidung::Ja) {
@@ -775,7 +830,7 @@ impl Arbeiter {
                 // Die Aufnahmezeit kommt noch, erst mit ihr steht der Name fest. Danach geht es
                 // von selbst weiter. Ein Bild, das schon im Zielordner liegt, bleibt solange so.
                 self.unvollstaendig.insert(id.clone());
-                zeiten_fehlen = true;
+                warten = true;
                 continue;
             }
             let angaben = ausgewertet.is_some_and(|fotos| fotos.contains(&info.id));
@@ -787,6 +842,9 @@ impl Arbeiter {
                 // nicht lesen, fehlt auch die Aufnahmezeit für den Namen. Und nach einem frühen Ja
                 // entsteht das Bild erst mit dem Vorschlag für diesen Rahmen, sonst zweimal.
                 self.unvollstaendig.insert(id.clone());
+                // Durchgezählt wird erst mit diesem Bild, sonst käme es ans Ende. Nur auf ein
+                // unlesbares Foto wartet niemand.
+                warten |= !self.unlesbar.contains(&info.id);
                 let arbeit = Arbeit::Masse {
                     info: info.clone(),
                     rahmen: ohne_vorschlag.then(|| a.rahmen.clone()),
@@ -807,7 +865,7 @@ impl Arbeiter {
             bilder,
             raus: z.ausgeschlossen(a),
             neu_zaehlen,
-            zeiten_fehlen,
+            spaeter_zaehlen: warten,
         });
     }
 
@@ -925,10 +983,10 @@ impl Arbeiter {
                         staende
                             .any(|f| f.datei.is_some() || f.entscheidung == Some(Entscheidung::Ja))
                     })
-                    .map(|a| a.id.clone())
+                    .map(|a| (a.id.clone(), self.nachzuholen(z, a)))
                     .collect();
-                for id in betroffen {
-                    self.abgleichen(z, &id, false);
+                for (id, neu_zaehlen) in betroffen {
+                    self.abgleichen(z, &id, neu_zaehlen);
                 }
                 Vec::new()
             }
@@ -948,6 +1006,8 @@ impl Arbeiter {
                 kopf,
                 vorschlag,
             } => masse_melden(z, &foto, kopf, vorschlag),
+            // Behandelt schon `einarbeiten`.
+            Ergebnis::OhneMasse(..) => Vec::new(),
             Ergebnis::Gesichert(was, ergebnis) => {
                 let schluessel = format!("sichern {was:?}");
                 match ergebnis {
@@ -974,6 +1034,17 @@ impl Arbeiter {
             Ergebnis::Abgeglichen(id, ergebnis) => self.abgeglichen(z, id, ergebnis),
             Ergebnis::Fehler(text) => vec![Meldung::Fehler(text)],
         }
+    }
+
+    /// Fehlt noch ein Bild, weil das Programm vorher endete? Dann fehlt auch das Durchzählen vom
+    /// Verlassen. Es wartet, bis alle Ordner ausgewertet sind.
+    fn nachzuholen(&self, z: &Zustand, a: &Auswahl) -> bool {
+        let offen = z.ansicht == Ansicht::Aussuchen && z.aktiv().is_some_and(|b| b.id == a.id);
+        let mut ordner = a.ordner.iter().filter(|o| o.gewaehlt);
+        let mut fotos = a.fotos.values();
+        !offen
+            && ordner.all(|o| self.ausgewertet.contains_key(&o.pfad))
+            && fotos.any(|f| f.entscheidung == Some(Entscheidung::Ja) && f.datei.is_none())
     }
 
     fn kopie_fertig(
@@ -1043,8 +1114,7 @@ impl Arbeiter {
         for (foto, grund) in ergebnis.misslungen {
             let info = kennungen.foto(&foto).and_then(|f| z.foto(f));
             let name = info.map_or("Ein Foto", |f| f.name.as_str());
-            let text = format!("{name} ließ sich nicht ablegen: {grund}");
-            meldungen.extend(self.stoerung(format!("foto {}", foto.als_text()), text));
+            meldungen.extend(self.nicht_abgelegt(&foto, name, &grund));
         }
         let schluessel = format!("ziel {}", id.0);
         if let Some(a) = auswahl
@@ -1069,6 +1139,11 @@ impl Arbeiter {
             }
         }
         meldungen
+    }
+
+    fn nicht_abgelegt(&mut self, foto: &FotoId, name: &str, grund: &str) -> Vec<Meldung> {
+        let text = format!("{name} ließ sich nicht ablegen: {grund}");
+        self.stoerung(format!("foto {}", foto.als_text()), text)
     }
 
     fn stoerung(&mut self, schluessel: String, text: String) -> Vec<Meldung> {
