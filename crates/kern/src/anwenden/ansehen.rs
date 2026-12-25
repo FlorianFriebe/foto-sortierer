@@ -8,7 +8,7 @@ use crate::auswahl::{AuswahlId, Entscheidung, FotoId};
 use crate::befehl::{Auftrag, Befehl, Hinweis, Welche};
 use crate::einstellungen::{DiaBilder, DiaReihenfolge};
 use crate::verlauf::{Schritt, setzen};
-use crate::zustand::{Ansicht, Export, Filter, zufall};
+use crate::zustand::{Ansicht, Export, Filter, Nachbearbeitung, zufall};
 
 impl Lauf<'_> {
     pub(super) fn befehl_ansehen(&mut self, befehl: Befehl) {
@@ -55,11 +55,15 @@ impl Lauf<'_> {
                 }
             }
             Befehl::Nachbearbeiten(foto, werkzeug) => {
-                if self.zum_blaettern().contains(&foto) {
+                if self.zum_blaettern().contains(&foto) && self.z.foto(&foto).is_some() {
                     let gross = self.z.ansehen.gross.take();
                     self.diashow_beenden();
                     self.z.vollansicht = gross.is_some();
-                    self.z.aus_gross = gross.filter(|g| *g == foto);
+                    self.z.nachbearbeitung = Some(Nachbearbeitung {
+                        foto: foto.clone(),
+                        vorher: self.z.aktuell().cloned(),
+                        aus_gross: gross.as_ref() == Some(&foto),
+                    });
                     self.z.ansicht = Ansicht::Aussuchen;
                     self.zeigen(Some(foto));
                     self.z.werkzeug = Some(werkzeug);
@@ -122,8 +126,9 @@ impl Lauf<'_> {
             return Vec::new();
         };
         if ansehen.diashow {
-            // Ein Laufwerk kann mittendrin fehlen
-            let da: HashSet<_> = self.z.fotos(a).into_iter().map(|f| &f.id).collect();
+            // Ein Laufwerk kann mittendrin fehlen. Auch dann geht es von diesem Bild aus weiter.
+            let da = self.z.fotos(a).into_iter().map(|f| &f.id);
+            let da: HashSet<_> = da.chain(&ansehen.gross).collect();
             let fotos = ansehen.reihe.iter().filter(|f| da.contains(f));
             return fotos.cloned().collect();
         }
@@ -250,6 +255,7 @@ impl Lauf<'_> {
         });
         self.markierung_aufheben();
         self.z.ansehen.gross.take_if(|g| fotos.contains(g));
+        self.z.angewaehlt.take_if(|f| fotos.contains(f));
         self.hinweis(Hinweis::Entfernt(fotos.len()));
     }
 

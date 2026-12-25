@@ -60,6 +60,8 @@ impl Lauf<'_> {
                         a.phase = Phase::Aussuchen;
                     }
                 });
+                // Angewählt war es für den Durchgang, der damit vielleicht endet
+                self.z.angewaehlt = None;
             }
             Befehl::ZielordnerSuchen => self.auftrag(Auftrag::ZielordnerSuchen),
             Befehl::ZielordnerSetzen(ort) => self.auswahl_und_bilder(|a| a.ablage.ort = ort),

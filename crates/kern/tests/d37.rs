@@ -522,3 +522,152 @@ fn spaeter_vorschlag_nimmt_niemandem_den_eigenen_ausschnitt() {
         }
     }
 }
+
+/// Drei Fotos, alle behalten, in „Nacheinander“ auch alle zugeschnitten.
+fn alles_fertig(ablauf: Ablauf) -> Test {
+    let mut t = Test::neu(vec![]);
+    t.los(Befehl::NeueAuswahl);
+    t.ordner(MEER, fotos(MEER, 3), true);
+    t.los(Befehl::AblaufSetzen(ablauf));
+    t.los(Befehl::Starten);
+    let durchgaenge = if ablauf == Ablauf::Nacheinander { 2 } else { 1 };
+    for nr in 0..durchgaenge {
+        if nr == 1 {
+            t.los(Befehl::ZweiterDurchgang);
+        }
+        for _ in 0..3 {
+            t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        }
+    }
+    assert_eq!(t.z.aktuell(), None);
+    t
+}
+
+/// Beim Wechsel zum Aussuchen liegt nie ein Foto da, das im laufenden Durchgang schon fertig ist.
+#[test]
+fn zurueck_beim_aussuchen_liegt_ein_offenes_foto_oder_die_schlussseite() {
+    let id = |nr| foto(MEER, nr).id;
+    // Aus der Kontrolle heraus bearbeitet, auch aus der Übersicht und ohne Umweg über Esc
+    for ablauf in [Ablauf::Zusammen, Ablauf::Nacheinander] {
+        for gross in [true, false] {
+            for ueber in [Ansicht::Ansehen, Ansicht::Ordner, Ansicht::Start] {
+                let mut t = alles_fertig(ablauf);
+                let auswahl = t.z.aktiv().unwrap().id.clone();
+                t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+                if gross {
+                    t.los(Befehl::GrossZeigen(id(0)));
+                }
+                t.los(Befehl::Nachbearbeiten(id(0), Werkzeug::Zuschnitt));
+                assert_eq!(t.z.aktuell(), Some(&id(0)));
+                t.los(Befehl::AnsichtOeffnen(ueber));
+                t.los(if ueber == Ansicht::Start {
+                    Befehl::Weitermachen(auswahl)
+                } else {
+                    Befehl::AnsichtOeffnen(Ansicht::Aussuchen)
+                });
+                assert_eq!(t.z.ansicht, Ansicht::Aussuchen);
+                assert_eq!(t.z.aktuell(), None, "{ablauf:?}, {gross}, {ueber:?}");
+            }
+        }
+    }
+
+    // Im zweiten Durchgang zählt ein entferntes Bild nicht mehr, auch kein eigens angewähltes
+    for angewaehlt in [false, true] {
+        let mut t = Test::nacheinander();
+        for _ in 0..4 {
+            t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        }
+        t.los(Befehl::ZweiterDurchgang);
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+        if angewaehlt {
+            t.los(Befehl::FotoZeigen(id(2)));
+            t.los(Befehl::FotoZeigen(id(1)));
+        }
+        assert_eq!(t.z.aktuell(), Some(&id(1)));
+        t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+        t.los(Befehl::BildEntfernen(id(1)));
+        t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+        assert_eq!(t.z.aktuell(), Some(&id(2)));
+        assert_eq!(t.z.werkzeug, ZUSCHNITT);
+    }
+
+    // Mitten im zweiten Durchgang auf „In einem Durchgang“ umgestellt
+    let mut t = Test::nacheinander();
+    for _ in 0..4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.los(Befehl::ZweiterDurchgang);
+    t.los(Befehl::FotoZeigen(id(2)));
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ordner));
+    t.los(Befehl::AblaufSetzen(Ablauf::Zusammen));
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    assert_eq!((t.z.aktuell(), t.z.werkzeug), (None, None));
+}
+
+/// Wer ein entschiedenes Foto zurückholt oder anwählt, findet es nach einem Umweg wieder.
+#[test]
+fn zurueckgeholtes_und_angewaehltes_bleibt_liegen() {
+    let id = |nr| foto(MEER, nr).id;
+    let umweg = |t: &mut Test| {
+        let hier = t.z.aktuell().cloned();
+        for ansicht in [Ansicht::Ansehen, Ansicht::Ordner] {
+            t.los(Befehl::AnsichtOeffnen(ansicht));
+            t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+            assert_eq!(t.z.aktuell(), hier.as_ref());
+        }
+    };
+    let mut t = Test::nacheinander();
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    t.los(Befehl::FotoZeigen(id(0)));
+    umweg(&mut t);
+    // Auch nach dem Nachbearbeiten eines anderen
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+    t.los(Befehl::GrossZeigen(id(1)));
+    t.los(Befehl::Nachbearbeiten(id(1), Werkzeug::Text));
+    t.los(Befehl::Schliessen);
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    assert_eq!(t.z.aktuell(), Some(&id(0)));
+
+    // Aus Ja wird Nein, Rückgängig zeigt das Foto wieder mit seinem Ja
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    assert_eq!(t.z.aktuell(), Some(&id(2)));
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.z.aktuell(), Some(&id(0)));
+    umweg(&mut t);
+    // Entschieden geht es wie immer mit dem nächsten offenen weiter
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    assert_eq!(t.z.aktuell(), Some(&id(2)));
+    umweg(&mut t);
+}
+
+/// Ein zweites Ja im ersten Durchgang nimmt nicht den fertigen Zuschnitt zurück.
+#[test]
+fn zweites_ja_macht_den_zuschnitt_nicht_wieder_offen() {
+    let mut t = Test::nacheinander();
+    for _ in 0..4 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.los(Befehl::ZweiterDurchgang);
+    for _ in 0..2 {
+        t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    }
+    t.los(Befehl::ZweiterDurchgangBeenden);
+    let offen = |t: &Test| noch_zuzuschneiden(&t.z, t.z.aktiv().unwrap());
+    let bild = foto(MEER, 0).id;
+    assert_eq!(offen(&t), 2);
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+    t.los(Befehl::Nachbearbeiten(bild.clone(), Werkzeug::Zuschnitt));
+    t.los(Befehl::ZoomMal(1.2));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    assert_eq!(offen(&t), 2);
+    // Ein Nein verwirft ihn, Rückgängig bringt ihn wieder
+    t.los(Befehl::FotoZeigen(bild.clone()));
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    t.los(Befehl::FotoZeigen(bild));
+    t.los(Befehl::Entscheiden(Entscheidung::Ja));
+    assert_eq!(offen(&t), 3);
+    t.los(Befehl::Rueckgaengig);
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(offen(&t), 2);
+}

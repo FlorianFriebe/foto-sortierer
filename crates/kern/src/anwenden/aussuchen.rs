@@ -23,7 +23,7 @@ impl Lauf<'_> {
                     .is_some_and(|a| self.z.fotos(a).iter().any(|f| f.id == foto));
                 if bekannt && self.z.aktuell() != Some(&foto) {
                     self.z.vergleich = None;
-                    self.zeigen(Some(foto));
+                    self.anwaehlen(foto);
                 }
             }
             Befehl::VorschauFotoZeigen(foto) => self.vorschau_foto_zeigen(foto),
@@ -130,7 +130,10 @@ impl Lauf<'_> {
         let mut phase = Phase::Aussuchen;
         self.auswahl_und_bilder(|a| {
             phase = a.phase;
-            let zugeschnitten = phase == Phase::Zuschneiden && entscheidung == Entscheidung::Ja;
+            // Noch ein Ja im ersten Durchgang lässt einen fertigen Zuschnitt fertig
+            let fertig = a.fotos.get(&foto).is_some_and(|f| f.zugeschnitten);
+            let zugeschnitten =
+                entscheidung == Entscheidung::Ja && (phase == Phase::Zuschneiden || fertig);
             let vorher = setzen(a, &foto, Some(entscheidung), zugeschnitten);
             a.verlauf.push(Schritt::Entschieden { vorher, phase });
         });
@@ -244,7 +247,7 @@ impl Lauf<'_> {
             (Ansicht::Aussuchen, Some(foto)) if self.dabei(&foto) == Dabei::Nein => {
                 self.foto_pruefen();
             }
-            (Ansicht::Aussuchen, Some(foto)) => self.zeigen(Some(foto)),
+            (Ansicht::Aussuchen, Some(foto)) => self.anwaehlen(foto),
             (Ansicht::Aussuchen, None) => {
                 if let Some(foto) = self.aktuell() {
                     self.auftrag(Auftrag::Vorschau(foto));
@@ -259,6 +262,12 @@ impl Lauf<'_> {
                 });
             }
         }
+    }
+
+    /// Zeigt ein Foto, das jemand genau so haben will. Es bleibt liegen, auch nach einem Umweg.
+    fn anwaehlen(&mut self, foto: FotoId) {
+        self.z.angewaehlt = Some(foto.clone());
+        self.zeigen(Some(foto));
     }
 
     pub(super) fn zu_ordner(&mut self, pfad: &str) {
@@ -278,8 +287,8 @@ impl Lauf<'_> {
             .find(|id| ist_offen(a, id))
             .or(fotos.first())
             .cloned();
-        if ziel.is_some() && ziel.as_ref() != self.z.aktuell() {
-            self.zeigen(ziel);
+        if let Some(ziel) = ziel.filter(|f| Some(f) != self.z.aktuell()) {
+            self.anwaehlen(ziel);
         }
     }
 }
