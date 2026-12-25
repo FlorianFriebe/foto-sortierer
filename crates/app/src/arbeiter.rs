@@ -31,6 +31,7 @@ use bild::laden::{Foto, Ladefehler};
 use kern::anwenden;
 use kern::auswahl::{Auswahl, AuswahlId, Baustein, Entscheidung, FotoId};
 use kern::befehl::{Auftrag, Befehl, Meldung};
+use kern::kontrolle::Gesicht;
 use kern::umzug::Zielkennungen;
 use kern::zustand::{Ansicht, FotoInfo, Vorschlag, Zeit, Zustand, ist_offen};
 
@@ -89,6 +90,7 @@ enum Ergebnis {
     },
     Abdruck(FotoId, Option<u64>),
     Schaerfe(FotoId, Option<f32>),
+    Gesichter(FotoId, Vec<Gesicht>),
     Vorschaubild {
         foto: FotoId,
         bild: Result<Vorschau, Ladefehler>,
@@ -153,6 +155,8 @@ pub struct Arbeiter {
     vorschaubilder: HashMap<FotoId, Gemerktes>,
     zaehler: u64,
     aehnlich: Aehnlich,
+    /// Gesichter in behaltenen Fotos, `None`: wird noch gesucht
+    gesichter: HashMap<FotoId, Option<Vec<Gesicht>>>,
     zwischen: Arc<Zwischen>,
     /// Fertig ausgewertete Ordner mit den Fotos, deren Angaben sich lesen ließen
     ausgewertet: HashMap<String, HashSet<FotoId>>,
@@ -275,6 +279,7 @@ impl Arbeiter {
             vorschaubilder: HashMap::new(),
             zaehler: 0,
             aehnlich,
+            gesichter: HashMap::new(),
             zwischen,
             ausgewertet: HashMap::new(),
             neueste: Neueste::default(),
@@ -423,6 +428,29 @@ impl Arbeiter {
     /// Ordner (S23). Geht alle behaltenen durch, also nicht für viele Fotos auf einmal fragen.
     pub fn schon_behalten(&self, z: &Zustand, foto: &FotoId) -> Option<FotoId> {
         self.aehnlich.schon_behalten(z, foto)
+    }
+
+    /// Gesichter für die letzte Kontrolle (N13). `None`: noch nicht gesucht.
+    pub fn gesichter(&self, foto: &FotoId) -> Option<&[Gesicht]> {
+        self.gesichter.get(foto)?.as_deref()
+    }
+
+    pub fn gesichter_gefragt(&self, foto: &FotoId) -> bool {
+        self.gesichter.contains_key(foto)
+    }
+
+    /// Sucht nebenbei nach Gesichtern, in jedem Foto nur einmal.
+    pub fn gesichter_suchen<'a>(&mut self, fotos: impl IntoIterator<Item = &'a FotoInfo>) {
+        let mut arbeiten = Vec::new();
+        for info in fotos {
+            if !self.gesichter_gefragt(&info.id) {
+                self.gesichter.insert(info.id.clone(), None);
+                arbeiten.push(Arbeit::Gesichter(info.clone()));
+            }
+        }
+        if !arbeiten.is_empty() {
+            self.schlange.merkmale(arbeiten, true);
+        }
     }
 
     /// Entstehen im Zielordner dieser Auswahl noch Bilder? Was davon fertig ist, steht erst nach dem
@@ -791,6 +819,7 @@ impl Arbeiter {
             && z.ansicht != Ansicht::Ordner
         {
             let reihe: Vec<_> = match z.ansicht {
+                Ansicht::Ansehen if z.ansehen.diashow => z.ansehen.reihe.clone(),
                 Ansicht::Ansehen => z.gezeigte(a),
                 _ => z.fotos(a).into_iter().map(|f| f.id.clone()).collect(),
             };
@@ -999,6 +1028,10 @@ impl Arbeiter {
             }
             Ergebnis::Schaerfe(foto, schaerfe) => {
                 self.aehnlich.schaerfe(foto, schaerfe);
+                Vec::new()
+            }
+            Ergebnis::Gesichter(foto, gesichter) => {
+                self.gesichter.insert(foto, Some(gesichter));
                 Vec::new()
             }
             // Inzwischen neu gelesen, die nächste Auswertung kommt noch.

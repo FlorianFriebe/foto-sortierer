@@ -1,12 +1,14 @@
 //! Fertige Bilder ansehen.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::{Lauf, blaettern};
 use crate::auswahl::{AuswahlId, Entscheidung, FotoId};
-use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::befehl::{Auftrag, Befehl, Hinweis, Welche};
+use crate::einstellungen::{DiaBilder, DiaReihenfolge};
 use crate::verlauf::{Schritt, setzen};
-use crate::zustand::{Ansicht, Export};
+use crate::zustand::{Ansicht, Export, Filter, Nachbearbeitung, zufall};
 
 impl Lauf<'_> {
     pub(super) fn befehl_ansehen(&mut self, befehl: Befehl) {
@@ -42,36 +44,38 @@ impl Lauf<'_> {
                 self.z.ansehen.markiert = self.gezeigte().into_iter().collect()
             }
             Befehl::MarkierungAufheben => self.markierung_aufheben(),
-            Befehl::GrossZeigen(foto) => {
-                if self.gezeigte().contains(&foto) {
-                    self.auftrag(Auftrag::Laden(foto.clone()));
-                    self.z.ansehen.gross = Some(foto);
-                }
-            }
+            Befehl::GrossZeigen(foto) => self.gross_zeigen(foto),
             Befehl::GrossBlaettern(schritt) => {
-                let foto = blaettern(&self.gezeigte(), self.z.ansehen.gross.as_ref(), schritt);
+                let fotos = self.zum_blaettern();
                 if self.z.ansehen.gross.is_some()
-                    && let Some(foto) = foto
+                    && let Some(foto) = blaettern(&fotos, self.z.ansehen.gross.as_ref(), schritt)
                 {
                     self.auftrag(Auftrag::Laden(foto.clone()));
                     self.z.ansehen.gross = Some(foto);
                 }
             }
             Befehl::Nachbearbeiten(foto, werkzeug) => {
-                if self.gezeigte().contains(&foto) {
-                    self.z.vollansicht = self.z.ansehen.gross.take().is_some();
+                if self.zum_blaettern().contains(&foto) && self.z.foto(&foto).is_some() {
+                    let gross = self.z.ansehen.gross.take();
+                    self.diashow_beenden();
+                    self.z.vollansicht = gross.is_some();
+                    self.z.nachbearbeitung = Some(Nachbearbeitung {
+                        foto: foto.clone(),
+                        vorher: self.z.aktuell().cloned(),
+                        aus_gross: gross.as_ref() == Some(&foto),
+                    });
                     self.z.ansicht = Ansicht::Aussuchen;
                     self.zeigen(Some(foto));
                     self.z.werkzeug = Some(werkzeug);
                 }
             }
             Befehl::BildEntfernen(foto) => self.bilder_entfernen(vec![foto]),
-            Befehl::BilderEntfernen => {
-                let fotos = self.markierte_oder_alle();
+            Befehl::BilderEntfernen(welche) => {
+                let fotos = self.gemeinte(welche);
                 self.bilder_entfernen(fotos);
             }
-            Befehl::Exportieren => {
-                let fotos = self.markierte_oder_alle();
+            Befehl::Exportieren(welche) => {
+                let fotos = self.gemeinte(welche);
                 self.exportieren(fotos);
             }
             Befehl::ExportierenNach {
@@ -88,18 +92,13 @@ impl Lauf<'_> {
                     self.auftrag(Auftrag::ExportAbbrechen);
                 }
             }
-            Befehl::Diashow(an) => {
-                if an {
-                    let fotos = self.markierte_oder_alle();
-                    let Some(erstes) = fotos.first() else {
-                        return self.hinweis(Hinweis::KeineFotos);
-                    };
-                    self.auftrag(Auftrag::Laden(erstes.clone()));
-                    self.z.ansehen.gross = Some(erstes.clone());
-                } else {
-                    self.z.ansehen.gross = None;
-                }
-                self.z.ansehen.diashow = an;
+            Befehl::Diashow(true) => self.diashow_beginnen(),
+            Befehl::Diashow(false) => {
+                self.z.ansehen.gross = None;
+                self.diashow_beenden();
+            }
+            Befehl::DiashowAnhalten(an) => {
+                self.z.ansehen.angehalten = an && self.z.ansehen.diashow;
             }
             Befehl::ZielordnerOeffnen => {
                 if let Some(a) = self.z.aktiv() {
@@ -111,17 +110,127 @@ impl Lauf<'_> {
         }
     }
 
+    /// Auch ein Bild, das der Filter nicht zeigt: Vielleicht liegt es erst seit eben hochkant.
+    pub(super) fn gross_zeigen(&mut self, foto: FotoId) {
+        let ja = self.z.aktiv().and_then(|a| a.entscheidung(&foto)) == Some(Entscheidung::Ja);
+        if ja && self.z.foto(&foto).is_some() {
+            self.auftrag(Auftrag::Laden(foto.clone()));
+            self.z.ansehen.gross = Some(foto);
+        }
+    }
+
+    /// Das große Bild gehört immer dazu, auch wenn der Filter es nach dem Drehen nicht mehr zeigt.
+    fn zum_blaettern(&self) -> Vec<FotoId> {
+        let ansehen = &self.z.ansehen;
+        let Some(a) = self.z.aktiv() else {
+            return Vec::new();
+        };
+        if ansehen.diashow {
+            // Ein Laufwerk kann mittendrin fehlen. Auch dann geht es von diesem Bild aus weiter.
+            let da = self.z.fotos(a).into_iter().map(|f| &f.id);
+            let da: HashSet<_> = da.chain(&ansehen.gross).collect();
+            let fotos = ansehen.reihe.iter().filter(|f| da.contains(f));
+            return fotos.cloned().collect();
+        }
+        let mut fotos = self.z.gezeigte(a);
+        if let Some(gross) = &ansehen.gross
+            && !fotos.contains(gross)
+        {
+            let alle = self.z.fertige(a, Filter::Alle);
+            let davor = alle.iter().take_while(|f| f.id != *gross);
+            let gezeigt: HashSet<_> = fotos.iter().collect();
+            let stelle = davor.filter(|f| gezeigt.contains(&f.id)).count();
+            fotos.insert(stelle, gross.clone());
+        }
+        fotos
+    }
+
+    fn diashow_beginnen(&mut self) {
+        let dia = self.z.einstellungen.bedienung.diashow.clone();
+        let Some(a) = self.z.aktiv() else {
+            return;
+        };
+        let ansehen = &self.z.ansehen;
+        let markierte = self.gemeinte(if ansehen.markiert.is_empty() {
+            Welche::Alle
+        } else {
+            Welche::Markierte
+        });
+        let filter = match dia.bilder {
+            _ if markierte.iter().any(|f| ansehen.markiert.contains(f)) => Filter::Alle,
+            DiaBilder::Alle => Filter::Alle,
+            DiaBilder::Quer => Filter::Quer,
+            DiaBilder::Hochkant => Filter::Hochkant,
+        };
+        let dabei: HashSet<_> = markierte.iter().chain(&ansehen.gross).collect();
+        let mut fotos = self.z.fertige(a, filter);
+        fotos.retain(|f| dabei.contains(&f.id));
+        fotos.sort_by_key(|f| f.zeit);
+        let mut reihe: Vec<_> = fotos.into_iter().map(|f| f.id.clone()).collect();
+        if dia.reihenfolge == DiaReihenfolge::Zufall {
+            mischen(&mut reihe, zufall());
+        }
+        let hier = ansehen.gross.as_ref().filter(|g| reihe.contains(g));
+        let Some(erstes) = hier.or(reihe.first()).cloned() else {
+            return self.hinweis(Hinweis::DiashowLeer);
+        };
+        self.auftrag(Auftrag::Laden(erstes.clone()));
+        let vollbild_an = dia.vollbild && !self.z.vollbild;
+        let ansehen = &mut self.z.ansehen;
+        ansehen.gross = Some(erstes);
+        ansehen.diashow = true;
+        ansehen.angehalten = false;
+        ansehen.reihe = reihe;
+        ansehen.vollbild_an = vollbild_an;
+        if vollbild_an {
+            self.vollbild(true);
+        }
+    }
+
+    /// Das große Bild bleibt, wie es ist.
+    pub(super) fn diashow_beenden(&mut self) {
+        let ansehen = &mut self.z.ansehen;
+        ansehen.diashow = false;
+        ansehen.angehalten = false;
+        ansehen.reihe.clear();
+        if std::mem::take(&mut ansehen.vollbild_an) {
+            self.vollbild(false);
+        }
+    }
+
+    fn vollbild(&mut self, an: bool) {
+        self.z.vollbild = an;
+        self.auftrag(Auftrag::Vollbild(an));
+    }
+
     pub(super) fn gezeigte(&self) -> Vec<FotoId> {
         self.z.aktiv().map_or(Vec::new(), |a| self.z.gezeigte(a))
     }
 
-    pub(super) fn markierte_oder_alle(&self) -> Vec<FotoId> {
+    /// Leer, wenn der Knopf etwas anderes sagte, als inzwischen gilt. Eine Markierung, die es nicht
+    /// mehr gibt, wird nie zu „alle“.
+    fn gemeinte(&self, welche: Welche) -> Vec<FotoId> {
         let mut fotos = self.gezeigte();
         let markiert = &self.z.ansehen.markiert;
-        if fotos.iter().any(|f| markiert.contains(f)) {
-            fotos.retain(|f| markiert.contains(f));
+        match welche {
+            Welche::Markierte => fotos.retain(|f| markiert.contains(f)),
+            Welche::Alle if markiert.is_empty() => {}
+            Welche::Alle => fotos.clear(),
         }
         fotos
+    }
+
+    /// Läuft nach jedem Befehl: Markiert ist nur, was auch zu sehen ist. Ein Bild kann durch
+    /// Drehen, Beheben oder Neueinlesen aus der Anzeige fallen.
+    pub(super) fn markierung_nachfuehren(&mut self) {
+        let ansehen = &self.z.ansehen;
+        if ansehen.markiert.is_empty() && ansehen.anker.is_none() {
+            return;
+        }
+        let gezeigte: HashSet<_> = self.gezeigte().into_iter().collect();
+        let ansehen = &mut self.z.ansehen;
+        ansehen.markiert.retain(|f| gezeigte.contains(f));
+        ansehen.anker.take_if(|f| !gezeigte.contains(f));
     }
 
     pub(super) fn markierung_aufheben(&mut self) {
@@ -146,6 +255,7 @@ impl Lauf<'_> {
         });
         self.markierung_aufheben();
         self.z.ansehen.gross.take_if(|g| fotos.contains(g));
+        self.z.angewaehlt.take_if(|f| fotos.contains(f));
         self.hinweis(Hinweis::Entfernt(fotos.len()));
     }
 
@@ -212,5 +322,15 @@ impl Lauf<'_> {
                 abgebrochen,
             },
         });
+    }
+}
+
+fn mischen(fotos: &mut [FotoId], keim: u64) {
+    let mut zahl = keim | 1;
+    for i in (1..fotos.len()).rev() {
+        zahl ^= zahl << 13;
+        zahl ^= zahl >> 7;
+        zahl ^= zahl << 17;
+        fotos.swap(i, (zahl % (i as u64 + 1)) as usize);
     }
 }

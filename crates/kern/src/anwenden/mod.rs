@@ -20,7 +20,9 @@ mod zuschnitt;
 
 use crate::auswahl::{Auswahl, AuswahlId, Baustein, Bearbeitung, Entscheidung, FotoId, FotoStand};
 use crate::befehl::{Auftrag, Befehl, Hinweis, Meldung};
-use crate::zustand::{Ansehen, Ansicht, Dabei, Werkzeug, Zeit, Zustand, ist_offen};
+use crate::zustand::{
+    Ansehen, Ansicht, Dabei, Nachbearbeitung, Werkzeug, Zeit, Zustand, ist_offen,
+};
 
 /// Längere Pausen zählen nicht zur Dauer des Aussuchens.
 const PAUSE_MS: u64 = 60_000;
@@ -29,8 +31,9 @@ const PAUSE_MS: u64 = 60_000;
 pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     let vergangen = jetzt.ms.saturating_sub(z.jetzt.ms);
     z.jetzt = jetzt;
+    // Auf der Schlussseite ist die Arbeit getan, dort steht die Dauer.
     if z.ansicht == Ansicht::Aussuchen
-        && let Some(auswahl) = z.aktiv_mut()
+        && let Some(auswahl) = z.aktiv_mut().filter(|a| a.aktuell.is_some())
     {
         auswahl.dauer_ms += vergangen.min(PAUSE_MS);
     }
@@ -43,6 +46,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     };
     let echt = !nur_buchfuehrung(lauf.z, &befehl);
     lauf.ausfuehren(befehl);
+    lauf.markierung_nachfuehren();
     // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
     if let Some(id) = ausgesucht
         && lauf.z.ansicht != Ansicht::Aussuchen
@@ -220,11 +224,17 @@ impl Lauf<'_> {
 
     /// Zeigt ein Foto und lädt gleich das nächste mit.
     fn zeigen(&mut self, foto: Option<FotoId>) {
+        let anderes = |n: &mut Nachbearbeitung| Some(&n.foto) != foto.as_ref();
+        self.z.nachbearbeitung.take_if(anderes);
         self.z.original = false;
         self.z.horizont = false;
+        let foto = foto.or_else(|| self.neue_fotos_aussuchen());
         self.auswahl(|a| a.aktuell = foto.clone());
         match foto {
-            Some(foto) => self.laden(foto),
+            Some(foto) => {
+                self.laden(foto);
+                self.zuschnitt_bereitlegen();
+            }
             None => {
                 self.z.werkzeug = None;
                 self.z.vollansicht = false;
@@ -251,6 +261,9 @@ impl Lauf<'_> {
         if self.aktuell().is_none() || self.z.ansicht != Ansicht::Aussuchen {
             return;
         }
+        if werkzeug.is_none() && self.z.werkzeug.is_some() && self.aus_gross() {
+            return self.ansicht(Ansicht::Ansehen);
+        }
         self.z.werkzeug = werkzeug;
         self.z.original = false;
         self.z.horizont = false;
@@ -274,6 +287,8 @@ impl Lauf<'_> {
 
     /// Schließt alles, was nur zu einer Ansicht gehört.
     fn ansicht_leeren(&mut self) {
+        self.diashow_beenden();
+        self.z.nachbearbeitung = None;
         self.z.vergleich = None;
         self.z.werkzeug = None;
         self.z.horizont = false;
@@ -285,7 +300,28 @@ impl Lauf<'_> {
         };
     }
 
-    /// Zeigt das gemerkte Foto, wenn dort noch etwas zu entscheiden ist, sonst das erste offene.
+    fn aus_gross(&self) -> bool {
+        let nachbearbeitung = self.z.nachbearbeitung.as_ref();
+        nachbearbeitung.is_some_and(|n| n.aus_gross)
+    }
+
+    /// Nach dem Nachbearbeiten liegt beim Aussuchen wieder da, was vorher da lag. Sonst nähme das
+    /// nächste Nein das bearbeitete Bild aus den fertigen. Liefert es, wenn es aus der großen
+    /// Ansicht kam.
+    fn nachbearbeitung_beenden(&mut self) -> Option<FotoId> {
+        let n = self.z.nachbearbeitung.take()?;
+        self.auswahl(|a| a.aktuell = n.vorher);
+        n.aus_gross.then_some(n.foto)
+    }
+
+    /// Darf das gemerkte Foto liegen bleiben? Im laufenden Durchgang Fertiges nur, wenn es jemand
+    /// eigens zurückgeholt oder angewählt hat.
+    fn bleibt_liegen(&self, auswahl: &Auswahl, foto: &FotoId) -> bool {
+        ist_offen(auswahl, foto) || self.z.angewaehlt.as_ref() == Some(foto)
+    }
+
+    /// Die eine Regel für jeden Weg zum Aussuchen: das gemerkte Foto, wenn es liegen bleiben darf,
+    /// sonst das nächste offene danach, sonst die Schlussseite.
     fn foto_pruefen(&mut self) {
         let Some(auswahl) = self.z.aktiv() else {
             return;
@@ -293,7 +329,7 @@ impl Lauf<'_> {
         let gemerkt = auswahl.aktuell.as_ref();
         let raus = gemerkt.is_some_and(|id| self.z.dabei(auswahl, id) == Dabei::Nein);
         if !raus {
-            if let Some(id) = gemerkt.filter(|id| ist_offen(auswahl, id)) {
+            if let Some(id) = gemerkt.filter(|id| self.bleibt_liegen(auswahl, id)) {
                 // Fehlt es, lädt sein Ordner noch oder ist nicht erreichbar (S12).
                 if self.z.foto(id).is_some() {
                     self.zeigen(Some(id.clone()));
@@ -305,7 +341,7 @@ impl Lauf<'_> {
                 return;
             }
         }
-        let foto = self.erstes_offenes();
+        let foto = self.z.naechstes(auswahl, gemerkt);
         self.zeigen(foto);
     }
 
@@ -332,7 +368,8 @@ impl Lauf<'_> {
             Some(_) if !war_da && self.aktuelles_da() => self.foto_pruefen(),
             Some(_) => {}
             None => {
-                if let Some(foto) = self.erstes_offenes() {
+                let foto = self.erstes_offenes();
+                if let Some(foto) = foto.or_else(|| self.neue_fotos_aussuchen()) {
                     self.zeigen(Some(foto));
                 }
             }
@@ -358,12 +395,26 @@ impl Lauf<'_> {
         if self.z.ansicht == Ansicht::Aussuchen {
             self.auswahl_und_bilder(|_| {});
         }
+        let zurueck = self.nachbearbeitung_beenden();
+        let zurueck = zurueck.filter(|_| ansicht == Ansicht::Ansehen);
+        let filter = self.z.ansehen.filter;
         self.ansicht_leeren();
         self.z.ansicht = ansicht;
+        if let Some(foto) = zurueck {
+            self.z.ansehen.filter = filter;
+            self.gross_zeigen(foto);
+        }
         if ansicht == Ansicht::Aussuchen {
-            match self.aktuell() {
-                Some(foto) if self.dabei(&foto) != Dabei::Nein => self.laden(foto),
-                _ => self.foto_pruefen(),
+            let bleibt = |f: &FotoId| {
+                let auswahl = self.z.aktiv();
+                self.dabei(f) != Dabei::Nein && auswahl.is_some_and(|a| self.bleibt_liegen(a, f))
+            };
+            match self.aktuell().filter(bleibt) {
+                Some(foto) => {
+                    self.laden(foto);
+                    self.zuschnitt_bereitlegen();
+                }
+                None => self.foto_pruefen(),
             }
         }
     }
@@ -372,10 +423,11 @@ impl Lauf<'_> {
         // im zweiten Durchgang gehört der Zuschnitt dazu, Esc beendet dort den Durchgang
         let zuschneiden =
             self.im_zweiten_durchgang() && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
+        let zuschneiden = zuschneiden && !self.aus_gross();
         if self.z.einstellungen_offen.take().is_some() {
         } else if self.z.ansehen.gross.is_some() {
             self.z.ansehen.gross = None;
-            self.z.ansehen.diashow = false;
+            self.diashow_beenden();
         } else if let Some(v) = &mut self.z.vergleich {
             if v.gross.take().is_none() {
                 self.z.vergleich = None;
@@ -506,11 +558,12 @@ impl Lauf<'_> {
             | Befehl::GrossBlaettern(..)
             | Befehl::Nachbearbeiten(..)
             | Befehl::BildEntfernen(..)
-            | Befehl::BilderEntfernen
-            | Befehl::Exportieren
+            | Befehl::BilderEntfernen(..)
+            | Befehl::Exportieren(..)
             | Befehl::ExportierenNach { .. }
             | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)
+            | Befehl::DiashowAnhalten(..)
             | Befehl::ZielordnerOeffnen => self.befehl_ansehen(befehl),
             Befehl::EinstellungenOeffnen(..)
             | Befehl::EinstellungenSetzen(..)

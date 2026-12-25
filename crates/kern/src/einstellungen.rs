@@ -144,13 +144,23 @@ pub enum DiaReihenfolge {
     Zufall,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiaBilder {
+    #[default]
+    Alle,
+    Quer,
+    Hochkant,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Diashow {
-    /// Sekunden je Bild, 1 bis 60
+    /// Sekunden je Bild, 2 bis 60
     pub dauer: f32,
     pub uebergang: DiaUebergang,
     pub reihenfolge: DiaReihenfolge,
+    /// Sind Bilder markiert, laufen stattdessen genau diese.
+    pub bilder: DiaBilder,
     pub datum: bool,
     pub vollbild: bool,
 }
@@ -158,9 +168,10 @@ pub struct Diashow {
 impl Default for Diashow {
     fn default() -> Self {
         Self {
-            dauer: 5.0,
+            dauer: 8.0,
             uebergang: DiaUebergang::Ueberblenden,
             reihenfolge: DiaReihenfolge::NachDatum,
+            bilder: DiaBilder::Alle,
             datum: false,
             vollbild: true,
         }
@@ -291,7 +302,7 @@ impl Einstellungen {
         a.schriftgroesse = a.schriftgroesse.clamp(80, 140);
         a.vorschau_hoehe = begrenzt(a.vorschau_hoehe, 30.0, 130.0, 44.0);
         let dia = &mut self.bedienung.diashow;
-        dia.dauer = begrenzt(dia.dauer, 1.0, 60.0, 5.0);
+        dia.dauer = begrenzt(dia.dauer, 2.0, 60.0, 8.0);
         self.rahmen.iter_mut().for_each(Rahmen::begrenzen);
         self.formate.retain(|form| form_gueltig(*form));
         self.stile.iter_mut().for_each(|s| s.stil.begrenzen());

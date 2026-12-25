@@ -7,8 +7,9 @@ use egui::{
     epaint::RectShape, pos2, vec2,
 };
 use kern::{
-    auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId},
+    auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, Phase},
     befehl::Befehl,
+    kontrolle::noch_zuzuschneiden,
     verlauf::Schritt,
     zustand::{Ansicht, Zustand},
 };
@@ -71,11 +72,18 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         .filter(|id| auswahl.entscheidung(id) == Some(Entscheidung::Ja))
         .collect();
     let stapel = oberste(auswahl, &behalten);
-    let (landung, freude) = neues(&ctx, auswahl, behalten.len(), stapel.last());
-
     let breit = ctx.content_rect().width() >= ENG;
-    let zahl = behalten.len().to_string();
-    let ziel = auswahl.ziel.map(|ziel| format!("von {ziel}"));
+    // Im zweiten Durchgang zählt er, wie viele davon schon zugeschnitten sind
+    let zweiter = auswahl.phase == Phase::Zuschneiden;
+    let (anzahl, von) = if zweiter {
+        let rest = noch_zuzuschneiden(z, auswahl);
+        (behalten.len() - rest, Some(behalten.len() as u32))
+    } else {
+        (behalten.len(), auswahl.ziel)
+    };
+    let (landung, freude) = neues(&ctx, auswahl, (anzahl, von), stapel.last());
+    let zahl = anzahl.to_string();
+    let ziel = von.map(|ziel| format!("von {ziel}"));
     let gross = Schrift::neu(16.0, Schnitt::Halbfett, farben.text);
     let klein = Schrift::neu(
         if breit { 14.0 } else { 13.0 },
@@ -87,12 +95,13 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         .as_ref()
         .map(|ziel| klein.zeile(ui, &format!(" {ziel}"), f32::INFINITY));
     let text = satz_zahl.size().x + satz_ziel.as_ref().map_or(0.0, |s| s.size().x);
-    let ring = auswahl.ziel.filter(|_| breit);
+    let ring = von.filter(|_| breit);
     let platz_ring = ring.map_or(0.0, |_| LUECKE + RING);
     let breite = LINKS + STAPEL.x + LUECKE + text + platz_ring + RECHTS;
 
     let (_, lage) = ui.allocate_space(vec2(breite, HOEHE));
     let name = match &ziel {
+        Some(ziel) if zweiter => format!("{zahl} {ziel} zugeschnitten, ansehen"),
         Some(ziel) => format!("{zahl} {ziel} behalten, ansehen"),
         None => format!("{zahl} behalten, ansehen"),
     };
@@ -160,10 +169,15 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 pos2(links + text + LUECKE, lage.center().y - RING / 2.0),
                 vec2(RING, RING),
             );
-            let anteil = behalten.len() as f32 / ziel.max(1) as f32;
+            let anteil = anzahl as f32 / ziel.max(1) as f32;
             let mut platz = ui.new_child(UiBuilder::new().max_rect(lage));
             vergroessert(&mut platz, lage.center(), freude, |ui: &mut Ui| {
-                ui.add(Ring::neu("Zielmenge", anteil));
+                let name = if zweiter {
+                    "Zugeschnitten"
+                } else {
+                    "Zielmenge"
+                };
+                ui.add(Ring::neu(name, anteil));
             });
         }
     });
@@ -220,7 +234,12 @@ fn entschiedene(schritt: &Schritt) -> Vec<&FotoId> {
 }
 
 /// Wie groß das oberste Bild und der Ring gerade sind. Beide federn kurz, wenn etwas dazukommt.
-fn neues(ctx: &Context, auswahl: &Auswahl, ja: usize, oben: Option<&FotoId>) -> (f32, f32) {
+fn neues(
+    ctx: &Context,
+    auswahl: &Auswahl,
+    (ja, ziel): (usize, Option<u32>),
+    oben: Option<&FotoId>,
+) -> (f32, f32) {
     let takt = Aussehen::von(ctx).takt;
     let jetzt = ctx.input(|i| i.time);
     let platz = Id::unique("aussuchen::zaehler::merk");
@@ -228,7 +247,7 @@ fn neues(ctx: &Context, auswahl: &Auswahl, ja: usize, oben: Option<&FotoId>) -> 
     let mut merk = Merk {
         auswahl: auswahl.id.clone(),
         ja,
-        ziel: auswahl.ziel,
+        ziel,
         oben: oben.cloned(),
         gelandet: Bewegung::bei(1.0),
         erreicht: None,

@@ -1,9 +1,12 @@
 //! Markierte Bilder: Haken am Bild, Leiste unten und das Menü mit der rechten Maustaste (D38).
 
 use egui::{Align, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use kern::{auswahl::FotoId, befehl::Befehl};
+use kern::{
+    auswahl::FotoId,
+    befehl::{Befehl, Welche},
+};
 
-use super::unten;
+use super::{LEISTE, unten};
 use crate::{
     Aussehen,
     ansicht::Blatt,
@@ -19,7 +22,7 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let farben = Aussehen::von(ui.ctx()).farben;
     let anzahl = blatt.z.ansehen.markiert.len();
     let mitte = ui.max_rect().center().x;
-    unten(ui, "markiert", mitte, |ui| {
+    unten(ui, "markiert", mitte, LEISTE, |ui| {
         let text = format!("{anzahl} markiert");
         let schrift = Schrift::neu(GRUND, Schnitt::Mittel, farben.text);
         let breite = schrift.breite(ui, &text);
@@ -34,13 +37,13 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
             .art(Art::Gross)
             .hinweis("In einen Ordner deiner Wahl kopieren");
         if ui.add(export).clicked() {
-            blatt.befehl(Befehl::Exportieren);
+            blatt.befehl(Befehl::Exportieren(Welche::Markierte));
         }
         let entfernen = Knopf::neu("raus", "Entfernen")
             .symbol(Symbol::Entfernen)
             .hinweis("Nicht mehr behalten");
         if ui.add(entfernen).clicked() {
-            blatt.befehl(Befehl::BilderEntfernen);
+            blatt.befehl(Befehl::BilderEntfernen(Welche::Markierte));
         }
         let aufheben = Knopf::neu("markierung-weg", "Aufheben")
             .taste("Esc")
@@ -89,16 +92,26 @@ pub(super) fn menue(ui: &Ui, blatt: &mut Blatt<'_>, bauteil: &Response, foto: Op
     let z = blatt.z;
     let gezeigte = z.aktiv().map_or(0, |a| z.gezeigte(a).len());
     let markierte = z.ansehen.markiert.len();
-    let welche = match (markierte, gezeigte) {
+    let name = match (markierte, gezeigte) {
         (0, 0 | 1) => "Bild".to_owned(),
         (0, n) => format!("Alle {n}"),
         (1, _) => "Markiertes Bild".to_owned(),
         (n, _) => format!("{n} Markierte"),
     };
-    let (exportieren, entfernen) = (
-        format!("{welche} exportieren"),
-        format!("{welche} entfernen"),
-    );
+    // Sagt es unter der Maus plötzlich etwas anderes, geht es zu. Der Klick galt dem alten Text.
+    let gesagt = bauteil.id.with("ansehen::welche");
+    if gerufen {
+        ui.data_mut(|d| d.insert_temp(gesagt, name.clone()));
+    } else if ui.data(|d| d.get_temp::<String>(gesagt)).as_ref() != Some(&name) {
+        egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(bauteil));
+        return;
+    }
+    let (exportieren, entfernen) = (format!("{name} exportieren"), format!("{name} entfernen"));
+    let welche = if markierte == 0 {
+        Welche::Alle
+    } else {
+        Welche::Markierte
+    };
     let hier = foto.map(|f| z.ansehen.markiert.contains(f));
     let nichts = gezeigte == 0;
     let mut punkte = vec![
@@ -123,8 +136,8 @@ pub(super) fn menue(ui: &Ui, blatt: &mut Blatt<'_>, bauteil: &Response, foto: Op
     match (gewaehlt, foto) {
         (Some(0), Some(foto)) => blatt.befehl(Befehl::Markieren(foto.clone())),
         (Some(1), _) => blatt.befehl(Befehl::AlleMarkieren),
-        (Some(2), _) => blatt.befehl(Befehl::Exportieren),
-        (Some(3), _) => blatt.befehl(Befehl::BilderEntfernen),
+        (Some(2), _) => blatt.befehl(Befehl::Exportieren(welche)),
+        (Some(3), _) => blatt.befehl(Befehl::BilderEntfernen(welche)),
         _ => {}
     }
 }

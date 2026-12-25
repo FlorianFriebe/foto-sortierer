@@ -1,5 +1,6 @@
 //! Jede Handlung als Befehl, dazu Aufträge an die Arbeiter und Meldungen von dort.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::auswahl::{
@@ -7,7 +8,17 @@ use crate::auswahl::{
     Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
+use crate::kontrolle::Grund;
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
+
+/// Für welche Bilder ein Knopf in „Ansehen“ steht. Er sagt es selbst, damit sein Klick auch dann
+/// nichts anderes trifft, wenn sich die Markierung eben geändert hat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Welche {
+    Markierte,
+    /// Alle Gezeigten. Gilt nur, solange nichts markiert ist.
+    Alle,
+}
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
 /// In Klammern steht die Zeile der Funktionsliste.
@@ -103,8 +114,8 @@ pub enum Befehl {
     Rueckgaengig,
     /// Klick in der Vorschauleiste (S18, S19)
     FotoZeigen(FotoId),
-    /// Foto aus der Vorschauleiste kurz groß laden, ohne es auszuwählen (S20). `None` lädt wieder
-    /// das aktuelle Foto und seine Nachfolger.
+    /// Foto kurz groß laden, ohne es auszuwählen oder zu öffnen (S20, S49). `None` lädt wieder das
+    /// aktuelle Foto und seine Nachfolger.
     VorschauFotoZeigen(Option<FotoId>),
     /// Klick in der Ordnerliste (S21)
     ZuOrdnerSpringen(String),
@@ -219,10 +230,10 @@ pub enum Befehl {
     Nachbearbeiten(FotoId, Werkzeug),
     /// (S51)
     BildEntfernen(FotoId),
-    /// Markierte, sonst alle Gezeigten (S51)
-    BilderEntfernen,
-    /// Markierte, sonst alle Gezeigten (S52)
-    Exportieren,
+    /// (S51)
+    BilderEntfernen(Welche),
+    /// (S52)
+    Exportieren(Welche),
     /// Der Ordner dafür ist gewählt. Kopiert werden die fertigen Bilder dieser Fotos.
     ExportierenNach {
         auswahl: AuswahlId,
@@ -231,8 +242,9 @@ pub enum Befehl {
     },
     /// Was schon kopiert ist, bleibt.
     ExportAbbrechen,
-    /// (S53)
+    /// Beginnt in der großen Ansicht mit dem Bild, das dort zu sehen ist (S53).
     Diashow(bool),
+    DiashowAnhalten(bool),
     /// (S54)
     ZielordnerOeffnen,
 
@@ -329,7 +341,8 @@ pub enum Meldung {
         /// steckte ganz in ihm und ist aufgehoben.
         abweichend: bool,
     },
-    BilderMitHinweis(Vec<FotoId>),
+    /// Letzte Kontrolle (N13): alle Bilder mit Hinweis der offenen Auswahl
+    BilderMitHinweis(BTreeMap<FotoId, Vec<Grund>>),
     /// Der Zielordner war noch in Arbeit. `bereit`: Jetzt liegt dort, was entschieden ist.
     ExportWartet {
         bereit: bool,
@@ -440,6 +453,8 @@ pub enum Hinweis {
     OrdnerPasstNicht(String),
     OrdnerAusListe(String),
     KeineFotos,
+    /// Kein fertiges Bild passt zu „Bilder“ in den Einstellungen der Diashow (S53).
+    DiashowLeer,
     /// Kein behaltenes Bild dabei
     NichtsZuExportieren,
     /// Ohne Zielordner beginnt kein Aussuchen, es entstünden keine fertigen Bilder.

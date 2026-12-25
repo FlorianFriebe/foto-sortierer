@@ -12,15 +12,17 @@ use kern::auswahl::Auswahl;
 use kern::befehl::{Auftrag, Befehl, Hinweis};
 use kern::einstellungen::Fenstergroesse;
 use kern::zustand::{Zeit, Zustand};
+use oberflaeche::ansicht::hilfe::{Geraet, geraet_setzen};
 use oberflaeche::bilder::Bilder;
 use oberflaeche::rahmen::Fenster;
 use oberflaeche::schliessen::{Anlass, Antwort};
+use system::wach::Wach;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
-    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, toene::Horcher,
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
+    toene::Horcher,
 };
-use crate::vorerst;
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
 const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
@@ -35,12 +37,15 @@ pub struct Programm {
     bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
+    kontrolle: Kontrolle,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
     /// Befehle aus anderen Fäden
     post: Receiver<Befehl>,
     beginn: Instant,
+    /// Der Bildschirm bleibt an, solange die Diashow läuft (S53).
+    wach: Wach,
     pruefen: bool,
     /// Die Auswahl für einen hineingezogenen Ordner beginnt, sobald er gelesen ist.
     gleich_starten: bool,
@@ -59,6 +64,9 @@ impl Programm {
         let mut fenster = Fenster::neu(system::fenster::animiert());
         fenster.melden(geladen.meldungen.into_iter().map(Hinweis::Fehler).collect());
         oberflaeche::einrichten(ctx, Default::default());
+        if !system::touchpad::vorhanden() {
+            geraet_setzen(ctx, Geraet::Maus);
+        }
         let beginn = Instant::now();
         let (sender, post) = channel();
         let zustand = Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn));
@@ -83,10 +91,12 @@ impl Programm {
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
             gleiches: Gleiches::default(),
+            kontrolle: Kontrolle::default(),
             arbeiter: Some(arbeiter),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
             post,
             beginn,
+            wach: Wach::default(),
             pruefen: std::env::var_os(PRUEFEN).is_some(),
             gleich_starten,
             trotzdem: std::env::var_os(PRUEFEN).is_some(),
@@ -191,13 +201,15 @@ impl Programm {
         if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
-        if let Some(arbeiter) = &self.arbeiter {
+        if let Some(arbeiter) = &mut self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
             auftraege::farben::vorbereiten(&self.zustand, arbeiter, &mut self.bilder);
             let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
             self.gleiches
                 .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
+            let hinweise = self.kontrolle.vorbereiten(ctx, &self.zustand, arbeiter);
+            self.ausfuehren(ctx, hinweise);
         }
     }
 }
@@ -273,9 +285,8 @@ impl eframe::App for Programm {
         let ctx = ui.ctx().clone();
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(befehle);
-        self.fenster.melden(hinweise);
         self.ausfuehren(&ctx, befehle);
+        self.wach.halten(self.zustand.ansehen.diashow);
         if let Some(antwort) = self.fenster.schliessen_antwort() {
             self.beantwortet(&ctx, antwort);
         }

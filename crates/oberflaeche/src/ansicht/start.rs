@@ -13,7 +13,7 @@ use egui::{
     vec2,
 };
 use kern::{
-    auswahl::{Auswahl, AuswahlId, Entscheidung},
+    auswahl::{Auswahl, AuswahlId, Entscheidung, Phase},
     befehl::Befehl,
     zuschnitt,
     zustand::{FotoInfo, OrdnerFehler, Zustand},
@@ -512,9 +512,9 @@ fn auswahl_karte(
 
     let fehlende = fehlende_ordner(z, auswahl);
     let zahlen = z.zahlen(auswahl);
-    let entschieden = zahlen.ja + zahlen.nein;
-    let anteil = if zahlen.gesamt > 0 {
-        entschieden as f32 / zahlen.gesamt as f32
+    let (entschieden, gesamt) = fortschritt(auswahl, zahlen);
+    let anteil = if gesamt > 0 {
+        entschieden as f32 / gesamt as f32
     } else {
         0.0
     };
@@ -956,6 +956,15 @@ fn warnung_hinweis(fehlende: &[(&str, &OrdnerFehler)]) -> String {
         .join("\n")
 }
 
+/// So viel ist im laufenden Durchgang geschafft und so viel gibt es zu tun. Im zweiten zählen nur die
+/// behaltenen Fotos.
+fn fortschritt(auswahl: &Auswahl, zahlen: kern::zustand::Zahlen) -> (usize, usize) {
+    match auswahl.phase {
+        Phase::Aussuchen => (zahlen.ja + zahlen.nein, zahlen.gesamt),
+        Phase::Zuschneiden => (zahlen.ja - zahlen.offen.min(zahlen.ja), zahlen.ja),
+    }
+}
+
 fn zaehler_texte(
     z: &Zustand,
     auswahl: &Auswahl,
@@ -978,11 +987,12 @@ fn zaehler_texte(
             .count()
     };
     let links = if zahlen.gesamt > 0 {
-        format!(
-            "{} von {} entschieden",
-            zahlen.ja + zahlen.nein,
-            zahlen.gesamt
-        )
+        let (fertig, gesamt) = fortschritt(auswahl, zahlen);
+        let was = match auswahl.phase {
+            Phase::Zuschneiden => "zugeschnitten",
+            Phase::Aussuchen => "entschieden",
+        };
+        format!("{fertig} von {gesamt} {was}")
     } else if laedt {
         "Wird geladen …".into()
     } else if hat_fehlende {

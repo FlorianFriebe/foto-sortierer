@@ -164,7 +164,13 @@ pub fn bilder(ctx: &Context) -> Bilder {
             bilder.setzen(ctx, &id, *art, bild.clone());
         }
     }
+    bilder.schaerfstes_setzen(Some(schaerfstes()));
     bilder
+}
+
+/// Das erste der drei fast gleichen Segelfotos.
+pub fn schaerfstes() -> FotoId {
+    foto(2).id
 }
 
 /// Legt ab, wonach die Ansicht beim letzten Zeichnen gefragt hat. `false`, wenn nichts fehlte.

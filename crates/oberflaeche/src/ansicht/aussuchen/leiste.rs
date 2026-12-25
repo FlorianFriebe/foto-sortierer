@@ -13,7 +13,7 @@ use kern::{
 use super::{anpassen, karte, text, zuschnitt};
 use crate::{
     Aussehen,
-    ansicht::{Blatt, an},
+    ansicht::{Blatt, aehnliche::nachklick, an},
     bewegung::{Bewegbar, Kurve, Uebergang, bewegt},
     farben::{Tiefe, flaeche},
     kennung::{Merkmal, melden},
@@ -88,7 +88,12 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 merk.feld(ui, feld, platz, blatt);
             }
             let reihe = jetzt.with_min_y(oben.bottom()).shrink(RAND);
-            knoepfe(ui, reihe, blatt);
+            if nachklick(&ctx) {
+                // Zu sehen wie immer, aber dieser Klick galt noch dem Vergleich
+                knoepfe(ui, reihe, &mut Blatt::neu(z, blatt.bilder, blatt.fluege));
+            } else {
+                knoepfe(ui, reihe, blatt);
+            }
         });
     }
     ctx.data_mut(|d| d.insert_temp(gemerkt(), merk));

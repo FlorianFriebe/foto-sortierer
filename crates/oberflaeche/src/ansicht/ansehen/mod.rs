@@ -19,6 +19,7 @@ use egui::{
 use kern::{
     auswahl::{Auswahl, AuswahlId, FotoId},
     befehl::Befehl,
+    kontrolle::mit_hinweis,
     zustand::{Ansicht, Filter},
 };
 
@@ -35,6 +36,7 @@ use crate::{
     },
 };
 use bild::{Gezeichnet, bild_id};
+use gross::{GROSS, Kurz};
 use seite::Seite;
 
 /// `.inhalt { padding: 76px 32px 104px }`
@@ -51,6 +53,8 @@ const VORAUS: f32 = 270.0;
 const LUFT: f32 = 12.0;
 /// So viele Bilder fliegen beim Öffnen aus dem Stapel an ihren Platz.
 const AUS_DEM_STAPEL: usize = 14;
+/// Höhe der Leiste unten, in der großen Ansicht ist sie höher.
+const LEISTE: f32 = 64.0;
 /// Kleine Bilder im Stapel
 const STAPELBILD: Vec2 = vec2(36.0, 24.0);
 /// Von hier fliegt ein Bild beim Nachbearbeiten auf die Bühne.
@@ -109,6 +113,9 @@ struct Merk {
     /// Bild, das gleich ganz zu sehen sein soll
     rollen: Option<FotoId>,
     aus_dem_stapel: bool,
+    /// Bild, das eben noch groß zu sehen war
+    gross: Option<FotoId>,
+    kurz: Option<Kurz>,
 }
 
 /// Wie ein Bild gerade liegt und erscheint.
@@ -147,7 +154,7 @@ impl Merk {
                 fluege.erscheinen(&mut oben, 0, |ui| kopf(ui, blatt, auswahl, platz));
                 *blatt.fluege = fluege;
                 if seite.bilder.is_empty() {
-                    leer(ui, platz);
+                    leer(ui, platz, blatt.z.ansehen.filter);
                 }
                 for zeile in &seite.ordner {
                     let ort = Rect::from_min_size(
@@ -182,14 +189,17 @@ impl Merk {
         if blatt.fluege.neu() || self.auswahl.as_ref() != Some(&auswahl.id) {
             self.gleiten = None;
             (self.wahl, self.rollen) = (None, None);
-            self.aus_dem_stapel = blatt.fluege.neu() && self.fliegen(ctx, blatt, seite, ursprung);
+            let zu_sehen = blatt.z.ansehen.gross.is_none();
+            self.aus_dem_stapel =
+                zu_sehen && blatt.fluege.neu() && self.fliegen(ctx, blatt, seite, ursprung);
         } else if !gleiche {
             let da: HashSet<_> = seite.bilder.iter().map(|b| &b.foto.id).collect();
             let alt: HashMap<_, _> = (0..self.fotos.len())
                 .map(|nr| {
                     let foto = &self.fotos[nr];
                     let lage = self.stelle(ctx, foto, self.lagen[nr], jetzt).lage;
-                    if filter == self.filter && !da.contains(foto) {
+                    let zu_sehen = blatt.z.ansehen.gross.is_none();
+                    if zu_sehen && filter == self.filter && !da.contains(foto) {
                         entfernt(ctx, blatt, foto, lage.translate(ursprung), fenster);
                     }
                     (foto.clone(), lage)
@@ -206,6 +216,46 @@ impl Merk {
         self.lagen.extend(seite.bilder.iter().map(|b| b.lage));
         self.auswahl = Some(auswahl.id.clone());
         (self.filter, self.breite) = (filter, seite.breite);
+        let gross = blatt.z.ansehen.gross.clone();
+        let vorher = std::mem::replace(&mut self.gross, gross);
+        if let Some(foto) = vorher.filter(|_| self.gross.is_none()) {
+            self.zurueck(ctx, blatt, seite, ursprung, foto);
+        }
+    }
+
+    /// Das große Bild fliegt an seinen Platz. Dorthin rollt die Seite, und dort liegt die Tastatur.
+    fn zurueck(
+        &mut self,
+        ctx: &Context,
+        blatt: &mut Blatt<'_>,
+        seite: &Seite<'_>,
+        ursprung: Vec2,
+        foto: FotoId,
+    ) {
+        let Some(platz) = seite.bilder.iter().find(|b| b.foto.id == foto) else {
+            return;
+        };
+        let von = blatt.fluege.zuletzt(GROSS);
+        if let (Some(von), Some(bild)) = (von, FertigesBild::von(blatt.z, blatt.bilder, &foto)) {
+            let ende = |ecken| Ende {
+                drehung: 0.0,
+                deckkraft: 1.0,
+                ecken,
+            };
+            let weg = Weg {
+                dauer: 460.0,
+                warten: 0.0,
+                kurve: Kurve::feder(Aussehen::von(ctx).takt.feder),
+                von: ende(14.0),
+                nach: ende(fertig::ecken(blatt.z)),
+            };
+            let nach = platz.lage.translate(ursprung);
+            let fluege = &mut *blatt.fluege;
+            fluege.holen(ctx, &flugname(&foto), bild, von, nach, weg);
+        }
+        ctx.memory_mut(|m| m.request_focus(bild_id(&foto)));
+        self.wahl = Some(foto.clone());
+        self.rollen = Some(foto);
     }
 
     /// Schickt die ersten Bilder vom Stapel los. `false` ohne Stapel in der Ansicht davor.
@@ -306,12 +356,17 @@ impl Merk {
                 continue;
             }
             let hier = lage.intersects(fenster);
+            if hier {
+                // Von hier fliegt es in die große Ansicht
+                blatt.fluege.merken(&flugname(foto), lage);
+            }
             let fliegt = blatt.fluege.unterwegs(&flugname(foto), lage);
             let gezeichnet = Gezeichnet {
                 nr,
                 foto: bild.foto,
                 lage,
                 fliegt,
+                kurz: self.kurz.is_some(),
             };
             let gewaehlt = if self.aus_dem_stapel || !hier || stelle.da < 1.0 {
                 bild::erscheinend(ui, lage, stelle.da, |ui| gezeichnet.zeichnen(ui, blatt))
@@ -329,6 +384,9 @@ impl Merk {
             };
             if gewaehlt.fokus {
                 wahl = Some(nr);
+            }
+            if gewaehlt.gehalten {
+                self.kurz = Some(Kurz::neu(&ctx, foto));
             }
             if gewaehlt.neu || rollen.as_ref() == Some(foto) {
                 let lage = bild.lage.translate(ursprung);
@@ -363,6 +421,10 @@ impl Merk {
             wahl = Some(ziel);
         }
         self.wahl = wahl.map(|nr| seite.bilder[nr].foto.id.clone());
+        if let Some(mut kurz) = self.kurz.take() {
+            let fotos: Vec<_> = seite.bilder.iter().map(|b| b.foto).collect();
+            self.kurz = kurz.zeigen(ui, blatt, &fotos).then_some(kurz);
+        }
     }
 }
 
@@ -447,7 +509,16 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     let bis = rechts.min_rect().left() - KOPF_LUECKE;
 
     let anzahl = blatt.z.zahlen(auswahl).ja;
-    let (titel, dazu) = match auswahl.ziel {
+    let kontrolle = blatt.z.ansehen.filter == Filter::MitHinweis;
+    let ziel = auswahl.ziel.filter(|_| !kontrolle);
+    let (titel, dazu) = match ziel {
+        _ if kontrolle => {
+            let titel = match mit_hinweis(blatt.z, auswahl) {
+                1 => "1 Bild mit Hinweis".to_owned(),
+                n => format!("{n} Bilder mit Hinweis"),
+            };
+            (titel, "Der Grund steht am Bild".to_owned())
+        }
         Some(ziel) => {
             let fehlen = (ziel as usize).saturating_sub(anzahl);
             let dazu = if fehlen > 0 {
@@ -475,7 +546,7 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     antwort.widget_info(|| WidgetInfo::labeled(Role::Heading, true, format!("{titel}, {dazu}")));
     crate::teile::mit_hinweis(antwort, gekuerzt, &dazu, None);
 
-    if let Some(ziel) = auswahl.ziel {
+    if let Some(ziel) = ziel {
         let balken = Rect::from_min_max(
             pos2(platz.left() + breite + KOPF_LUECKE, platz.center().y - 6.0),
             pos2(bis, platz.center().y + 6.0),
@@ -486,15 +557,23 @@ fn kopf(ui: &mut Ui, blatt: &mut Blatt<'_>, auswahl: &Auswahl, platz: Rect) {
     }
 }
 
-fn leer(ui: &Ui, kopf: Rect) {
+fn leer(ui: &Ui, kopf: Rect, filter: Filter) {
     let farben = Aussehen::von(ui.ctx()).farben;
     let maler = ui.painter();
     let mut y = kopf.bottom() + 18.0 + 90.0;
     let mitte = pos2(kopf.center().x, y + 28.0);
     Bild::Symbol(Symbol::Bilder).zeichnen(ui, maler, mitte, 56.0, farben.leise);
     y += 56.0 + 8.0;
-    let titel = "Hier ist noch nichts";
-    let satz = "Behalte beim Aussuchen ein Foto, dann erscheint es hier.";
+    let (titel, satz) = match filter {
+        Filter::MitHinweis => (
+            "Alles in Ordnung",
+            "Kein Bild hat mehr einen Hinweis. „Alle“ zeigt wieder alle.",
+        ),
+        _ => (
+            "Hier ist noch nichts",
+            "Behalte beim Aussuchen ein Foto, dann erscheint es hier.",
+        ),
+    };
     let zeilen = [
         (titel, Schnitt::Halbfett, farben.text),
         (satz, Schnitt::Normal, farben.leise),
@@ -513,7 +592,7 @@ fn leer(ui: &Ui, kopf: Rect) {
 fn leiste(ui: &mut Ui, blatt: &mut Blatt<'_>, nichts_zu_sehen: bool) {
     let fertige = blatt.z.aktiv().map_or(0, |a| blatt.z.zahlen(a).ja);
     let mitte = ui.max_rect().center().x;
-    unten(ui, "leiste", mitte, |ui| {
+    unten(ui, "leiste", mitte, LEISTE, |ui| {
         // Dieselbe Kennung hat auch der Schritt „Aussuchen“
         let weiter = Knopf::neu("go:aussuchen", "Weiter aussuchen");
         if ui.add(weiter.id(Id::unique("ansehen::weiter"))).clicked() {
@@ -534,15 +613,14 @@ fn leiste(ui: &mut Ui, blatt: &mut Blatt<'_>, nichts_zu_sehen: bool) {
 
 /// Eine Leiste unten, `mitte` ist ihre Mitte. Wie breit sie wird, steht erst nach dem Zeichnen
 /// fest. War sie eben anders, rückt sie noch in diesem Bild zurecht.
-fn unten(ui: &mut Ui, name: &str, mitte: f32, inhalt: impl FnOnce(&mut Ui)) {
-    const HOEHE: f32 = 64.0;
+fn unten(ui: &mut Ui, name: &str, mitte: f32, hoehe: f32, inhalt: impl FnOnce(&mut Ui)) {
     let ctx = ui.ctx().clone();
     let id = Id::unique(("ansehen::unten", name));
     let fenster = ctx.content_rect();
-    let oben = fenster.bottom() - 14.0 - HOEHE;
+    let oben = fenster.bottom() - 14.0 - hoehe;
     let zuletzt = ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(460.0);
     let lage =
-        |breite: f32| Rect::from_min_size(pos2(mitte - breite / 2.0, oben), vec2(breite, HOEHE));
+        |breite: f32| Rect::from_min_size(pos2(mitte - breite / 2.0, oben), vec2(breite, hoehe));
     // Was darunter liegt, bekommt keine Klicks ab.
     let darunter = Sense::CLICK | Sense::DRAG;
     ui.interact(lage(zuletzt), id, darunter);
@@ -553,7 +631,7 @@ fn unten(ui: &mut Ui, name: &str, mitte: f32, inhalt: impl FnOnce(&mut Ui)) {
     let raum = lage(zuletzt).with_max_x(fenster.right() + fenster.width());
     let mut kind = ui.new_child(UiBuilder::new().max_rect(raum));
     // Alles in der Leiste steht auf halber Höhe des größten Knopfs.
-    kind.spacing_mut().interact_size.y = HOEHE - 16.0;
+    kind.spacing_mut().interact_size.y = hoehe - 16.0;
     let leiste = Leiste::neu("bar unten").innen(8.0).abstand(8.0);
     let breite = leiste.zeige(&mut kind, inhalt).response.rect.width();
     if (breite - zuletzt).abs() > 0.01 {

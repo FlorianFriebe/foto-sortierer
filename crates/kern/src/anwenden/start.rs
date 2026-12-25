@@ -64,6 +64,7 @@ impl Lauf<'_> {
     }
 
     pub(super) fn startseite(&mut self) {
+        self.nachbearbeitung_beenden();
         self.ordner_uebernehmen();
         let verworfen = self.z.entwurf.is_some() && self.entwurf_aufnehmen().is_none();
         if !verworfen
@@ -85,6 +86,7 @@ impl Lauf<'_> {
         }
         self.entwurf_behalten();
         self.z.offen = Some(id);
+        self.z.angewaehlt = None;
         self.z.ansehen.mit_hinweis.clear();
         self.ansicht_leeren();
         self.z.ansicht = Ansicht::Aussuchen;
