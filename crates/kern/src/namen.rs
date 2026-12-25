@@ -117,7 +117,7 @@ pub fn dateiname(name: &NameEinst, a: Angaben) -> String {
 }
 
 /// Macht aus dem fertigen Text einen Namen, den Windows annimmt.
-fn erlaubt(text: &str) -> String {
+pub(crate) fn erlaubt(text: &str) -> String {
     let text = text.trim_end_matches(['.', ' ']).trim_start();
     if text.is_empty() {
         return "Bild".into();

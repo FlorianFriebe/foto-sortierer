@@ -32,6 +32,7 @@ impl Vorlage {
             aktuell: _,
             phase: _,
             dauer_ms: _,
+            uebergabe: _,
             mehr: _,
         } = auswahl;
         Self {

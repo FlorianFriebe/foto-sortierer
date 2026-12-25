@@ -10,6 +10,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::einstellungen::form_gueltig;
+use crate::uebergabe::Uebergabe;
 use crate::verlauf::Schritt;
 
 /// Felder, die diese Fassung nicht kennt.
@@ -771,6 +772,10 @@ pub struct Auswahl {
     /// Zeit beim Aussuchen in Millisekunden, ohne lange Pausen (S25)
     #[serde(default)]
     pub dauer_ms: u64,
+    /// So kam sie zuletzt von Foto-Collage (N28). Daran ist sie wiederzuerkennen, auch wenn hier
+    /// inzwischen etwas anders eingestellt ist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uebergabe: Option<Uebergabe>,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -823,6 +828,7 @@ impl Auswahl {
             aktuell: None,
             phase: Phase::default(),
             dauer_ms: 0,
+            uebergabe: None,
             mehr: Mehr::new(),
         }
     }

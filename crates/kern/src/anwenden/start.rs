@@ -21,28 +21,39 @@ impl Lauf<'_> {
 
     pub(super) fn neue_auswahl(&mut self) {
         self.entwurf_behalten();
-        let uhr = self.z.jetzt.uhr;
-        let mut neu = Auswahl::neu(neue_kennung(self.z.jetzt), uhr);
+        self.z.entwurf = Some(self.frischer_entwurf());
+        self.z.ansicht = Ansicht::Ordner;
+        self.zielordner_pruefen();
+    }
+
+    /// Womit eine neue Auswahl beginnt. „Wie zuletzt“ meint die letzte eigene: Rahmen und Zielordner
+    /// einer Collage gelten nur für sie.
+    pub(super) fn frischer_entwurf(&self) -> Auswahl {
+        let mut neu = Auswahl::neu(neue_kennung(self.z.jetzt), self.z.jetzt.uhr);
+        let mut eigene = self.z.auswahlen.iter().filter(|a| a.uebergabe.is_none());
         if self.z.einstellungen.wie_zuletzt
-            && let Some(letzte) = self.z.auswahlen.first()
+            && let Some(letzte) = eigene.next()
         {
             neu.uebernehmen(letzte.vorgaben());
         }
         if neu.ablage.ort.is_empty() {
             neu.ablage.ort = self.z.einstellungen.zielordner.clone();
         }
-        self.z.entwurf = Some(neu);
-        self.z.ansicht = Ansicht::Ordner;
-        self.zielordner_pruefen();
+        neu
     }
 
     /// Macht aus dem Entwurf eine Auswahl wie jede andere. Ohne Ordner ist nichts vorbereitet, dann
-    /// verschwindet er.
+    /// verschwindet er. Eine Übergabe hat ihn schon eingerichtet, er bleibt.
     pub(super) fn entwurf_aufnehmen(&mut self) -> Option<AuswahlId> {
-        let mut neu = self.z.entwurf.take()?;
-        if neu.ordner.is_empty() {
+        let leer = |a: &mut Auswahl| a.ordner.is_empty() && a.uebergabe.is_none();
+        if self.z.entwurf.take_if(leer).is_some() {
             return None;
         }
+        self.entwurf_eintragen()
+    }
+
+    pub(super) fn entwurf_eintragen(&mut self) -> Option<AuswahlId> {
+        let mut neu = self.z.entwurf.take()?;
         let id = neu.id.clone();
         neu.geaendert = self.z.jetzt.uhr;
         if self.z.alles_gelesen(&neu) {
@@ -99,6 +110,7 @@ impl Lauf<'_> {
         }
         if !self.ohne_ziel() {
             self.foto_pruefen();
+            self.vergleich_fortsetzen();
         }
     }
 
@@ -210,7 +222,7 @@ impl Lauf<'_> {
 ///
 /// Zuletzt gleichzeitig geänderte Auswahlen ordnet das Laden nach der Kennung. Mit `ms` stehen sie
 /// auch dann so, wie sie angelegt wurden.
-fn neue_kennung(jetzt: Zeit) -> AuswahlId {
+pub(super) fn neue_kennung(jetzt: Zeit) -> AuswahlId {
     let tag = jetzt.uhr.format("%Y%m%d-%H%M%S");
     AuswahlId(format!("{tag}-{:010}-{:016x}", jetzt.ms, zufall()))
 }

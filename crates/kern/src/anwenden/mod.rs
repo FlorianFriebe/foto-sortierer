@@ -46,7 +46,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     lauf.ausfuehren(befehl);
     // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
     if let Some(id) = ausgesucht
-        && lauf.z.ansicht != Ansicht::Aussuchen
+        && (lauf.z.ansicht != Ansicht::Aussuchen || lauf.z.offen.as_ref() != Some(&id))
         && lauf
             .z
             .auswahlen
@@ -73,6 +73,11 @@ fn nur_buchfuehrung(z: &Zustand, befehl: &Befehl) -> bool {
         // Mit einem Entwurf oder noch ungelesenen Ordnern ändern diese Befehle wirklich etwas.
         Befehl::Startseite | Befehl::Weitermachen(_) | Befehl::AnsichtOeffnen(_) => {
             z.entwurf.is_none() && z.angefordert.is_empty()
+        }
+        // Ebenso, solange Name und Anzahl von der Collage gleich geblieben sind.
+        Befehl::UebergabeOeffnen(neu) => {
+            let alt = uebergabe::vorhandene(z, neu).and_then(|a| a.uebergabe.as_ref());
+            z.entwurf.is_none() && z.angefordert.is_empty() && alt.is_none_or(|alt| *alt == **neu)
         }
         Befehl::FotoZeigen(_) => true,
         Befehl::Gemeldet(Meldung::OrdnerGelesen { neu_fuer, .. }) => {
@@ -551,7 +556,7 @@ impl Lauf<'_> {
             | Befehl::UpdateLaden
             | Befehl::ProblemMelden
             | Befehl::ProtokollOeffnen => self.befehl_programm(befehl),
-            Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
+            Befehl::UebergabeOeffnen(..) | Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
         }
     }
 }

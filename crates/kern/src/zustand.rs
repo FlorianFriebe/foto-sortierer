@@ -296,6 +296,8 @@ pub struct Zustand {
     pub aus_gross: Option<FotoId>,
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
+    /// Diesen Vergleich hat eine Übergabe unterbrochen. In seiner Auswahl geht es damit weiter.
+    pub vergleich_pausiert: Option<(AuswahlId, Vergleich)>,
     pub ansehen: Ansehen,
     pub export: Option<Export>,
     pub einstellungen_offen: Option<Bereich>,
@@ -326,6 +328,7 @@ impl Zustand {
             aus_gross: None,
             vollbild: false,
             vergleich: None,
+            vergleich_pausiert: None,
             ansehen: Ansehen::default(),
             export: None,
             einstellungen_offen: None,

@@ -9,6 +9,7 @@ use crate::auswahl::{
 };
 use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
 use crate::kontrolle::Grund;
+use crate::uebergabe::Uebergabe;
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -269,6 +270,8 @@ pub enum Befehl {
     ProblemMelden,
     /// (G12)
     ProtokollOeffnen,
+    /// Was Foto-Collage aufgetragen hat (N28)
+    UebergabeOeffnen(Box<Uebergabe>),
     /// (N28)
     AnCollageGeben,
 
@@ -507,6 +510,9 @@ pub enum Hinweis {
     VorlageUebernommen(String),
     VorlageUmbenannt(String),
     VorlageEntfernt(String),
+    /// Eine Auswahl für Foto-Collage ist eingerichtet, es fehlen noch die Fotos
+    UebergabeDa(String),
+    UebergabeSchonDa(String),
     FormUngueltig,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.

@@ -294,6 +294,16 @@ impl Inhalt {
             }
             Hinweis::VorlageUmbenannt(name) => (kopie, format!("Sie heißt jetzt „{name}“."), false),
             Hinweis::VorlageEntfernt(name) => (kopie, format!("„{name}“ ist entfernt."), false),
+            Hinweis::UebergabeDa(name) => (
+                haken,
+                format!("„{name}“ ist eingerichtet. Wähl jetzt Ordner mit deinen Fotos."),
+                false,
+            ),
+            Hinweis::UebergabeSchonDa(name) => (
+                haken,
+                format!("Weiter mit „{name}“ für deine Collage."),
+                false,
+            ),
             Hinweis::FormUngueltig => (
                 Bild::Symbol(Symbol::Zuschnitt),
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
