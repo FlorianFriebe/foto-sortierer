@@ -8,11 +8,12 @@ use chrono::NaiveDateTime;
 
 use crate::anwenden::start::{foto_id_teile, ohne_laufwerk, relativ_zu};
 use crate::auswahl::{
-    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, Phase, Rahmen, Sammeln, TextTeil,
-    ZeitraumArt,
+    Auswahl, AuswahlId, Bearbeitung, Entscheidung, FotoId, Lage, OrdnerWahl, Phase, Rahmen,
+    Sammeln, TextTeil, ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
 use crate::kontrolle::Grund;
+use crate::uebernahme::Vorgaenger;
 
 /// Zeitpunkt eines Befehls. `kern` hat keine eigene Uhr.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +220,8 @@ pub enum StartSchritt {
         war_offen: bool,
     },
     OrdnerErsetzt(Box<Ersetzung>),
+    /// Die Karte zum Bilderrahmen-Swiper
+    VorgaengerAusgeblendet(Box<Vorgaenger>),
 }
 
 /// Ein Quellordner wurde durch einen anderen ersetzt, dazu was zum Zurücknehmen nötig ist.
@@ -298,6 +301,8 @@ pub struct Zustand {
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
     pub export: Option<Export>,
+    /// Karte „Aus dem Bilderrahmen-Swiper übernehmen“ (N10)
+    pub vorgaenger: Option<Vorgaenger>,
     pub einstellungen_offen: Option<Bereich>,
     pub jetzt: Zeit,
     /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
@@ -328,6 +333,7 @@ impl Zustand {
             vergleich: None,
             ansehen: Ansehen::default(),
             export: None,
+            vorgaenger: None,
             einstellungen_offen: None,
             jetzt,
             lauf: format!("{:016x}", zufall()),
@@ -520,7 +526,7 @@ impl Zustand {
         match auswahl.fotos.get(id).and_then(|s| s.bearbeitung.as_ref()) {
             Some(b) if !b.zuschnitt_offen => b.clone(),
             b => {
-                let vorschlag = self.vorschlag(&auswahl.rahmen, self.foto(id));
+                let vorschlag = self.vorschlag(auswahl, self.foto(id));
                 match b {
                     Some(b) => b.clone().mit_vorschlag(&vorschlag),
                     None => vorschlag,
@@ -535,8 +541,16 @@ impl Zustand {
     }
 
     /// Womit ein Foto beginnt.
-    pub(crate) fn vorschlag(&self, rahmen: &Rahmen, info: Option<&FotoInfo>) -> Bearbeitung {
+    pub(crate) fn vorschlag(&self, auswahl: &Auswahl, info: Option<&FotoInfo>) -> Bearbeitung {
+        let rahmen = &auswahl.rahmen;
+        let mut mit_platz = auswahl.ordner.iter().filter(|o| o.textplatz.is_some());
+        let textplatz = info.and_then(|f| {
+            let (pfad, _) = foto_id_teile(&f.id)?;
+            let hierin = |o: &&OrdnerWahl| relativ_zu(pfad, &ohne_laufwerk(&o.pfad)).is_some();
+            mit_platz.find(hierin)?.textplatz
+        });
         Bearbeitung {
+            textplatz,
             lage: info.and_then(FotoInfo::lage).unwrap_or(Lage::Quer),
             mitte: info.and_then(|f| f.mitte(rahmen)).unwrap_or([0.5; 2]),
             rand: self.einstellungen.rand,

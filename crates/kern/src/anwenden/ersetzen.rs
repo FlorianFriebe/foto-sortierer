@@ -9,6 +9,7 @@ use super::Lauf;
 use super::start::{ohne_laufwerk, relativ_zu};
 use crate::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::uebernahme::Stammt;
 use crate::umzug::{bekannte, vertauschen};
 use crate::verlauf::Schritt;
 use crate::zustand::{Ersetzung, FotoInfo, StartSchritt, Zustand};
@@ -191,7 +192,12 @@ fn stelle(z: &Zustand, id: &AuswahlId, pfad: &str) -> Option<(usize, usize)> {
 
 /// Trägt den anderen Ort ein und vertauscht die Kennungen.
 fn umstellen(a: &mut Auswahl, nr: usize, pfad: &str, paare: &[(FotoId, FotoId)]) {
-    let vorher = std::mem::replace(&mut a.ordner[nr].pfad, pfad.to_owned());
+    let ordner = &mut a.ordner[nr];
+    let vorher = std::mem::replace(&mut ordner.pfad, pfad.to_owned());
+    if let Some(mut stammt) = Stammt::von(ordner) {
+        stammt.ersetzt = vergleichbar(pfad) != vergleichbar(&stammt.ordner);
+        stammt.merken(ordner);
+    }
     vertauschen(a, paare);
     for schritt in &mut a.verlauf {
         if let Schritt::OrdnerZurueck { ordner, .. } = schritt
@@ -203,7 +209,7 @@ fn umstellen(a: &mut Auswahl, nr: usize, pfad: &str, paare: &[(FotoId, FotoId)])
 }
 
 /// Wie [`ohne_laufwerk`], aber mit Laufwerk.
-pub(super) fn vergleichbar(pfad: &str) -> String {
+pub(crate) fn vergleichbar(pfad: &str) -> String {
     let pfad = pfad.replace('/', "\\").to_lowercase();
     pfad.trim_end_matches('\\').to_owned()
 }

@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::einstellungen;
 use crate::orte::{Orte, laufwerke_anpassen};
+use crate::uebernahme::gehoert_vorgaenger;
 use datei::{Fehler, Gelesen};
 
 /// Alles, was beim Start gelesen wird.
@@ -404,6 +405,10 @@ impl Ablage {
     pub fn kopie_sichern(&self, auswahl: &Auswahl) -> Result<Option<Fremd>, Fehler> {
         let ziel = Path::new(&auswahl.ablage.ort);
         if auswahl.ablage.ort.is_empty() || !ziel.is_dir() {
+            return Ok(None);
+        }
+        // Der Abgleich sagt es. Hier entsteht dort nur nichts.
+        if gehoert_vorgaenger(ziel) {
             return Ok(None);
         }
         let pfad = Orte::kopie(ziel);

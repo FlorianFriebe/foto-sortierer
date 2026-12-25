@@ -6,6 +6,7 @@ use std::time::Duration;
 use ablage::orte::Orte;
 use ablage::sperre::{Sperre, Start, sperren};
 use ablage::stand::Ablage;
+use ablage::uebernahme::Quelle;
 use eframe::egui::ViewportBuilder;
 use eframe::{NativeOptions, Renderer};
 use foto_sortierer_app::programm::Programm;
@@ -41,7 +42,10 @@ fn oeffnen(orte: &Orte, renderer: Renderer) -> eframe::Result {
             renderer,
             ..Default::default()
         },
-        Box::new(|start| Ok(Box::new(Programm::starten(orte, geladen, &start.egui_ctx)?))),
+        Box::new(|start| {
+            let programm = Programm::starten(orte, geladen, &start.egui_ctx)?;
+            Ok(Box::new(programm.mit_vorgaenger(Quelle::vorgabe())))
+        }),
     )
 }
 

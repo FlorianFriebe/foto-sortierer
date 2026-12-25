@@ -60,6 +60,30 @@ fn exportiert(bilder: usize, fehlend: usize, abgebrochen: bool) -> String {
     }
 }
 
+fn uebernommen(auswahlen: usize, fotos: usize, rest: bool) -> String {
+    let mit = match fotos {
+        0 => String::new(),
+        n => format!(
+            " mit {}",
+            anzahl(n, "entschiedenen Foto", "entschiedenen Fotos")
+        ),
+    };
+    let da = match auswahlen {
+        0 if fotos == 0 => "Deine Auswahlen waren schon da.".to_owned(),
+        0 => {
+            let fotos = anzahl(fotos, "entschiedenes Foto", "entschiedene Fotos");
+            format!("{fotos} nachgeholt.")
+        }
+        1 => format!("1 Auswahl{mit} ist übernommen."),
+        n => format!("{n} Auswahlen{mit} sind übernommen."),
+    };
+    if rest {
+        format!("{da} Was fehlt, steht auf der Karte.")
+    } else {
+        da
+    }
+}
+
 impl Inhalt {
     /// Nennt eine Meldung eine Taste, dann die eingestellte.
     fn neu(hinweis: Hinweis, einstellungen: &Einstellungen) -> Self {
@@ -294,6 +318,16 @@ impl Inhalt {
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
                 false,
             ),
+            Hinweis::Uebernommen {
+                auswahlen,
+                fotos,
+                rest,
+            } => (haken, uebernommen(auswahlen, fotos, rest), false),
+            Hinweis::VorgaengerAusgeblendet => (
+                ordner,
+                "Ausgeblendet. Im Bilderrahmen-Swiper bleibt alles, wie es ist.".into(),
+                true,
+            ),
             Hinweis::Fehler(text) => (warnung, text, false),
             Hinweis::NochNichtGebaut(was) => (
                 Bild::Symbol(Symbol::Info),
@@ -315,6 +349,7 @@ enum Quelle {
     StartUmbenannt,
     StartEntfernt,
     StartErsetzt,
+    VorgaengerAusgeblendet,
     OrdnerZurueck,
     Entfernt,
     Uebertragen,
@@ -329,6 +364,7 @@ impl Quelle {
             Hinweis::OrdnerErsetzt { .. } | Hinweis::OrdnerUmgestellt(_) => {
                 Some(Self::StartErsetzt)
             }
+            Hinweis::VorgaengerAusgeblendet => Some(Self::VorgaengerAusgeblendet),
             Hinweis::WiederOffen(n) if *n > 0 => Some(Self::OrdnerZurueck),
             Hinweis::VonVorn(_) => Some(Self::OrdnerZurueck),
             Hinweis::Entfernt(_) => Some(Self::Entfernt),
@@ -340,9 +376,10 @@ impl Quelle {
 
     fn schritte(self, z: &Zustand) -> usize {
         match self {
-            Self::StartUmbenannt | Self::StartEntfernt | Self::StartErsetzt => {
-                z.start_verlauf.len()
-            }
+            Self::StartUmbenannt
+            | Self::StartEntfernt
+            | Self::StartErsetzt
+            | Self::VorgaengerAusgeblendet => z.start_verlauf.len(),
             Self::OrdnerZurueck | Self::Entfernt | Self::Uebertragen | Self::Begradigt => {
                 z.aktiv().map_or(0, |a| a.verlauf.len())
             }
@@ -366,6 +403,12 @@ impl Quelle {
                 z.ansicht == Ansicht::Start
                     && z.start_verlauf.len() == schritte
                     && matches!(z.start_verlauf.last(), Some(StartSchritt::OrdnerErsetzt(_)))
+            }
+            Self::VorgaengerAusgeblendet => {
+                let letzter = z.start_verlauf.last();
+                z.ansicht == Ansicht::Start
+                    && z.start_verlauf.len() == schritte
+                    && matches!(letzter, Some(StartSchritt::VorgaengerAusgeblendet(_)))
             }
             Self::OrdnerZurueck => {
                 matches!(z.ansicht, Ansicht::Ordner | Ansicht::Aussuchen)
@@ -693,6 +736,17 @@ mod tests {
             ruecknehmbar: false,
         };
         assert_eq!(ist, erwartet);
+    }
+
+    #[test]
+    fn uebernahme_sagt_was_dazukam() {
+        assert_eq!(
+            uebernommen(2, 31, true),
+            "2 Auswahlen mit 31 entschiedenen Fotos sind übernommen. Was fehlt, steht auf der Karte."
+        );
+        assert_eq!(uebernommen(1, 0, false), "1 Auswahl ist übernommen.");
+        assert_eq!(uebernommen(0, 0, false), "Deine Auswahlen waren schon da.");
+        assert_eq!(uebernommen(0, 1, false), "1 entschiedenes Foto nachgeholt.");
     }
 
     #[test]

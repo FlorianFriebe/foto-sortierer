@@ -79,6 +79,9 @@ impl Lauf<'_> {
                 self.text(|a| {
                     if let Some(o) = a.ordner.iter_mut().find(|o| o.pfad == pfad) {
                         name = Some(o.name().to_owned());
+                        if stil.is_none() {
+                            o.textplatz = None;
+                        }
                         o.stil = stil;
                     }
                 });
@@ -151,6 +154,7 @@ impl Lauf<'_> {
             }
             if alle {
                 a.text.platz = platz;
+                a.ordner.iter_mut().for_each(|o| o.textplatz = None);
                 for b in a.fotos.values_mut().filter_map(|s| s.bearbeitung.as_mut()) {
                     b.textplatz = None;
                 }

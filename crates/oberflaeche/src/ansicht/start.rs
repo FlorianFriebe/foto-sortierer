@@ -1,5 +1,7 @@
 //! Startseite (B19): Karte „Neue Auswahl“, Karten zum Weitermachen und Kartenmenü.
 
+mod vorgaenger;
+
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
@@ -132,6 +134,18 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
                 blatt.befehl(befehl);
             }
             y += NEU_HOEHE + ABSCHNITT;
+
+            if let Some(karte) = &blatt.z.vorgaenger {
+                let platz = Rect::from_min_size(pos2(links, y), vec2(breite, NEU_HOEHE));
+                let mut karte_ui = ui.new_child(UiBuilder::new().max_rect(platz));
+                let (hoehe, befehl) = blatt.fluege.erscheinen(&mut karte_ui, 1, |ui| {
+                    vorgaenger::zeichnen(ui, karte, platz, blatt.z)
+                });
+                if let Some(befehl) = befehl {
+                    blatt.befehl(befehl);
+                }
+                y += hoehe + ABSCHNITT;
+            }
 
             zurueckgeholte_waehlen(ui, blatt.z);
             if blatt.z.auswahlen.is_empty() {

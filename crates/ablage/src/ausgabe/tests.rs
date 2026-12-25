@@ -634,6 +634,29 @@ fn stoerungen_werden_verstaendlich_gemeldet() {
     assert!(!t.ziel().exists());
 }
 
+/// Der Bilderrahmen-Swiper bleibt benutzbar: Wo er ablegt, entsteht und verschwindet nichts.
+#[test]
+fn zielordner_des_vorgaengers_bleibt_unberuehrt() {
+    let mut t = Test::neu();
+    for ordner in ["Quer", "Hochkant"] {
+        fs::create_dir_all(t.ziel().join(ordner)).unwrap();
+        fs::write(t.ziel().join(ordner).join("0001_bild0.jpg"), "alt").unwrap();
+    }
+    fs::write(t.ziel().join(".bilderrahmen_status.json"), "{}").unwrap();
+    let vorher = t.dateien();
+    let eintraege = |t: &Test| fs::read_dir(t.ziel()).unwrap().count();
+    t.ja(0);
+    let ablage = Ablage::laden(crate::orte::Orte::in_ordner(t.ordner.path())).0;
+    for ort in [t.ziel(), t.ziel().join("Quer")] {
+        t.a.ablage.ort = ort.to_string_lossy().into_owned();
+        let ergebnis = t.roh(true, None);
+        assert!(matches!(ergebnis.fehler, Some(Fehler::Vorgaenger(_))));
+        assert!(ablage.kopie_sichern(&t.a).unwrap().is_none());
+    }
+    assert_eq!(t.dateien(), vorher);
+    assert_eq!(eintraege(&t), 3);
+}
+
 #[test]
 fn originale_im_zielordner_bleiben_unberuehrt() {
     let mut t = Test::neu();

@@ -85,7 +85,7 @@ fn andere_laufwerke(pfad: &str) -> impl Iterator<Item = String> {
 
 /// Neuer Ort eines Ordners, wenn es ihn unter genau einem anderen Buchstaben gibt.
 /// `passt` prüft einen Ort.
-fn umgezogen(
+pub(crate) fn umgezogen(
     pfad: &str,
     da: impl Fn(&str) -> bool,
     passt: impl Fn(&str) -> bool,

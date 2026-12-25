@@ -117,6 +117,10 @@ pub struct OrdnerWahl {
     /// eigener Textstil dieses Ordners (S42)
     #[serde(default)]
     pub stil: Option<TextStil>,
+    /// Hier beginnt der Text auf Fotos dieses Ordners, solange er nicht verschoben ist. Nur für
+    /// Ordner aus dem Bilderrahmen-Swiper, dort gehörte der Platz zum Stil.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub textplatz: Option<[f32; 2]>,
     #[serde(flatten)]
     pub mehr: Mehr,
 }
@@ -128,6 +132,7 @@ impl OrdnerWahl {
             gewaehlt: true,
             ort: String::new(),
             stil: None,
+            textplatz: None,
             mehr: Mehr::new(),
         }
     }
@@ -655,6 +660,7 @@ impl Bearbeitung {
     pub(crate) fn mit_vorschlag(mut self, vorschlag: &Self) -> Self {
         if std::mem::take(&mut self.zuschnitt_offen) {
             (self.lage, self.mitte, self.rand) = (vorschlag.lage, vorschlag.mitte, vorschlag.rand);
+            self.textplatz = self.textplatz.or(vorschlag.textplatz);
         }
         self
     }
@@ -881,6 +887,9 @@ impl Auswahl {
         self.ablage.begrenzen();
         self.text.platz = self.text.platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
         self.text.stil.begrenzen();
+        for platz in self.ordner.iter_mut().filter_map(|o| o.textplatz.as_mut()) {
+            *platz = platz.map(|v| begrenzt(v, 0.0, 1.0, 0.5));
+        }
         for stil in self.ordner.iter_mut().filter_map(|o| o.stil.as_mut()) {
             stil.begrenzen();
         }
@@ -915,7 +924,9 @@ impl Auswahl {
 
     /// Entfernt Einträge, in denen nichts steht, damit der Stand klein bleibt.
     pub(crate) fn aufraeumen(&mut self, foto: &FotoId) {
-        if self.fotos.get(foto) == Some(&FotoStand::default()) {
+        if self.fotos.get(foto) == Some(&FotoStand::default())
+            && !crate::uebernahme::offen_festhalten(self, foto)
+        {
             self.fotos.remove(foto);
         }
     }

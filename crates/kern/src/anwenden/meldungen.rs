@@ -138,6 +138,9 @@ impl Lauf<'_> {
                 fehler,
             } => self.export_fertig(bilder, fehlend, abgebrochen, fehler),
             Meldung::StilAusgegeben(name) => self.hinweis(Hinweis::StilAusgegeben(name)),
+            Meldung::VorgaengerGefunden(fund) => self.vorgaenger_gefunden(fund),
+            Meldung::VorgaengerGelesen(alles) => self.vorgaenger_eintragen(*alles),
+            Meldung::VorgaengerUnlesbar(grund) => self.vorgaenger_unlesbar(grund),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }
     }
@@ -181,7 +184,7 @@ impl Lauf<'_> {
                 .clone()
                 .filter(offen)
                 .map(|i| {
-                    let vorschlag = self.z.vorschlag(&a.rahmen, Some(i));
+                    let vorschlag = self.z.vorschlag(a, Some(i));
                     let stand = a.fotos.get(&i.id).and_then(|s| s.bearbeitung.clone());
                     let fest = match stand {
                         Some(b) => b.mit_vorschlag(&vorschlag),

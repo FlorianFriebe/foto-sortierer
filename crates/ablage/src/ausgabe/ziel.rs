@@ -16,6 +16,7 @@ use super::{Fehler, kennzahl};
 use crate::orte::Orte;
 use crate::stand::datei::{self, Gelesen, umbenennen};
 use crate::stand::{Abdruck, Geschrieben, Zielstand};
+use crate::uebernahme::gehoert_vorgaenger;
 
 const EIGENE_ORDNER: [&str; 2] = ["Quer/", "Hochkant/"];
 const VORN: &str = ".foto-sortierer-";
@@ -139,6 +140,9 @@ impl<'a> Ziel<'a> {
         halt: &'a mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Self, Fehler> {
         let wurzel = PathBuf::from(&auswahl.ablage.ort);
+        if gehoert_vorgaenger(&wurzel) {
+            return Err(Fehler::Vorgaenger(wurzel));
+        }
         if !wurzel.is_dir() {
             // Beim ersten Mal darf der Ordner entstehen. Später fehlt eher das Laufwerk.
             let schon_da = auswahl.fotos.values().any(|f| f.datei.is_some());

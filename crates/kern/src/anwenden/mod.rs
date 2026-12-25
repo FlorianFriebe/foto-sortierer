@@ -4,7 +4,7 @@ mod angaben;
 mod ansehen;
 mod aussuchen;
 mod durchgang;
-mod ersetzen;
+pub(crate) mod ersetzen;
 mod im_ziel;
 mod licht;
 mod meldungen;
@@ -84,6 +84,7 @@ fn nur_buchfuehrung(z: &Zustand, befehl: &Befehl) -> bool {
                 | Meldung::FotosAusgewertet(_)
                 | Meldung::Abgelegt { .. }
                 | Meldung::StandImZiel { .. }
+                | Meldung::VorgaengerGefunden(_)
         ),
         _ => false,
     }
@@ -438,7 +439,9 @@ impl Lauf<'_> {
             Befehl::OrdnerErsetzenSuchen { .. } | Befehl::OrdnerErsetzen { .. } => {
                 self.befehl_ersetzen(befehl);
             }
-            Befehl::VorgaengerUebernehmen => self.befehl_uebernahme(befehl),
+            Befehl::VorgaengerUebernehmen | Befehl::VorgaengerAusblenden => {
+                self.befehl_uebernahme(befehl)
+            }
             Befehl::OrdnerSuchen
             | Befehl::OrdnerHinzufuegen(..)
             | Befehl::OrdnerUmschalten(..)
