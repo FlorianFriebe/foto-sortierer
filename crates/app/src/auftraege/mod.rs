@@ -65,6 +65,7 @@ pub struct Werkzeug<'a> {
     pub arbeiter: &'a mut Arbeiter,
     pub bilder: &'a mut Bilder,
     pub rueckweg: &'a Rueckweg,
+    pub umgebung: &'a programm::Umgebung,
     pub hinweise: &'a mut Vec<Hinweis>,
 }
 

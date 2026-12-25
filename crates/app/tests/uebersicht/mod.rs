@@ -21,7 +21,7 @@ use bild::schreiben::{Packen, packen};
 use eframe::egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
 use foto_sortierer_app::{
     arbeiter::{Arbeiter, werkstatt::Echt},
-    auftraege::{Rueckweg, Werkzeug, export, foto::Anzeige},
+    auftraege::{Rueckweg, Werkzeug, export, foto::Anzeige, programm::Umgebung},
 };
 use image::{Rgb, RgbImage};
 use kern::{
@@ -98,6 +98,7 @@ pub struct Test {
     pub arbeiter: Arbeiter,
     pub beginn: Instant,
     pub rueckweg: Rueckweg,
+    umgebung: Umgebung,
     pub zurueck: Receiver<Befehl>,
     pub hinweise: Vec<Hinweis>,
     pub geoeffnet: Vec<String>,
@@ -127,6 +128,7 @@ impl Test {
             arbeiter: Arbeiter::starten(&orte, ablage, Echt, || {}).unwrap(),
             beginn: Instant::now(),
             rueckweg: Rueckweg::neu(sender, ctx.clone()),
+            umgebung: Umgebung::in_ordner(&orte),
             zurueck,
             hinweise: vec![],
             geoeffnet: vec![],
@@ -233,6 +235,7 @@ impl Test {
                         arbeiter: &mut self.arbeiter,
                         bilder: &mut self.bilder,
                         rueckweg: &self.rueckweg,
+                        umgebung: &self.umgebung,
                         hinweise: &mut self.hinweise,
                     };
                     export::schreiben(&auswahl, &fotos, ort, bereit, &w);
