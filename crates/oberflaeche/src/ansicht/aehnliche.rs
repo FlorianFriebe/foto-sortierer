@@ -7,8 +7,8 @@ pub(crate) use gross::zeichnen as gross;
 use std::time::Duration;
 
 use egui::{
-    Align, Align2, Color32, CursorIcon, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, Context, CursorIcon, Id, Pos2, Rect, Response, Role, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use kern::{
     auswahl::{Entscheidung, FotoId},
@@ -53,6 +53,9 @@ const ECKEN: f32 = 14.0;
 const BLASS: f32 = 0.6;
 /// So lange drücken, bis das Foto kurz groß erscheint, in Sekunden. Kürzer ist ein Klick.
 const HALTEN: f64 = 0.32;
+/// So schnell folgt der zweite Klick bei Windows höchstens (Sekunden), und so nah liegt er
+const DOPPELKLICK: f64 = 0.5;
+const DANEBEN: f32 = 8.0;
 /// Bis zu dieser Länge in Bildpunkten reicht das Vorschaubild.
 const KLEIN_REICHT: f32 = 400.0;
 
@@ -87,6 +90,35 @@ impl Merk {
 
 fn platz() -> Id {
     Id::unique("aehnliche")
+}
+
+fn zu_seit() -> Id {
+    platz().with("zu")
+}
+
+/// Merkt sich, wo und wann ein Klick den Vergleich geschlossen hat.
+fn geschlossen(ctx: &Context) {
+    if let Some(klick) = klick(ctx) {
+        ctx.data_mut(|d| d.insert_temp(zu_seit(), klick));
+    }
+}
+
+/// Ist das der zweite Klick eines Doppelklicks, dessen erster den Vergleich geschlossen hat? Unter
+/// der Maus liegt dann ein Knopf zu einem Foto, das noch niemand gesehen hat.
+pub(super) fn nachklick(ctx: &Context) -> bool {
+    let zu = ctx.data(|d| d.get_temp::<(Pos2, f64)>(zu_seit()));
+    let gleich = zu.zip(klick(ctx)).map(|((dort, damals), (hier, jetzt))| {
+        jetzt - damals < DOPPELKLICK && dort.distance(hier) < DANEBEN
+    });
+    gleich.unwrap_or(false)
+}
+
+/// Wo und wann gerade geklickt wird, mit der Tastatur nirgends.
+fn klick(ctx: &Context) -> Option<(Pos2, f64)> {
+    ctx.input(|i| {
+        let ort = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
+        Some((ort?, i.time))
+    })
 }
 
 fn flugname(nr: usize) -> String {
@@ -570,9 +602,11 @@ fn fuss(ui: &mut Ui, blatt: &mut Blatt<'_>, v: &Vergleich, ganz: Rect) {
     leiste.zeige(&mut kind, |ui| {
         ui.set_min_height(48.0);
         if ui.add(einzeln).clicked() {
+            geschlossen(ui.ctx());
             blatt.befehl(Befehl::Schliessen);
         }
         if ui.add_enabled(!v.gewaehlt.is_empty(), fertig).clicked() {
+            geschlossen(ui.ctx());
             blatt.befehl(Befehl::VergleichFertig);
         }
     });

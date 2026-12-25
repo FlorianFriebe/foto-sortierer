@@ -7,7 +7,7 @@ mod programm;
 
 use std::path::Path;
 
-use eframe::egui::{Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use eframe::egui::{Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use image::{RgbImage, imageops};
 use kern::auswahl::{Bearbeitung, Entscheidung};
 use oberflaeche::kennung;
@@ -29,7 +29,11 @@ fn aus_der_serie(nr: usize) -> RgbImage {
 
 /// Eine Serie zwischen zwei anderen Fotos. Zu sehen ist ihr erstes, die Schärfe steht fest.
 fn mit_serie(name: &'static str) -> Test {
-    let mut t = Test::mit_fotos(name, GROSS, 5, |ordner: &Path| {
+    mit_serie_in(name, GROSS)
+}
+
+fn mit_serie_in(name: &'static str, groesse: Vec2) -> Test {
+    let mut t = Test::mit_fotos(name, groesse, 5, |ordner: &Path| {
         speichern(ordner, "IMG_1.jpg", &motiv(2400, 1600, 1, 0.0), 1);
         for nr in 0..3 {
             speichern(
@@ -211,4 +215,60 @@ fn zwoelf_fotos_passen_ins_kleine_fenster() {
     assert_eq!((t.ja(), t.a().verlauf.len()), (1, 1));
     assert_eq!(t.a().entscheidung(&fotos[8]), Some(Entscheidung::Ja));
     assert!(t.sichtbar("1 Ja, 11 Nein. Deine Originale sind unverändert."));
+}
+
+/// So viele Klicks auf eine Stelle, je zwei Bilder gedrückt und losgelassen.
+fn klicks(t: &mut Test, ort: Pos2, anzahl: usize) {
+    for _ in 0..anzahl {
+        for pressed in [true, false] {
+            t.knopf(ort, PointerButton::Primary, pressed);
+            t.h.step();
+            t.h.step();
+        }
+    }
+}
+
+/// Der zweite Klick eines Doppelklicks entscheidet nicht das nächste Foto. Danach geht es so
+/// schnell wie immer.
+#[test]
+fn doppelklick_im_vergleich_entscheidet_nichts_ungesehen() {
+    for (name, groesse) in [
+        ("vergleich-doppelt", GROSS),
+        ("vergleich-doppelt-klein", KLEIN),
+    ] {
+        let mut t = mit_serie_in(name, groesse);
+        for (teil, gross) in [("sok", false), ("sok", true), ("einzeln", false)] {
+            let wo = format!("{teil}, groß: {gross}, {groesse}");
+            t.klick("Vergleichen");
+            let vorher = offen(&t);
+            if teil == "sok" {
+                t.taste(Key::Num1);
+            }
+            if gross {
+                t.klick("sbild");
+            }
+            // Groß liegt derselbe Knopf noch einmal darüber
+            let teile = kennung::aufgezeichnet(&t.h.ctx).into_iter();
+            let ort = teile.filter(|m| m.teil == teil).last().unwrap();
+            klicks(&mut t, ort.lage.center(), 2);
+            t.ruhen();
+            assert_eq!(t.z().vergleich, None, "{wo}");
+            assert_eq!(t.z().werkzeug, None, "{wo}");
+            let schritte = vorher.1 + usize::from(teil == "sok");
+            let ist = offen(&t);
+            assert_eq!(ist.1, schritte, "{wo}");
+            assert_eq!(ist.0[4], vorher.0[4], "{wo}: auch nicht gedreht");
+            if teil == "sok" {
+                t.taste(Key::Backspace);
+                assert_eq!(offen(&t), vorher, "{wo}");
+            }
+        }
+        // Jetzt liegen vier offene Fotos da, drei schnelle Klicks gelten alle
+        t.geladen();
+        let schritte = offen(&t).1;
+        let nein = t.ort("nein").unwrap();
+        klicks(&mut t, nein, 3);
+        t.ruhen();
+        assert_eq!(offen(&t).1, schritte + 3);
+    }
 }
