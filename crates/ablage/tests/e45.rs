@@ -150,6 +150,10 @@ fn auswahlen_kommen_mit_allem_was_entschieden_ist() {
         Some([1.0, 0.0])
     );
 
+    // Der Platz aus dem Stil von „Berge“ gilt auch für Fotos, die erst noch behalten werden.
+    let platz: Vec<_> = a.ordner.iter().map(|o| o.textplatz).collect();
+    assert_eq!(platz, [None, Some([1.0, 0.0])]);
+
     let wie = |name| foto(a, name).entscheidung;
     for name in ["IMG_01", "IMG_02", "IMG_11", "IMG_12"] {
         assert_eq!(wie(name), Some(Entscheidung::Ja), "{name}");

@@ -201,6 +201,46 @@ fn ein_wieder_erreichbarer_ordner_wird_nachgeholt() {
     assert_eq!(hinweise(&auftraege), [&soll]);
 }
 
+/// Dort gehörte der Platz des Textes zum Stil des Ordners. Er gilt auch für Fotos, die erst hier
+/// behalten werden, bis jemand den Text auf allen verschiebt.
+#[test]
+fn der_textplatz_eines_ordners_gilt_fuer_neue_fotos() {
+    let mut a = auswahl("vorgaenger-1", 25, "D:\\Meer");
+    let mut berge = OrdnerWahl::neu("D:\\Berge");
+    berge.textplatz = Some([1.0, 0.0]);
+    a.ordner.push(berge);
+    let text = serde_json::to_string(&a).unwrap();
+    assert_eq!(serde_json::from_str::<Auswahl>(&text).unwrap(), a);
+    let id = a.id.clone();
+    let mut z = zustand(vec![a], Einstellungen::default());
+    for ordner in ["D:\\Meer", "D:\\Berge"] {
+        let fotos = [3, 4].map(|nr| kern::zustand::FotoInfo {
+            id: foto(ordner, nr),
+            name: format!("IMG_{nr}"),
+            pfad: format!("{ordner}\\IMG_{nr}.jpg").into(),
+            breite: 600,
+            hoehe: 400,
+            zeit: am(1),
+            geaendert: 1,
+            aufnahme_bekannt: true,
+            aehnlich: None,
+            verwackelt: false,
+            vorschlag: None,
+        });
+        z.bestand.insert(ordner.into(), fotos.to_vec());
+    }
+    let platz = |z: &Zustand, ordner: &str| {
+        let foto = foto(ordner, 3);
+        z.bearbeitung(&z.auswahlen[0], &foto).textplatz
+    };
+    assert_eq!(platz(&z, "D:\\Meer"), None);
+    assert_eq!(platz(&z, "D:\\Berge"), Some([1.0, 0.0]));
+    los(&mut z, Befehl::Weitermachen(id));
+    los(&mut z, Befehl::TextplatzSetzen([0.0, 0.5]));
+    assert_eq!(platz(&z, "D:\\Berge"), None);
+    assert_eq!(z.auswahlen[0].text.platz, [0.0, 0.5]);
+}
+
 #[test]
 fn eigene_einstellungen_gehen_vor() {
     let stil = |name: &str, gross: bool| BenannterStil {

@@ -61,7 +61,7 @@ fn exportiert(bilder: usize, fehlend: usize, abgebrochen: bool) -> String {
 }
 
 fn uebernommen(auswahlen: usize, fotos: usize, rest: bool) -> String {
-    let fotos = match fotos {
+    let mit = match fotos {
         0 => String::new(),
         n => format!(
             " mit {}",
@@ -69,10 +69,13 @@ fn uebernommen(auswahlen: usize, fotos: usize, rest: bool) -> String {
         ),
     };
     let da = match auswahlen {
-        0 if fotos.is_empty() => "Deine Auswahlen waren schon da.".to_owned(),
-        0 => format!("Ordner{fotos} nachgeholt."),
-        1 => format!("1 Auswahl{fotos} ist übernommen."),
-        n => format!("{n} Auswahlen{fotos} sind übernommen."),
+        0 if fotos == 0 => "Deine Auswahlen waren schon da.".to_owned(),
+        0 => {
+            let fotos = anzahl(fotos, "entschiedenes Foto", "entschiedene Fotos");
+            format!("{fotos} nachgeholt.")
+        }
+        1 => format!("1 Auswahl{mit} ist übernommen."),
+        n => format!("{n} Auswahlen{mit} sind übernommen."),
     };
     if rest {
         format!("{da} Was fehlt, steht auf der Karte.")
@@ -743,10 +746,7 @@ mod tests {
         );
         assert_eq!(uebernommen(1, 0, false), "1 Auswahl ist übernommen.");
         assert_eq!(uebernommen(0, 0, false), "Deine Auswahlen waren schon da.");
-        assert_eq!(
-            uebernommen(0, 1, false),
-            "Ordner mit 1 entschiedenen Foto nachgeholt."
-        );
+        assert_eq!(uebernommen(0, 1, false), "1 entschiedenes Foto nachgeholt.");
     }
 
     #[test]

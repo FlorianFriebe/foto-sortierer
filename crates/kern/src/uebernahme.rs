@@ -225,3 +225,41 @@ pub struct Vorgaenger {
     /// wird gerade übernommen
     pub laeuft: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auswahl::Entscheidung;
+    use crate::verlauf::{Schritt, rueckgaengig, setzen};
+    use chrono::NaiveDate;
+
+    /// Solange noch etwas nachkommen kann, sieht „hier zurückgenommen“ anders aus als „noch nie
+    /// gesehen“. Danach bleibt der Stand so klein wie sonst.
+    #[test]
+    fn wieder_offen_bleibt_unterscheidbar() {
+        let tag = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
+        let foto = FotoId::neu("D:\\Meer\\IMG_1.jpg", 1, 1);
+        for (fehlt, bleibt) in [
+            (Fehlt::Entscheidungen, true),
+            (Fehlt::fotos(["img_1.jpg".into()].into(), [].into()), true),
+            (Fehlt::fotos(["img_2.jpg".into()].into(), [].into()), false),
+            (Fehlt::Nichts, false),
+        ] {
+            let uhr = tag.and_hms_opt(12, 0, 0).unwrap();
+            let mut a = Auswahl::neu(AuswahlId("a".into()), uhr);
+            a.ordner = vec![OrdnerWahl::neu("D:\\Meer")];
+            let stammt = Stammt {
+                ordner: "D:\\Meer".into(),
+                fehlt,
+                ..Default::default()
+            };
+            stammt.merken(&mut a.ordner[0]);
+            let vorher = setzen(&mut a, &foto, Some(Entscheidung::Nein), false);
+            let phase = a.phase;
+            a.verlauf.push(Schritt::Entschieden { vorher, phase });
+            rueckgaengig(&mut a);
+            assert_eq!(a.entscheidung(&foto), None);
+            assert_eq!(a.fotos.contains_key(&foto), bleibt, "{stammt:?}");
+        }
+    }
+}

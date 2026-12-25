@@ -61,7 +61,7 @@ fn uebernehmen_weitermachen_neu_starten_und_noch_einmal() {
     let mut t = start("e45", GROSS);
     let wurzel = t.ordner.path().to_owned();
     let vorher = abbild(&wurzel);
-    let zahlen = "3 Auswahlen · 7 Fotos behalten · 4 aussortiert · 7 Bearbeitungen · 1 Ort · \
+    let zahlen = "3 Auswahlen · 7 Fotos behalten · 4 aussortiert · 4 Bearbeitungen · 1 Ort · \
                   1 eigener Stil · 2 Vorlagen · 2 geänderte Tasten";
     assert!(t.sichtbar(zahlen), "{:?}", t.texte());
     t.schuss("karte");
