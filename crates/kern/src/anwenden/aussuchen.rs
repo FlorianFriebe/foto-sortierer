@@ -95,7 +95,7 @@ impl Lauf<'_> {
         if self.z.einstellungen.bedienung.schlauer_ausschnitt && info.mitte(&a.rahmen).is_none() {
             return;
         }
-        let vorschlag = self.z.vorschlag(&a.rahmen, Some(info));
+        let vorschlag = self.z.vorschlag(a, Some(info));
         if let Some(a) = self.z.aktiv_mut() {
             let stand = a.fotos.entry(foto.clone()).or_default();
             stand.bearbeitung = Some(match stand.bearbeitung.take() {

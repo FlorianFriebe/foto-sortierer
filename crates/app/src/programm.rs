@@ -108,14 +108,13 @@ impl Programm {
         })
     }
 
-    /// Sucht nach dem Stand des Bilderrahmen-Swipers, solange ihn noch niemand übernommen oder
-    /// ausgeblendet hat.
+    /// Schützt die Zielordner des Bilderrahmen-Swipers und sucht nach seinem Stand, solange ihn noch
+    /// niemand ganz übernommen oder ausgeblendet hat.
     #[must_use]
     pub fn mit_vorgaenger(mut self, quelle: Option<Quelle>) -> Self {
         if let Some(quelle) = quelle.filter(|_| !self.pruefen) {
-            if !self.zustand.einstellungen.vorgaenger.fertig {
-                uebernahme::suchen(&quelle, &self.rueckweg);
-            }
+            let fertig = self.zustand.einstellungen.vorgaenger.fertig;
+            uebernahme::suchen(&quelle, fertig, &self.rueckweg);
             self.vorgaenger = Some(quelle);
         }
         self

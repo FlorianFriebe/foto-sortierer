@@ -357,6 +357,8 @@ pub enum Meldung {
     VorgaengerGefunden(Fund),
     /// Gelesen und übersetzt, einzutragen in den eigenen Stand
     VorgaengerGelesen(Box<Uebernahme>),
+    /// Es ging gar nicht, mit dem Grund in Worten. Eingetragen ist nichts.
+    VorgaengerUnlesbar(String),
     Fehler(String),
 }
 

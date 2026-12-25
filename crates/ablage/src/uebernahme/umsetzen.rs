@@ -18,7 +18,7 @@ use kern::einstellungen::{
     form_gueltig,
 };
 use kern::textstil;
-use kern::uebernahme::{FEHLT, Fund, Uebernahme};
+use kern::uebernahme::{Fehlt, Fund, Stammt, Uebernahme};
 use kern::verlauf::{Schritt, Vorher};
 use kern::zuschnitt;
 use serde_json::{Value, json};
@@ -74,6 +74,7 @@ fn planen(stand: &Stand) -> Vec<Plan<'_>> {
         let ordner: BTreeSet<&Path> = ziel
             .bilder
             .keys()
+            .chain(&ziel.kaputt)
             .filter_map(|foto| foto.parent())
             .filter(|o| !vergeben.iter().any(|(z, v, _)| *z == ziel.ort && v == o))
             .collect();
@@ -91,13 +92,19 @@ fn planen(stand: &Stand) -> Vec<Plan<'_>> {
 pub fn zaehlen(stand: &Stand) -> Fund {
     let eintraege = || stand.ziele.iter().flat_map(|z| z.bilder.values());
     let mit = |d: &str| eintraege().filter(|e| e.d == d).count();
+    // Zu jedem behaltenen Foto speichert er eine Bearbeitung, auch wenn nichts verändert ist.
+    let veraendert = |e: &&Eintrag| {
+        let edit = e.edit.as_ref().filter(|_| e.d == "keep");
+        edit.is_some_and(|edit| {
+            let edit = serde_json::from_value::<Bearbeitet>(edit.clone());
+            edit.is_ok_and(|edit| edit != Bearbeitet::default())
+        })
+    };
     Fund {
         auswahlen: planen(stand).len(),
         ja: mit("keep"),
         nein: mit("skip"),
-        bearbeitet: eintraege()
-            .filter(|e| e.d == "keep" && e.edit.is_some())
-            .count(),
+        bearbeitet: eintraege().filter(veraendert).count(),
         orte: stand.orte.len(),
         stile: stand.stile.len(),
         vorlagen: if stand.benannt { stand.ziele.len() } else { 0 },
@@ -144,6 +151,7 @@ pub fn umsetzen(stand: Stand, masse: Masse<'_>, jetzt: NaiveDateTime) -> Ueberna
     Uebernahme {
         auswahlen,
         einstellungen,
+        einstellungen_ganz: stand.einstellungen_ganz,
         rest,
     }
 }
@@ -151,9 +159,6 @@ pub fn umsetzen(stand: Stand, masse: Masse<'_>, jetzt: NaiveDateTime) -> Ueberna
 /// Zählt, was sich nicht übertragen ließ.
 #[derive(Default)]
 struct Rest {
-    ordner_fehlen: BTreeSet<PathBuf>,
-    /// Ordner und darin fehlende Fotos
-    fotos_fehlen: BTreeMap<PathBuf, usize>,
     unbekannt: usize,
     bearbeitung_kaputt: usize,
     ohne_masse: usize,
@@ -164,29 +169,6 @@ struct Rest {
 
 impl Rest {
     fn saetze(&self, aus: &mut Vec<String>) {
-        if !self.ordner_fehlen.is_empty() {
-            let pfade: Vec<_> = self
-                .ordner_fehlen
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect();
-            aus.push(format!(
-                "Nicht erreichbar: {}. Schließ das Laufwerk an und übernimm noch einmal.",
-                pfade.join(", ")
-            ));
-        }
-        for (ordner, anzahl) in &self.fotos_fehlen {
-            aus.push(match anzahl {
-                1 => format!(
-                    "In {} fehlt 1 entschiedenes Foto. Es ist verschoben oder gelöscht.",
-                    ordner.display()
-                ),
-                n => format!(
-                    "In {} fehlen {n} entschiedene Fotos. Sie sind verschoben oder gelöscht.",
-                    ordner.display()
-                ),
-            });
-        }
         let mut zahl = |anzahl: usize, text: &str| {
             if anzahl > 0 {
                 aus.push(format!("{text}: {anzahl}."));
@@ -266,28 +248,41 @@ impl<'a> Werk<'a> {
             let ort = stand.orte.get(*alt).cloned();
             o.ort = ort.unwrap_or_else(|| ordnername(alt));
             let stil = self.ordnerstil(alt);
+            // Dort gehörte der Platz zum Stil, hier zum einzelnen Foto. Deshalb gilt er auch am
+            // Ordner, für alle, die noch kommen.
             let platz = stil.as_ref().map(|(_, platz)| *platz);
+            o.textplatz = platz.filter(|p| *p != a.text.platz);
             o.stil = stil.map(|(stil, _)| stil);
+            let mut stammt = Stammt {
+                ziel: ziel.ort.to_string_lossy().into_owned(),
+                ordner: alt.to_string_lossy().into_owned(),
+                ..Default::default()
+            };
             let Some(neu) = neu else {
-                let alt_text = alt.to_string_lossy().into_owned();
-                o.mehr.insert(FEHLT.into(), alt_text.into());
+                stammt.fehlt = Fehlt::Ordner;
+                stammt.merken(&mut o);
                 a.ordner.push(o);
-                self.rest.ordner_fehlen.insert(alt.to_path_buf());
                 continue;
             };
-            a.ordner.push(o);
-            let mut fehlen = 0;
+            let klein = |foto: &Path| {
+                let name = foto.file_name().unwrap_or_default();
+                name.to_string_lossy().to_lowercase()
+            };
+            let hierin = ziel.kaputt.iter().filter(|f| f.parent() == Some(alt));
+            let mut unlesbar: BTreeSet<String> = hierin.map(|f| klein(f)).collect();
+            let mut weg = BTreeSet::new();
             for (foto, eintrag) in fotos {
                 let Some(name) = foto.file_name() else {
                     continue;
                 };
                 let hier = neu.join(name);
                 let Some(id) = kennung(&hier) else {
-                    fehlen += 1;
+                    weg.insert(klein(foto));
                     continue;
                 };
                 let Some(mut f) = self.foto(&hier, eintrag, ziel, &masse, a.ablauf) else {
                     self.rest.unbekannt += 1;
+                    unlesbar.insert(klein(foto));
                     continue;
                 };
                 if let (Some(b), Some(platz)) = (&mut f.bearbeitung, platz) {
@@ -296,9 +291,12 @@ impl<'a> Werk<'a> {
                 kennungen.insert(foto, id.clone());
                 a.fotos.insert(id, f);
             }
-            if fehlen > 0 {
-                self.rest.fotos_fehlen.insert(neu, fehlen);
-            }
+            stammt.fehlt = match ziel.unlesbar {
+                true => Fehlt::Entscheidungen,
+                false => Fehlt::fotos(weg, unlesbar),
+            };
+            stammt.merken(&mut o);
+            a.ordner.push(o);
         }
         // Grob Ausgesuchtes wartet noch auf den zweiten Durchgang.
         let grob = |foto: &&Path| ziel.bilder.get(*foto).is_some_and(|e| e.grob);

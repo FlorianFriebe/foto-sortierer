@@ -1,11 +1,12 @@
 //! Holt die Dateien des Vorgängers. Jede Angabe wird einzeln gelesen, damit eine kaputte nicht die
 //! übrigen mitnimmt.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
-use std::io;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use ron::Value as Ron;
 use serde::de::DeserializeOwned;
@@ -33,6 +34,8 @@ pub struct Stand {
     pub diashow: Diashow,
     /// Gibt es Maße und Zielordner als benannte Formate? Sonst steht nur das eine da.
     pub benannt: bool,
+    /// Alle Einstellungen ließen sich lesen.
+    pub einstellungen_ganz: bool,
     /// Was sich nicht lesen ließ, in Worten
     pub unlesbar: Vec<String>,
 }
@@ -55,45 +58,98 @@ pub struct Ziel {
     /// Der Ordner ist da. Fehlt darin ein fertiges Bild, hat es jemand gelöscht.
     pub da: bool,
     pub bilder: BTreeMap<PathBuf, Eintrag>,
+    /// Fotos, deren Eintrag beschädigt ist
+    pub kaputt: BTreeSet<PathBuf>,
+    /// Es gibt hier Entscheidungen, sie ließen sich aber nicht lesen.
+    pub unlesbar: bool,
     /// Reihenfolge der Entscheidungen
     pub verlauf: Vec<PathBuf>,
     pub geaendert: Option<SystemTime>,
 }
 
+/// Größer ist keine echte Datei des Vorgängers. 64 MB reichen für rund 200.000 Fotos.
+const GRENZE: u64 = 64 * 1024 * 1024;
+/// Der Vorgänger leert die Einstellungen beim Speichern erst und schreibt sie dann neu. So oft und in
+/// diesem Abstand wird deshalb nachgesehen, bevor sie als unlesbar gelten.
+const VERSUCHE: u32 = 6;
+const PAUSE: Duration = Duration::from_millis(200);
+
+fn inhalt(pfad: &Path) -> io::Result<Vec<u8>> {
+    let datei = File::open(pfad)?;
+    let mut inhalt = Vec::new();
+    datei.take(GRENZE + 1).read_to_end(&mut inhalt)?;
+    if inhalt.len() as u64 > GRENZE {
+        let text = format!("Die Datei ist größer als {} MB", GRENZE / 1024 / 1024);
+        return Err(io::Error::new(io::ErrorKind::InvalidData, text));
+    }
+    Ok(inhalt)
+}
+
+/// Liest eine Datei, auch wenn der Vorgänger sie gerade noch schreibt oder sperrt. `None`, wenn es
+/// sie nicht gibt.
+fn geduldig<T>(pfad: &Path, lesen: impl Fn(Vec<u8>) -> Option<T>) -> Result<Option<T>, String> {
+    let mut grund = String::new();
+    for versuch in 0..VERSUCHE {
+        if versuch > 0 {
+            thread::sleep(PAUSE);
+        }
+        grund = match inhalt(pfad) {
+            Ok(inhalt) => match lesen(inhalt) {
+                Some(gelesen) => return Ok(Some(gelesen)),
+                None => "Der Inhalt ist unvollständig oder beschädigt".into(),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(e.to_string()),
+            Err(e) => e.to_string(),
+        };
+    }
+    Err(grund)
+}
+
+fn einstellungen(quelle: &Quelle) -> Result<Option<Map<String, Value>>, String> {
+    geduldig(&quelle.einstellungen, |inhalt| felder(&inhalt))
+}
+
+/// Alle Ordner, in denen der Vorgänger ablegt, soweit er sie noch kennt.
+pub fn zielordner(quelle: &Quelle) -> Vec<PathBuf> {
+    let felder = einstellungen(quelle).ok().flatten().unwrap_or_default();
+    let pfad = |wert: &Value| wert.as_str().map(PathBuf::from);
+    let liste = |name: &str| felder.get(name).and_then(Value::as_array);
+    let profile = liste("profiles").into_iter().flatten();
+    let sitzungen = liste("sessions").into_iter().flatten();
+    let angaben = sitzungen.filter_map(|s| s.get("settings"));
+    let ziele = profile.chain(angaben).filter_map(|p| p.get("target"));
+    let ziele = ziele.chain(felder.get("target")).filter_map(pfad);
+    let gesichert = sicherungen(quelle).into_iter().filter_map(|(_, ziel)| ziel);
+    let standard = [quelle.standardziel.clone()];
+    ziele.chain(gesichert).chain(standard).collect()
+}
+
 /// `None`, wenn der Vorgänger hier nichts gespeichert hat.
-pub fn alles(quelle: &Quelle) -> Option<Stand> {
+///
+/// # Errors
+/// Die Einstellungen sind da, lassen sich aber nicht lesen.
+pub fn alles(quelle: &Quelle) -> Result<Option<Stand>, String> {
     let mut unlesbar = Vec::new();
-    let felder = match fs::read(&quelle.einstellungen) {
-        Ok(inhalt) => {
-            let felder = felder(&inhalt);
-            if felder.is_none() {
-                unlesbar.push(
-                    "Die Einstellungen sind beschädigt. Deshalb fehlen Namen, Maße, Orte, Stile \
-                     und Tasten."
-                        .into(),
-                );
-            }
-            felder
+    let felder = einstellungen(quelle).map_err(|grund| {
+        format!(
+            "Die Einstellungen des Bilderrahmen-Swipers lassen sich gerade nicht lesen. Schließ ihn \
+             und übernimm dann noch einmal. ({grund}.)"
+        )
+    })?;
+    if felder.is_none() {
+        if sicherungen(quelle).is_empty() {
+            return Ok(None);
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if sicherungen(quelle).is_empty() {
-                return None;
-            }
-            unlesbar.push(
-                "Die Einstellungen fehlen. Deshalb fehlen auch Namen, Maße, Orte, Stile und \
-                 Tasten."
-                    .into(),
-            );
-            None
-        }
-        Err(e) => {
-            unlesbar.push(format!("Die Einstellungen ließen sich nicht lesen: {e}."));
-            None
-        }
-    };
+        unlesbar.push(
+            "Die Einstellungen fehlen. Deshalb fehlen auch Namen, Maße, Orte, Stile und Tasten."
+                .into(),
+        );
+    }
     let ohne_einstellungen = felder.is_none();
     let mut l = Leser {
         felder: felder.unwrap_or_default(),
+        ganz: true,
         unlesbar,
     };
 
@@ -163,7 +219,7 @@ pub fn alles(quelle: &Quelle) -> Option<Stand> {
         }
     }
 
-    Some(Stand {
+    let mut stand = Stand {
         text: l.feld("text", "Text", Text::default()),
         orte: l.feld("places", "Orte", HashMap::new()),
         tasten: l.feld("keys", "Tasten", BTreeMap::new()),
@@ -185,12 +241,18 @@ pub fn alles(quelle: &Quelle) -> Option<Stand> {
         sitzungen,
         ziele,
         benannt,
-        unlesbar: l.unlesbar,
-    })
+        einstellungen_ganz: false,
+        unlesbar: Vec::new(),
+    };
+    stand.einstellungen_ganz = !ohne_einstellungen && l.ganz;
+    stand.unlesbar = l.unlesbar;
+    Ok(Some(stand))
 }
 
 struct Leser {
     felder: Map<String, Value>,
+    /// bisher war jede Angabe lesbar
+    ganz: bool,
     unlesbar: Vec<String>,
 }
 
@@ -200,6 +262,7 @@ impl Leser {
             return sonst;
         };
         serde_json::from_value(wert).unwrap_or_else(|_| {
+            self.ganz = false;
             self.unlesbar.push(format!("Unlesbare Angabe: {was}."));
             sonst
         })
@@ -216,9 +279,11 @@ impl Leser {
             };
             match serde_json::from_value(wert) {
                 Ok(wert) => gelesen.push(wert),
-                Err(_) => self
-                    .unlesbar
-                    .push(format!("{was} {heisst} ist beschädigt.")),
+                Err(_) => {
+                    self.ganz = false;
+                    self.unlesbar
+                        .push(format!("{was} {heisst} ist beschädigt."));
+                }
             }
         }
         gelesen
@@ -275,24 +340,25 @@ fn als_json(wert: Ron) -> Value {
 struct Fortschritt {
     bilder: BTreeMap<PathBuf, Eintrag>,
     verlauf: Vec<PathBuf>,
-    kaputt: usize,
+    kaputt: BTreeSet<PathBuf>,
     geaendert: Option<SystemTime>,
 }
 
 enum Gelesen {
     Da(Fortschritt),
     Nichts,
-    Kaputt,
+    /// mit dem Grund
+    Kaputt(String),
 }
 
 fn ziel(quelle: &Quelle, profil: Profil, unlesbar: &mut Vec<String>) -> Ziel {
     let ort = profil.target;
     let da = ort.is_dir();
     let hier = fortschritt(&ort.join(FORTSCHRITT));
-    let kaputt = matches!(hier, Gelesen::Kaputt);
+    let mut verloren = false;
     let gelesen = match hier {
         Gelesen::Da(f) => Some(f),
-        _ => match fortschritt(&sicherung(quelle, &ort)) {
+        hier => match fortschritt(&sicherung(quelle, &ort)) {
             // Wer den Zielordner löscht, will dort neu anfangen. Fehlt das ganze Laufwerk, nicht.
             Gelesen::Da(f) if !da && laufwerk_da(&ort) => {
                 if !f.bilder.is_empty() {
@@ -305,17 +371,21 @@ fn ziel(quelle: &Quelle, profil: Profil, unlesbar: &mut Vec<String>) -> Ziel {
                 None
             }
             Gelesen::Da(f) => Some(f),
-            Gelesen::Kaputt => {
+            Gelesen::Kaputt(grund) => {
+                verloren = true;
                 unlesbar.push(format!(
-                    "Die Entscheidungen zu {} sind beschädigt, auch in der Sicherung.",
+                    "Die Entscheidungen zu {} lassen sich nicht lesen, auch nicht aus der \
+                     Sicherung. ({grund}.)",
                     ort.display()
                 ));
                 None
             }
             Gelesen::Nichts => {
-                if kaputt {
+                if let Gelesen::Kaputt(grund) = hier {
+                    verloren = true;
                     unlesbar.push(format!(
-                        "Die Entscheidungen in {} sind beschädigt, und es gibt keine Sicherung.",
+                        "Die Entscheidungen in {} lassen sich nicht lesen, und es gibt keine \
+                         Sicherung. ({grund}.)",
                         ort.display()
                     ));
                 }
@@ -326,14 +396,14 @@ fn ziel(quelle: &Quelle, profil: Profil, unlesbar: &mut Vec<String>) -> Ziel {
     let gelesen = gelesen.unwrap_or(Fortschritt {
         bilder: BTreeMap::new(),
         verlauf: Vec::new(),
-        kaputt: 0,
+        kaputt: BTreeSet::new(),
         geaendert: None,
     });
-    if gelesen.kaputt > 0 {
+    if !gelesen.kaputt.is_empty() {
         unlesbar.push(format!(
             "Beschädigte Einträge zu Fotos in {}: {}.",
             ort.display(),
-            gelesen.kaputt
+            gelesen.kaputt.len()
         ));
     }
     Ziel {
@@ -342,6 +412,8 @@ fn ziel(quelle: &Quelle, profil: Profil, unlesbar: &mut Vec<String>) -> Ziel {
         menge: profil.goal,
         da,
         bilder: gelesen.bilder,
+        kaputt: gelesen.kaputt,
+        unlesbar: verloren,
         verlauf: gelesen.verlauf,
         geaendert: gelesen.geaendert,
         ort,
@@ -353,26 +425,36 @@ fn laufwerk_da(pfad: &Path) -> bool {
 }
 
 fn fortschritt(pfad: &Path) -> Gelesen {
-    let inhalt = match fs::read(pfad) {
-        Ok(inhalt) => inhalt,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Gelesen::Nichts,
-        Err(_) => return Gelesen::Kaputt,
+    // Er schreibt sie unter anderem Namen und benennt sie dann um. Halb ist sie also nie, höchstens
+    // einen Moment gesperrt.
+    let inhalt = match geduldig(pfad, Some) {
+        Ok(Some(inhalt)) => inhalt,
+        Ok(None) => return Gelesen::Nichts,
+        Err(grund) => return Gelesen::Kaputt(grund),
     };
+    let kaputt = || Gelesen::Kaputt("Die Datei ist beschädigt".into());
     let Ok(Value::Object(mut felder)) = serde_json::from_slice(&inhalt) else {
-        return Gelesen::Kaputt;
+        return kaputt();
     };
-    let Some(Value::Object(bilder)) = felder.remove("bilder") else {
-        return Gelesen::Kaputt;
+    let Some(Value::Object(eintraege)) = felder.remove("bilder") else {
+        return kaputt();
     };
-    let anzahl = bilder.len();
-    let bilder: BTreeMap<PathBuf, Eintrag> = bilder
-        .into_iter()
-        .filter_map(|(pfad, wert)| Some((pfad.into(), serde_json::from_value(wert).ok()?)))
-        .collect();
+    let mut bilder = BTreeMap::new();
+    let mut kaputte = BTreeSet::new();
+    for (pfad, wert) in eintraege {
+        match serde_json::from_value::<Eintrag>(wert) {
+            Ok(eintrag) => {
+                bilder.insert(pfad.into(), eintrag);
+            }
+            Err(_) => {
+                kaputte.insert(pfad.into());
+            }
+        }
+    }
     let verlauf = felder.remove("verlauf").unwrap_or_default();
     Gelesen::Da(Fortschritt {
-        kaputt: anzahl - bilder.len(),
         bilder,
+        kaputt: kaputte,
         // Ohne ihn fehlt nur „Rückgängig“ für früher Entschiedenes.
         verlauf: serde_json::from_value(verlauf).unwrap_or_default(),
         geaendert: fs::metadata(pfad).and_then(|d| d.modified()).ok(),

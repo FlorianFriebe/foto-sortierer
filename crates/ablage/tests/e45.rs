@@ -11,7 +11,7 @@ use ablage::uebernahme::{Fund, Uebernahme, finden, uebernehmen};
 use chrono::{NaiveDate, NaiveDateTime};
 use kern::auswahl::{Auswahl, Datumsformat, Entscheidung, FotoStand, Lage, Rand, ZeitraumArt};
 use kern::einstellungen::Thema;
-use kern::uebernahme::FEHLT;
+use kern::uebernahme::{Fehlt, Stammt, fehlt_noch};
 use kern::zuschnitt::{Zuschnitt, lage};
 
 use vorgaenger::{FORTSCHRITT, FOTOS, abbild, anlegen, einstellungen, quelle, sicherung};
@@ -32,8 +32,15 @@ impl Test {
         self.0.path()
     }
 
-    /// Übernimmt und prüft dabei, dass beim Vorgänger alles beim Alten bleibt.
+    /// Übernimmt und prüft dabei, dass beim Vorgänger alles beim Alten bleibt. Im Rest steht danach
+    /// alles, was auch die Karte nennt.
     fn los(&self) -> Uebernahme {
+        let mut alles = self.versuchen().unwrap();
+        alles.rest.extend(fehlt_noch(&alles.auswahlen));
+        alles
+    }
+
+    fn versuchen(&self) -> Result<Uebernahme, String> {
         let vorher = abbild(self.wurzel());
         let quelle = quelle(self.wurzel());
         finden(&quelle);
@@ -80,6 +87,10 @@ fn ausschnitt(a: &Auswahl, name: &str) -> Zuschnitt {
     )
 }
 
+fn fehlt(a: &Auswahl) -> Fehlt {
+    Stammt::von(&a.ordner[0]).unwrap().fehlt
+}
+
 fn nah(ist: f32, soll: f32) {
     assert!((ist - soll).abs() < 0.002, "{ist} statt {soll}");
 }
@@ -95,7 +106,7 @@ fn die_karte_nennt_zahlen() {
         auswahlen: 3,
         ja: 7,
         nein: 4,
-        bearbeitet: 7,
+        bearbeitet: 4,
         orte: 1,
         stile: 1,
         vorlagen: 2,
@@ -226,7 +237,7 @@ fn fehlender_ordner_wird_genannt_und_beim_naechsten_mal_nachgeholt() {
     nennt(&alles.rest, "Nicht erreichbar");
     let a = auswahl(&alles, "Wohnzimmer");
     assert!(a.fotos.is_empty());
-    assert!(a.ordner[0].mehr.contains_key(FEHLT));
+    assert_eq!(fehlt(a), Fehlt::Ordner);
 
     let stick = t.wurzel().join("Stick/Alt");
     fs::create_dir_all(&stick).unwrap();
@@ -237,7 +248,7 @@ fn fehlender_ordner_wird_genannt_und_beim_naechsten_mal_nachgeholt() {
     assert_eq!(nochmal.rest, [""; 0]);
     let b = auswahl(&nochmal, "Wohnzimmer");
     assert_eq!((b.fotos.len(), &b.id), (2, &a.id));
-    assert!(!b.ordner[0].mehr.contains_key(FEHLT));
+    assert_eq!(fehlt(b), Fehlt::Nichts);
     let ids = |u: &Uebernahme| {
         let mut ids: Vec<_> = u.auswahlen.iter().map(|a| a.id.clone()).collect();
         ids.sort();
@@ -258,31 +269,37 @@ fn kaputter_fortschritt_kommt_aus_der_sicherung() {
     // Auch die Sicherung ist hin: Die andere Auswahl kommt trotzdem.
     fs::write(sicherung(t.wurzel(), &ziel), "{").unwrap();
     let alles = t.los();
-    nennt(&alles.rest, "auch in der Sicherung");
-    nennt(&t.finden().unlesbar, "auch in der Sicherung");
+    nennt(&alles.rest, "auch nicht aus der Sicherung");
+    nennt(&t.finden().unlesbar, "auch nicht aus der Sicherung");
     assert!(auswahl(&alles, "Sommer 2025").fotos.is_empty());
     assert_eq!(auswahl(&alles, "Oma").fotos.len(), 2);
 }
 
 #[test]
 fn ohne_einstellungen_gelten_die_entscheidungen() {
-    for kaputt in [None, Some("({"), Some("{\"app\": \"(roots:[\"}")] {
+    let t = Test::neu();
+    fs::remove_file(einstellungen(t.wurzel())).unwrap();
+    let alles = t.los();
+    nennt(&alles.rest, "Die Einstellungen fehlen");
+    // Die Zielordner verraten die fertigen Bilder in der Sicherung.
+    let ja: usize = alles
+        .auswahlen
+        .iter()
+        .flat_map(|a| a.fotos.values())
+        .filter(|f| f.entscheidung == Some(Entscheidung::Ja))
+        .count();
+    assert_eq!(ja, 5);
+}
+
+/// Unlesbar sind sie auch, während er speichert. Dann kommt nichts ersatzweise herüber.
+#[test]
+fn mit_unlesbaren_einstellungen_kommt_nichts() {
+    for kaputt in ["({", "{\"app\": \"(roots:[\"}"] {
         let t = Test::neu();
-        let pfad = einstellungen(t.wurzel());
-        match kaputt {
-            None => fs::remove_file(&pfad).unwrap(),
-            Some(text) => fs::write(&pfad, text).unwrap(),
-        }
-        let alles = t.los();
-        nennt(&alles.rest, "Die Einstellungen");
-        // Die Zielordner verraten die fertigen Bilder in der Sicherung.
-        let ja: usize = alles
-            .auswahlen
-            .iter()
-            .flat_map(|a| a.fotos.values())
-            .filter(|f| f.entscheidung == Some(Entscheidung::Ja))
-            .count();
-        assert_eq!(ja, 5, "{kaputt:?}");
+        fs::write(einstellungen(t.wurzel()), kaputt).unwrap();
+        let grund = t.versuchen().unwrap_err();
+        assert!(grund.contains("lassen sich gerade nicht lesen"), "{grund}");
+        assert_eq!(t.finden().unlesbar, [grund]);
     }
 }
 

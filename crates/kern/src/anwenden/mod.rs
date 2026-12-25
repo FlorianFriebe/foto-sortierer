@@ -4,7 +4,7 @@ mod angaben;
 mod ansehen;
 mod aussuchen;
 mod durchgang;
-mod ersetzen;
+pub(crate) mod ersetzen;
 mod im_ziel;
 mod licht;
 mod meldungen;

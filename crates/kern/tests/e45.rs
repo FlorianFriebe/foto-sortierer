@@ -6,7 +6,7 @@ use kern::anwenden::anwenden;
 use kern::auswahl::{Auswahl, AuswahlId, Entscheidung, FotoId, FotoStand, OrdnerWahl, Rahmen};
 use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
 use kern::einstellungen::{BenannterStil, Einstellungen, Thema};
-use kern::uebernahme::{FEHLT, Fund, Uebernahme};
+use kern::uebernahme::{Fehlt, Fund, Stammt, Uebernahme};
 use kern::zustand::{Zeit, Zustand};
 
 fn am(tag: u32) -> NaiveDateTime {
@@ -61,7 +61,17 @@ fn uebernahme(auswahlen: Vec<Auswahl>, rest: &[&str]) -> Uebernahme {
     Uebernahme {
         auswahlen,
         einstellungen: Einstellungen::default(),
+        einstellungen_ganz: true,
         rest: rest.iter().map(|r| (*r).to_owned()).collect(),
+    }
+}
+
+fn stammt(ordner: &str, fehlt: Fehlt) -> Stammt {
+    Stammt {
+        ziel: "D:\\Rahmen".into(),
+        ordner: ordner.into(),
+        fehlt,
+        ersetzt: false,
     }
 }
 
@@ -166,20 +176,21 @@ fn ein_wieder_erreichbarer_ordner_wird_nachgeholt() {
     let mut z = zustand(vec![], Einstellungen::default());
     let mut ohne = auswahl("vorgaenger-1", 25, "E:\\Stick");
     ohne.fotos.clear();
-    ohne.ordner[0].mehr.insert(FEHLT.into(), "E:\\Stick".into());
-    gelesen(
-        &mut z,
-        uebernahme(vec![ohne], &["Nicht erreichbar: E:\\Stick."]),
-    );
+    stammt("E:\\Stick", Fehlt::Ordner).merken(&mut ohne.ordner[0]);
+    gelesen(&mut z, uebernahme(vec![ohne], &[]));
+    let rest = &z.einstellungen.vorgaenger.rest;
+    assert!(rest[0].starts_with("Nicht erreichbar: E:\\Stick."));
     // Eins hat man hier schon anders entschieden. Das Laufwerk heißt jetzt F.
     let hier = &mut z.auswahlen[0];
     let eigene = foto("F:\\Stick", 2);
     hier.fotos.insert(eigene.clone(), stand(Entscheidung::Ja));
-    let da = auswahl("vorgaenger-1", 25, "F:\\Stick");
+    let mut da = auswahl("vorgaenger-1", 25, "F:\\Stick");
+    stammt("E:\\Stick", Fehlt::Nichts).merken(&mut da.ordner[0]);
     let auftraege = gelesen(&mut z, uebernahme(vec![da], &[]));
     let hier = &z.auswahlen[0];
     assert_eq!(hier.ordner[0].pfad, "F:\\Stick");
-    assert!(!hier.ordner[0].mehr.contains_key(FEHLT));
+    let fehlt = Stammt::von(&hier.ordner[0]).unwrap().fehlt;
+    assert_eq!(fehlt, Fehlt::Nichts);
     assert_eq!(hier.fotos.len(), 2);
     assert_eq!(hier.entscheidung(&eigene), Some(Entscheidung::Ja));
     let soll = Hinweis::Uebernommen {

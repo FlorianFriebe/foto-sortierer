@@ -3,7 +3,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use ablage::uebernahme::{Quelle, finden, uebernehmen};
+use ablage::uebernahme::{Quelle, finden, uebernehmen, zielordner_schuetzen};
 use bild::laden::Bedarf;
 use kern::befehl::{Befehl, Hinweis, Meldung};
 use kern::einstellungen::Einstellungen;
@@ -13,10 +13,15 @@ use oberflaeche::tasten::{Aktion, Kuerzel};
 use super::{Rueckweg, Werkzeug};
 use crate::arbeiter::werkstatt::fremd;
 
-/// Sieht nach, ob es etwas zu übernehmen gibt. Die Startseite wartet nicht darauf.
-pub fn suchen(quelle: &Quelle, rueckweg: &Rueckweg) {
+/// Sieht nach, wo der Vorgänger ablegt und ob es noch etwas zu übernehmen gibt. Die Startseite
+/// wartet nicht darauf.
+pub fn suchen(quelle: &Quelle, fertig: bool, rueckweg: &Rueckweg) {
     let quelle = quelle.clone();
     rueckweg.im_hintergrund(move |weg| {
+        zielordner_schuetzen(&quelle);
+        if fertig {
+            return;
+        }
         let fund = catch_unwind(AssertUnwindSafe(|| finden(&quelle)));
         match fund {
             Ok(fund) if fund.ist_leer() => {}
@@ -34,25 +39,30 @@ pub fn ausfuehren(w: &mut Werkzeug<'_>) {
     w.rueckweg.im_hintergrund(move |weg| {
         let alles = catch_unwind(AssertUnwindSafe(|| lesen(&quelle)));
         // Ohne Antwort bliebe die Karte bei „Wird übernommen“ stehen.
-        let alles = alles.unwrap_or_else(|_| Uebernahme {
-            auswahlen: Vec::new(),
-            einstellungen: Einstellungen::default(),
-            rest: vec!["Beim Übernehmen ging etwas schief. Es ist noch nichts da.".into()],
+        let alles = alles.unwrap_or_else(|_| {
+            Err("Beim Übernehmen ging etwas schief. Es ist nichts dazugekommen.".into())
         });
-        for satz in &alles.rest {
-            tracing::warn!("Aus dem Bilderrahmen-Swiper: {satz}");
-        }
-        weg.befehl(Befehl::Gemeldet(Meldung::VorgaengerGelesen(Box::new(
-            alles,
-        ))));
+        let meldung = match alles {
+            Ok(alles) => {
+                for satz in &alles.rest {
+                    tracing::warn!("Aus dem Bilderrahmen-Swiper: {satz}");
+                }
+                Meldung::VorgaengerGelesen(Box::new(alles))
+            }
+            Err(grund) => {
+                tracing::warn!("Bilderrahmen-Swiper: {grund}");
+                Meldung::VorgaengerUnlesbar(grund)
+            }
+        };
+        weg.befehl(Befehl::Gemeldet(meldung));
     });
 }
 
-fn lesen(quelle: &Quelle) -> Uebernahme {
+fn lesen(quelle: &Quelle) -> Result<Uebernahme, String> {
     let jetzt = chrono::Local::now().naive_local();
-    let mut alles = uebernehmen(quelle, &masse, jetzt);
+    let mut alles = uebernehmen(quelle, &masse, jetzt)?;
     tasten_uebersetzen(&mut alles.einstellungen, &mut alles.rest);
-    alles
+    Ok(alles)
 }
 
 /// Breite und Höhe, so wie das Foto aufrecht aussieht. HEIC und AVIF verraten sie erst beim Laden.

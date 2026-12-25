@@ -71,12 +71,12 @@ mod tests {
         let ordner = tempfile::tempdir().unwrap();
         let da = ordner.path();
         fs::write(da.join(".bilderrahmen_status.json"), "{}").unwrap();
-        for ort in [da.to_owned(), da.join("Quer"), da.join("hochkant")] {
+        let neu = da.join("eigener").join("darin");
+        for ort in [da.to_owned(), da.join("Quer"), da.join("hochkant"), neu] {
             let ergebnis = pruefen(&ort, &|_| None);
             assert!(matches!(ergebnis, Err(Fehler::Vorgaenger(_))), "{ort:?}");
         }
         assert_eq!(fs::read_dir(da).unwrap().count(), 1);
-        assert!(pruefen(&da.join("eigener"), &|_| None).is_ok());
     }
 
     /// Ein Ordner, in den man nur hineinsehen darf.

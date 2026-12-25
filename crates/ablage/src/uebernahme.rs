@@ -6,6 +6,7 @@
 
 mod format;
 mod lesen;
+mod schutz;
 mod umsetzen;
 
 use std::ffi::OsString;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
 pub use kern::uebernahme::{Fund, Uebernahme};
+pub(crate) use schutz::{gehoert_vorgaenger, ist_zielordner};
 
 /// Fortschritt des Vorgängers, liegt in seinem Zielordner.
 const FORTSCHRITT: &str = ".bilderrahmen_status.json";
@@ -52,40 +54,36 @@ impl Quelle {
     }
 }
 
-/// Liegt hier der Fortschritt des Vorgängers? Dann ist es sein Zielordner.
-pub(crate) fn ist_zielordner(ordner: &Path) -> bool {
-    ordner.join(FORTSCHRITT).is_file()
-}
-
-/// Legt der Vorgänger hier ab? Seine fertigen Bilder liegen in „Quer“ und „Hochkant“ darin.
-pub(crate) fn gehoert_vorgaenger(ordner: &Path) -> bool {
-    let unter = |name: &str| {
-        ordner
-            .file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case(name))
-    };
-    let darueber = || ordner.parent().is_some_and(ist_zielordner);
-    ist_zielordner(ordner) || (unter("Quer") || unter("Hochkant")) && darueber()
+/// Merkt sich, wo der Vorgänger ablegt, solange das Programm läuft. Danach lehnt jede Ausgabe
+/// diese Ordner ab, auch wenn der Fortschritt darin fehlt. Liest die Einstellungen und kann dauern.
+pub fn zielordner_schuetzen(quelle: &Quelle) {
+    schutz::merken(lesen::zielordner(quelle));
 }
 
 /// Zählt, was es zu übernehmen gibt. Leer, wenn der Vorgänger hier nie lief.
 pub fn finden(quelle: &Quelle) -> Fund {
-    lesen::alles(quelle).map_or_else(Fund::default, |stand| umsetzen::zaehlen(&stand))
+    match lesen::alles(quelle) {
+        Ok(stand) => stand.map_or_else(Fund::default, |stand| umsetzen::zaehlen(&stand)),
+        Err(grund) => Fund {
+            unlesbar: vec![grund],
+            ..Default::default()
+        },
+    }
 }
 
 /// Liest alles und übersetzt es. `masse` nennt Breite und Höhe eines Fotos, so wie es aufrecht
 /// aussieht. `jetzt` gilt für Auswahlen ohne eigenen Zeitpunkt.
+///
+/// # Errors
+/// Die Einstellungen lassen sich nicht lesen, vielleicht speichert er gerade. Ersatzweise gelesen
+/// sähe alles anders aus als beim nächsten Mal, deshalb kommt dann nichts herüber.
 pub fn uebernehmen(
     quelle: &Quelle,
     masse: &dyn Fn(&Path) -> Option<(u32, u32)>,
     jetzt: NaiveDateTime,
-) -> Uebernahme {
-    match lesen::alles(quelle) {
-        Some(stand) => umsetzen::umsetzen(stand, masse, jetzt),
-        None => Uebernahme {
-            auswahlen: Vec::new(),
-            einstellungen: Default::default(),
-            rest: vec!["Der Stand des Bilderrahmen-Swipers ist nicht mehr da.".into()],
-        },
+) -> Result<Uebernahme, String> {
+    match lesen::alles(quelle)? {
+        Some(stand) => Ok(umsetzen::umsetzen(stand, masse, jetzt)),
+        None => Err("Der Stand des Bilderrahmen-Swipers ist nicht mehr da.".into()),
     }
 }

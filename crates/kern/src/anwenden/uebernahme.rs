@@ -3,15 +3,19 @@
 //! Was hier schon eingestellt oder entschieden ist, gilt weiter. Dazu kommt nur, was fehlt. So darf
 //! man auch ein zweites Mal übernehmen, etwa wenn beim ersten Mal ein Laufwerk nicht da war.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use super::Lauf;
-use crate::auswahl::{Auswahl, AuswahlId};
+use super::ersetzen::vergleichbar;
+use super::start::ohne_laufwerk;
+use crate::auswahl::{Auswahl, AuswahlId, FotoId, FotoStand, OrdnerWahl};
 use crate::befehl::{Auftrag, Befehl, Hinweis};
 use crate::einstellungen::Einstellungen;
-use crate::uebernahme::{FEHLT, Fund, Uebernahme, Vorgaenger};
-use crate::zustand::StartSchritt;
+use crate::uebernahme::{Fehlt, Fund, Stammt, Uebernahme, Vorgaenger, fehlt_noch, name_in};
+use crate::zustand::{FotoInfo, StartSchritt};
+
+type Fotos = BTreeMap<FotoId, FotoStand>;
 
 impl Lauf<'_> {
     pub(super) fn befehl_uebernahme(&mut self, befehl: Befehl) {
@@ -53,50 +57,76 @@ impl Lauf<'_> {
         self.einstellungen();
     }
 
+    /// Es ließ sich nichts lesen. Was schon da ist, bleibt, und ein neuer Versuch geht jederzeit.
+    pub(super) fn vorgaenger_unlesbar(&mut self, grund: String) {
+        if let Some(karte) = &mut self.z.vorgaenger {
+            karte.laeuft = false;
+            karte.fund = Fund {
+                unlesbar: vec![grund.clone()],
+                ..Default::default()
+            };
+        }
+        self.hinweis(Hinweis::Fehler(grund));
+    }
+
     pub(super) fn vorgaenger_eintragen(&mut self, alles: Uebernahme) {
-        let schon = std::mem::take(&mut self.z.einstellungen.vorgaenger.auswahlen);
+        let mut merker = std::mem::take(&mut self.z.einstellungen.vorgaenger);
+        // Der Stand einer Auswahl und die Einstellungen werden einzeln gesichert. Fehlt eines
+        // davon, kennt das andere den Ordner noch.
+        let hier = self.z.auswahlen.iter().flat_map(|a| &a.ordner);
+        let hier = hier.filter_map(Stammt::von).map(|s| s.schluessel());
+        let schon: BTreeSet<String> = hier.chain(std::mem::take(&mut merker.ordner)).collect();
+        merker.ordner.clone_from(&schon);
+        merker.auswahlen.extend(eigene(&self.z.auswahlen));
+
         let (mut neue, mut fotos) = (0, 0);
-        let mut stelle = 0;
-        for auswahl in alles.auswahlen {
-            let id = auswahl.id.clone();
-            let da = self.z.auswahlen.iter().position(|a| a.id == id);
-            match da {
-                Some(nr) => {
-                    let dazu = nachholen(&mut self.z.auswahlen[nr], auswahl);
-                    if dazu == 0 {
-                        continue;
-                    }
-                    fotos += dazu;
-                }
-                // Jemand hat sie nach dem Übernehmen entfernt.
-                None if schon.contains(&id) => continue,
-                None => {
-                    neue += 1;
-                    fotos += entschieden(&auswahl);
-                    // Zwischen den eigenen steht sie dort, wo sie nach der Zeit hingehört.
-                    let spaeter = |a: &Auswahl| a.geaendert > auswahl.geaendert;
-                    while self.z.auswahlen.get(stelle).is_some_and(spaeter) {
-                        stelle += 1;
-                    }
-                    self.z.auswahlen.insert(stelle, auswahl);
-                    stelle += 1;
+        for mut auswahl in alles.auswahlen {
+            let mut dazu = Vec::new();
+            for ordner in std::mem::take(&mut auswahl.ordner) {
+                let stammt = stammt(&ordner);
+                let schluessel = stammt.schluessel();
+                if schon.contains(&schluessel) {
+                    fotos += self.vorgaenger_nachholen(&auswahl, &ordner, &stammt);
+                } else {
+                    merker.ordner.insert(schluessel);
+                    dazu.push(ordner);
                 }
             }
-            self.auftrag(Auftrag::StandSofortSichern(id));
+            if dazu.is_empty() {
+                continue;
+            }
+            nur_aus(&mut auswahl, &dazu);
+            fotos += entschieden(&auswahl);
+            let da = self.z.auswahlen.iter().position(|a| a.id == auswahl.id);
+            if let Some(nr) = da {
+                anhaengen(&mut self.z.auswahlen[nr], dazu, auswahl.fotos);
+                self.vorgaenger_sichern(nr, true);
+                continue;
+            }
+            auswahl.ordner = dazu;
+            // Eine entfernte Auswahl könnte über „Rückgängig“ wiederkommen.
+            auswahl.id = freie_kennung(auswahl.id, &merker.auswahlen);
+            merker.auswahlen.insert(auswahl.id.clone());
+            neue += 1;
+            // Zwischen den eigenen steht sie dort, wo sie nach der Zeit hingehört.
+            let spaeter = |a: &Auswahl| a.geaendert >= auswahl.geaendert;
+            let stelle = self.z.auswahlen.iter().take_while(|a| spaeter(a)).count();
+            self.z.auswahlen.insert(stelle, auswahl);
+            self.vorgaenger_sichern(stelle, false);
         }
         self.uebernommene_ordner_lesen();
 
-        let e = &mut self.z.einstellungen;
-        ergaenzen(e, alles.einstellungen);
-        let auswahlen = self.z.auswahlen.iter().map(|a| a.id.clone());
-        let eigene = |id: &AuswahlId| id.0.starts_with(KENNUNG);
-        let auswahlen: BTreeSet<_> = schon.into_iter().chain(auswahlen.filter(eigene)).collect();
-        let merker = &mut e.vorgaenger;
-        merker.auswahlen = auswahlen;
+        // Was hier inzwischen gelöscht oder umbenannt ist, käme sonst jedes Mal wieder.
+        if !merker.einstellungen {
+            ergaenzen(&mut self.z.einstellungen, alles.einstellungen);
+            merker.einstellungen = alles.einstellungen_ganz;
+        }
         merker.uebernommen = true;
-        merker.fertig = alles.rest.is_empty();
-        merker.rest = alles.rest;
+        merker.rest = fehlt_noch(&self.z.auswahlen);
+        merker.rest.extend(alles.rest);
+        merker.fertig = merker.rest.is_empty();
         let rest = !merker.fertig;
+        self.z.einstellungen.vorgaenger = merker;
         if rest {
             if let Some(karte) = &mut self.z.vorgaenger {
                 karte.laeuft = false;
@@ -110,6 +140,41 @@ impl Lauf<'_> {
             fotos,
             rest,
         });
+    }
+
+    /// Trägt nach, was beim letzten Mal in diesem Ordner fehlte. Gibt zurück, wie viele Fotos
+    /// dazukamen. Ist der Ordner hier in keiner Auswahl mehr, hat ihn jemand entfernt.
+    fn vorgaenger_nachholen(&mut self, neu: &Auswahl, ordner: &OrdnerWahl, s: &Stammt) -> usize {
+        let hat = |a: &Auswahl| a.ordner.iter().any(|o| dieselben(o, s));
+        let gleiche = |a: &&Auswahl| a.id == neu.id && hat(a);
+        // Steht der Ordner dort inzwischen in einer anderen Auswahl, bleibt er hier, wo er ist.
+        let genau = self.z.auswahlen.iter().any(|a| gleiche(&a));
+        let mut fotos = 0;
+        for nr in 0..self.z.auswahlen.len() {
+            let a = &mut self.z.auswahlen[nr];
+            if genau && a.id != neu.id {
+                continue;
+            }
+            let Some(da) = a.ordner.iter().position(|o| dieselben(o, s)) else {
+                continue;
+            };
+            let vorher = a.ordner[da].clone();
+            let dazu = nachholen(a, da, &neu.fotos, ordner, s, &self.z.bestand);
+            fotos += dazu;
+            if dazu > 0 || self.z.auswahlen[nr].ordner[da] != vorher {
+                self.vorgaenger_sichern(nr, dazu > 0);
+            }
+        }
+        fotos
+    }
+
+    fn vorgaenger_sichern(&mut self, nr: usize, bilder: bool) {
+        let a = &self.z.auswahlen[nr];
+        let (id, ort) = (a.id.clone(), !a.ablage.ort.is_empty());
+        self.auftrag(Auftrag::StandSofortSichern(id.clone()));
+        if bilder && ort {
+            self.auftrag(Auftrag::Abgleichen(id));
+        }
     }
 
     fn uebernommene_ordner_lesen(&mut self) {
@@ -136,40 +201,119 @@ fn entschieden(a: &Auswahl) -> usize {
     mit.count()
 }
 
-/// Trägt nach, was in Ordnern liegt, die beim letzten Mal nicht da waren. Gibt zurück, wie viele
-/// Fotos dazukamen. Was hier inzwischen entschieden oder bearbeitet ist, bleibt.
-fn nachholen(hier: &mut Auswahl, neu: Auswahl) -> usize {
-    let mut dazu = 0;
-    for ordner in neu.ordner {
-        // Der alte Pfad steht in der Marke. Inzwischen kann das Laufwerk anders heißen.
-        let marke = |o: &&mut crate::auswahl::OrdnerWahl| {
-            let alt = o.mehr.get(FEHLT).and_then(|w| w.as_str());
-            alt.is_some_and(|alt| gleicher_ordner(alt, &ordner.pfad))
-        };
-        if ordner.mehr.contains_key(FEHLT) {
-            continue;
-        }
-        let Some(da) = hier.ordner.iter_mut().find(marke) else {
-            continue;
-        };
-        da.mehr.remove(FEHLT);
-        da.pfad = ordner.pfad;
-        let innen = super::start::ohne_laufwerk(&da.pfad);
-        for (id, stand) in &neu.fotos {
-            let hierin = super::start::foto_id_teile(id)
-                .and_then(|(pfad, _)| super::start::relativ_zu(pfad, &innen))
-                .is_some_and(|rest| !rest.contains('\\'));
-            if hierin && !hier.fotos.contains_key(id) {
-                dazu += usize::from(stand.entscheidung.is_some());
-                hier.fotos.insert(id.clone(), stand.clone());
-            }
-        }
-    }
-    dazu
+fn eigene(auswahlen: &[Auswahl]) -> impl Iterator<Item = AuswahlId> {
+    let ids = auswahlen.iter().map(|a| &a.id);
+    ids.filter(|id| id.0.starts_with(KENNUNG)).cloned()
 }
 
-fn gleicher_ordner(a: &str, b: &str) -> bool {
-    super::start::ohne_laufwerk(a) == super::start::ohne_laufwerk(b)
+fn freie_kennung(id: AuswahlId, vergeben: &BTreeSet<AuswahlId>) -> AuswahlId {
+    let mut frei = id.clone();
+    let mut nr = 2;
+    while vergeben.contains(&frei) {
+        frei = AuswahlId(format!("{}-{nr}", id.0));
+        nr += 1;
+    }
+    frei
+}
+
+/// Woher der Ordner kommt.
+fn stammt(ordner: &OrdnerWahl) -> Stammt {
+    Stammt::von(ordner).unwrap_or_else(|| Stammt {
+        ordner: ordner.pfad.clone(),
+        ..Default::default()
+    })
+}
+
+fn dieselben(ordner: &OrdnerWahl, s: &Stammt) -> bool {
+    stammt(ordner).schluessel() == s.schluessel()
+}
+
+/// Lässt nur Fotos aus diesen Ordnern übrig. Die anderen gibt es hier schon.
+fn nur_aus(a: &mut Auswahl, ordner: &[OrdnerWahl]) {
+    let hierin = |foto: &FotoId| ordner.iter().any(|o| name_in(foto, &o.pfad).is_some());
+    a.fotos.retain(|foto, _| hierin(foto));
+    a.aktuell.take_if(|foto| !hierin(foto));
+    a.verlauf.retain_mut(|schritt| {
+        let mut alle = true;
+        schritt.kennungen(&mut |foto| alle &= hierin(foto));
+        alle
+    });
+}
+
+/// Hängt Ordner an, die dort erst nach dem ersten Übernehmen dazukamen.
+fn anhaengen(hier: &mut Auswahl, ordner: Vec<OrdnerWahl>, fotos: Fotos) {
+    for neu in ordner {
+        let gleich = |o: &&mut OrdnerWahl| vergleichbar(&o.pfad) == vergleichbar(&neu.pfad);
+        match hier.ordner.iter_mut().find(gleich) {
+            // Inzwischen hier selbst dazugenommen
+            Some(da) => stammt(&neu).merken(da),
+            None => hier.ordner.push(neu),
+        }
+    }
+    for (foto, stand) in fotos {
+        hier.fotos.entry(foto).or_insert(stand);
+    }
+}
+
+/// Ergänzt in einem Ordner die Fotos, die beim letzten Mal fehlten. Was hier inzwischen entschieden,
+/// bearbeitet oder wieder auf offen gestellt ist, bleibt, und ein selbst gewählter Ordner auch.
+fn nachholen(
+    hier: &mut Auswahl,
+    nr: usize,
+    fotos: &Fotos,
+    ordner: &OrdnerWahl,
+    jetzt: &Stammt,
+    bestand: &BTreeMap<String, Vec<FotoInfo>>,
+) -> usize {
+    let da = &mut hier.ordner[nr];
+    let mut alt = stammt(da);
+    if alt.fehlt == Fehlt::Nichts {
+        return 0;
+    }
+    if jetzt.fehlt.alles() {
+        if alt.fehlt.alles() {
+            alt.fehlt = jetzt.fehlt.clone();
+            alt.merken(da);
+        }
+        return 0;
+    }
+    let vorhanden = match bestand.get(&da.pfad) {
+        Some(vorhanden) => Some(vorhanden.iter().map(|f| &f.id).collect::<BTreeSet<_>>()),
+        // Ob die Fotos auch dort liegen, zeigt sich erst, wenn er gelesen ist.
+        None if alt.ersetzt => return 0,
+        None => {
+            da.pfad.clone_from(&ordner.pfad);
+            None
+        }
+    };
+    let (von, nach) = (ohne_laufwerk(&ordner.pfad), ohne_laufwerk(&da.pfad));
+    let (mut weg, mut unlesbar) = match &jetzt.fehlt {
+        Fehlt::Fotos { weg, unlesbar } => (weg.clone(), unlesbar.clone()),
+        _ => Default::default(),
+    };
+    weg.retain(|name| alt.fehlt.auch(name));
+    unlesbar.retain(|name| alt.fehlt.auch(name));
+    let mut dazu = 0;
+    for (id, stand) in fotos {
+        let Some(name) = name_in(id, &ordner.pfad).filter(|name| alt.fehlt.auch(name)) else {
+            continue;
+        };
+        let Some(id) = id.umgezogen(&von, &nach) else {
+            continue;
+        };
+        if hier.fotos.contains_key(&id) {
+            continue;
+        }
+        if alt.ersetzt && vorhanden.as_ref().is_some_and(|v| !v.contains(&id)) {
+            weg.insert(name.to_owned());
+            continue;
+        }
+        dazu += usize::from(stand.entscheidung.is_some());
+        hier.fotos.insert(id, stand.clone());
+    }
+    alt.fehlt = Fehlt::fotos(weg, unlesbar);
+    alt.merken(&mut hier.ordner[nr]);
+    dazu
 }
 
 /// Übernimmt Einstellungen, die hier noch auf der Vorgabe stehen, und hängt an Listen an, was es

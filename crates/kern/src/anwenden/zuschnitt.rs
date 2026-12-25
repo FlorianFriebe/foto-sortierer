@@ -169,7 +169,7 @@ impl Lauf<'_> {
         let (vorher, phase) = (eigene(a), a.phase);
         let behalten = a.entscheidung(&foto) == Some(Entscheidung::Ja);
         let licht = self.z.werkzeug == Some(Werkzeug::Anpassen);
-        let vorschlag = self.z.vorschlag(&a.rahmen, self.z.foto(&foto));
+        let vorschlag = self.z.vorschlag(a, self.z.foto(&foto));
         self.bearbeiten(|b| {
             if licht {
                 b.licht = Licht::default();
