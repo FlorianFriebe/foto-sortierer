@@ -150,6 +150,7 @@ mod tests {
     use windows::Win32::UI::Shell::{IShellLinkW, SLGP_RAWPATH, ShellLink};
     use windows::core::{HSTRING, Interface};
 
+    #[allow(clippy::unwrap_used)]
     fn zeigt_auf(datei: &Path) -> PathBuf {
         let _com = hier::Com::neu();
         let mut platz = [0; 1024];

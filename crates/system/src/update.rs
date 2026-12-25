@@ -5,7 +5,6 @@
 //! erlaubt es, eine laufende `.exe` umzubenennen: Die alte bleibt daneben, bis die neue läuft.
 #![allow(clippy::disallowed_methods)] // nur die eigene Programmdatei, nie ein Foto
 
-use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -104,7 +103,7 @@ impl Quelle {
 /// Programm startet.
 #[cfg(windows)]
 fn curl() -> PathBuf {
-    use std::os::windows::ffi::OsStringExt;
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 
     let mut platz = [0; 260];
