@@ -1,0 +1,99 @@
+name: Ausgabe
+
+# Baut die .exe für eine neue Version (E44). Läuft nur, wenn der Besitzer sie von Hand auslöst oder
+# eine Marke wie v1.0.0 setzt. Von Hand entsteht nur die Datei zum Ansehen, veröffentlicht wird
+# allein mit einer Marke.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ausgabe
+
+env:
+  # So sucht das Programm sie bei einem Update, siehe crates/system/src/update.rs
+  DATEI: Foto-Sortierer.exe
+
+jobs:
+  bauen:
+    name: Bauen
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Laufzeit von Visual C++ fest einbauen, damit die .exe ohne Installation startet
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      # Hier ist nichts von anderen dabei: nur Aktionen von GitHub, kein Zwischenspeicher
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust einrichten
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Marke und Version sind gleich
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.name == "app").version' | tr -d '\r')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Die Marke heißt $GITHUB_REF_NAME, das Programm hat Version $version."
+            exit 1
+          fi
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p app
+      - name: Datei und Prüfsumme bereitlegen
+        run: |
+          mkdir ausgabe
+          cp target/release/foto-sortierer.exe "ausgabe/$DATEI"
+          cd ausgabe
+          sha256sum --text "$DATEI" > "$DATEI.sha256"
+          cat "$DATEI.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ausgabe
+          path: ausgabe
+          if-no-files-found: error
+
+  veroeffentlichen:
+    name: Veröffentlichen
+    needs: bauen
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    # Nur hier darf etwas geschrieben werden, und hier läuft kein Code aus dem Projekt
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ausgabe
+      - name: Nur was auf main liegt
+        run: |
+          lage=$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$lage" != identical ] && [ "$lage" != behind ]; then
+            echo "::error::Diese Marke liegt nicht auf main."
+            exit 1
+          fi
+      - name: Prüfsumme stimmt
+        run: sha256sum --check "$DATEI.sha256"
+      - name: Entwurf anlegen
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$DATEI" "$DATEI.sha256" --verify-tag --draft \
+            --title "Foto-Sortierer ${GITHUB_REF_NAME#v}" \
+            --notes "Was neu ist, steht in den [Änderungen](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md)."
+      - name: Veröffentlichen, wenn GitHub dieselbe Prüfsumme nennt
+        run: |
+          soll="sha256:$(cut -d ' ' -f 1 "$DATEI.sha256")"
+          ist=$(gh release view "$GITHUB_REF_NAME" --json assets --jq ".assets[] | select(.name == \"$DATEI\").digest")
+          if [ "$ist" != "$soll" ]; then
+            echo "::error::GitHub nennt $ist statt $soll. Der Entwurf bleibt liegen."
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
