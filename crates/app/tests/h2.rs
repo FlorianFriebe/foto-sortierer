@@ -53,14 +53,12 @@ fn mit_der_maus_vom_ersten_start_bis_zu_den_fertigen_bildern() {
     t.zahlen_stimmen();
 
     t.bis("fertige Bilder", |t| t.ziel().len() == 8);
-    t.klick("ziel:auf");
-    assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
-    t.klick("go:ansehen");
+    t.klick("Bilder ansehen");
     assert_eq!(t.z().ansicht, Ansicht::Ansehen);
     assert!(t.sichtbar("8 fertige Bilder"));
     t.schuss("ansehen");
     t.klick("zielordner");
-    assert_eq!(t.p().geoeffnet.len(), 2);
+    assert_eq!(t.p().geoeffnet, [t.a().ablage.ort.clone()]);
     t.klick("Weiter aussuchen");
     assert_eq!(t.z().ansicht, Ansicht::Aussuchen);
     t.klick("heim");

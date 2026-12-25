@@ -1,5 +1,6 @@
 //! Jede Handlung als Befehl, dazu Aufträge an die Arbeiter und Meldungen von dort.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::auswahl::{
@@ -7,6 +8,7 @@ use crate::auswahl::{
     Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
+use crate::kontrolle::Grund;
 use crate::version::Version;
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
@@ -341,7 +343,8 @@ pub enum Meldung {
         /// steckte ganz in ihm und ist aufgehoben.
         abweichend: bool,
     },
-    BilderMitHinweis(Vec<FotoId>),
+    /// Letzte Kontrolle (N13): alle Bilder mit Hinweis der offenen Auswahl
+    BilderMitHinweis(BTreeMap<FotoId, Vec<Grund>>),
     /// Der Zielordner war noch in Arbeit. `bereit`: Jetzt liegt dort, was entschieden ist.
     ExportWartet {
         bereit: bool,

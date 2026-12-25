@@ -21,7 +21,8 @@ use system::wach::Wach;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
-    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, programm::Umgebung, toene::Horcher,
+    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
+    programm::Umgebung, toene::Horcher,
 };
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
@@ -37,6 +38,7 @@ pub struct Programm {
     bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
+    kontrolle: Kontrolle,
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
@@ -94,6 +96,7 @@ impl Programm {
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone())?,
             gleiches: Gleiches::default(),
+            kontrolle: Kontrolle::default(),
             arbeiter: Some(arbeiter),
             rueckweg,
             umgebung,
@@ -207,13 +210,15 @@ impl Programm {
         if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
-        if let Some(arbeiter) = &self.arbeiter {
+        if let Some(arbeiter) = &mut self.arbeiter {
             self.anzeige
                 .vorbereiten(ctx, &self.zustand, arbeiter, &mut self.bilder);
             auftraege::farben::vorbereiten(&self.zustand, arbeiter, &mut self.bilder);
             let suchen = |foto: &_| arbeiter.schon_behalten(&self.zustand, foto);
             self.gleiches
                 .vorbereiten(ctx, &self.zustand, &mut self.bilder, suchen);
+            let hinweise = self.kontrolle.vorbereiten(ctx, &self.zustand, arbeiter);
+            self.ausfuehren(ctx, hinweise);
         }
     }
 }

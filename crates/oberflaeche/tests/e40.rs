@@ -615,10 +615,8 @@ fn nur_mit_der_tastatur() {
 #[test]
 fn die_uebrigen_bereiche_sagen_dass_sie_noch_kommen() {
     let mut t = Test::neu("aussuchen");
-    for bereich in [Bereich::NeueAuswahlen] {
-        t.seite(bereich);
-        assert!(t.steht_da("Kommt noch"), "{bereich:?}");
-    }
+    t.seite(Bereich::NeueAuswahlen);
+    assert!(t.steht_da("Kommt noch"));
     for bereich in [
         Bereich::Aussehen,
         Bereich::Bedienung,

@@ -51,7 +51,15 @@ Aufbau nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - Schriftart, Größe und Farbe, auch mit Farben aus dem Foto. Stile merken, umbenennen, ausgeben und einlesen, auch aus dem Bilderrahmen-Swiper, sieben sind dabei
 - Vollansicht mit V: nur das Foto, alle Gesten und Tasten gelten weiter
 - Ansehen: alle fertigen Bilder je Ordner, nach Quer oder Hochkant gefiltert. Nachbearbeiten, markieren, entfernen und in einen anderen Ordner exportieren, auch über das Menü einer Ordnerkachel
-- Nach dem letzten Foto öffnet ein Knopf den Ordner mit den fertigen Bildern. Was in der Testversion noch fehlt, sagt beim Anklicken Bescheid
+- Vergleichen mit S: alle fast gleichen Fotos nebeneinander, das schärfste ist beschriftet. Groß ansehen und blättern, Zoom und Stelle bleiben dabei gleich. Du wählst, was bleibt, und ein „Rückgängig“ nimmt alles zurück
+- Nach dem letzten Foto stehen Zahlen und Dauer da, und es geht weiter zu den fertigen Bildern oder in den nächsten Ordner mit offenen Fotos
+- Letzte Kontrolle: „… Bilder kurz ansehen“ sammelt fertige Bilder mit angeschnittenem Gesicht, zu langem Text, ohne Datum, unscharfe und zu kleine. Der Grund steht am Bild
+- „Nacheinander“: erst nur aussuchen, danach die behaltenen Bilder der Reihe nach zuschneiden. Eine Pause ist jederzeit möglich
+- Fertige Bilder groß ansehen, blättern und von dort aus bearbeiten, danach ist wieder dasselbe Bild groß
+- Diashow: Leertaste hält an, Pfeile blättern, Esc beendet. Der Bildschirm bleibt dabei an
+- F1 oder ? zeigt alle wichtigen Tasten. Jede Handlung bekommt auf Wunsch bis zu zwei eigene, und Knöpfe und Hinweise nennen immer die, die gerade gilt
+- Einführung beim allerersten Foto mit vier Handgriffen, passend zu Touchpad oder Maus. „So geht’s“ in den Einstellungen erklärt fünfzehn Handgriffe mit bewegten Szenen und zeigt die Einführung noch einmal
+- Was in der Testversion noch fehlt, sagt beim Anklicken Bescheid
 
 ### Entfallen
 

@@ -65,6 +65,8 @@ pub(super) enum Arbeit {
     Abdruck(FotoInfo),
     /// Schärfe eines Fotos, zu dem es ähnliche gibt
     Schaerfe(FotoInfo),
+    /// Gesichter in einem behaltenen Foto
+    Gesichter(FotoInfo),
     MerkmaleSichern,
 }
 
@@ -88,6 +90,7 @@ impl Arbeit {
                 pfad, auswahl, alt, ..
             } => (9, format!("{}|{auswahl:?}|{alt}", pfad.display())),
             Self::Klaeren(pfade) => (10, format!("{pfade:?}")),
+            Self::Gesichter(info) => (11, foto(info)),
         }
     }
 
@@ -453,6 +456,7 @@ impl<W: Werkstatt> Faeden<W> {
             }),
             Arbeit::Abdruck(info) => Some(Ergebnis::Abdruck(info.id.clone(), None)),
             Arbeit::Schaerfe(info) => Some(Ergebnis::Schaerfe(info.id.clone(), None)),
+            Arbeit::Gesichter(info) => Some(Ergebnis::Gesichter(info.id.clone(), Vec::new())),
             // Fertige Bilder warten darauf.
             Arbeit::Angaben { ordner, .. } => Some(Ergebnis::OrdnerBereit {
                 nr,
@@ -558,6 +562,10 @@ impl<W: Werkstatt> Faeden<W> {
             Arbeit::Schaerfe(info) => {
                 let schaerfe = self.werkstatt.schaerfe(&info.pfad);
                 Ergebnis::Schaerfe(info.id, schaerfe)
+            }
+            Arbeit::Gesichter(info) => {
+                let gesichter = self.werkstatt.gesichter(&info.pfad);
+                Ergebnis::Gesichter(info.id, gesichter)
             }
             Arbeit::MerkmaleSichern => {
                 self.merkmale.schreiben(&self.zwischen);
