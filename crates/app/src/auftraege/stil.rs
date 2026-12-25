@@ -80,7 +80,7 @@ fn lesen(pfad: &Path) -> std::io::Result<Vec<u8>> {
     Ok(inhalt)
 }
 
-fn dateiname(pfad: &Path) -> String {
+pub(super) fn dateiname(pfad: &Path) -> String {
     let name = pfad.file_name().unwrap_or(pfad.as_os_str());
     name.to_string_lossy().into_owned()
 }

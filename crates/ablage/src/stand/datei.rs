@@ -372,7 +372,7 @@ pub(crate) fn zwischen_entfernen(zwischen: &Path, pfad: &Path) -> io::Result<()>
     fs::remove_file(pfad)
 }
 
-/// Öffnet die Sperrdatei, ohne ihren Inhalt anzufassen.
+/// Öffnet eine Datei, die Programme nacheinander sperren, ohne ihren Inhalt anzufassen.
 pub(crate) fn zum_sperren(pfad: &Path) -> io::Result<File> {
     if let Some(ordner) = pfad.parent() {
         fs::create_dir_all(ordner)?;
@@ -380,6 +380,7 @@ pub(crate) fn zum_sperren(pfad: &Path) -> io::Result<File> {
     File::options()
         .create(true)
         .truncate(false)
+        .read(true)
         .write(true)
         .open(pfad)
 }
