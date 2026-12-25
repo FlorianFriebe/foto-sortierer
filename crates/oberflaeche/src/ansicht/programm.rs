@@ -79,7 +79,8 @@ pub fn hinweis(ui: &mut Ui, platz: Rect, blatt: &mut Blatt<'_>) {
     let neben = 14.0 + SYMBOL + LUFT + knoepfe + rand;
     let satz = schrift.zeilen(ui, &text, platz.width() - neben, 3);
     let groesse = vec2(neben + satz.size().x, satz.size().y + 22.0);
-    let lage = Rect::from_min_size(pos2(platz.right() - groesse.x, platz.top()), groesse);
+    let oben = platz.top() + ((platz.height() - groesse.y) / 2.0).max(0.0);
+    let lage = Rect::from_min_size(pos2(platz.right() - groesse.x, oben), groesse);
 
     let antwort = ui.interact(lage, Id::unique("rundum"), Sense::hover());
     antwort.widget_info(|| WidgetInfo::labeled(Role::Status, true, &text));
@@ -100,6 +101,7 @@ pub fn hinweis(ui: &mut Ui, platz: Rect, blatt: &mut Blatt<'_>) {
             pos2(links, lage.center().y - meldung::KNOPF / 2.0),
             vec2(breite, meldung::KNOPF),
         );
+        melden(ui.ctx(), || Merkmal::neu(teil, ort).ecken(10.0));
         if meldung::knopf(ui, teil, ort, wort) {
             blatt.befehl(befehl);
         }

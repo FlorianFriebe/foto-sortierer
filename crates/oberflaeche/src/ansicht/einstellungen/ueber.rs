@@ -1,6 +1,6 @@
 //! Bereich „Über das Programm“ (E44).
 
-use egui::Ui;
+use egui::{Ui, Vec2};
 use kern::{befehl::Befehl, version::Version, zustand::Update};
 
 use super::{tasten::SPALTE, zeilen::eigene};
@@ -17,6 +17,7 @@ const MELDEN: &str = "toast:Problem melden: kommt im fertigen Programm.";
 
 /// Platz: rechts neben der Navigation, rollt.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
     let (wort, befehl) = match blatt.z.rundum.update {
         Update::Nichts => ("Jetzt suchen".to_owned(), Some(Befehl::UpdateSuchen)),
         Update::Sucht => ("Sucht …".to_owned(), None),
