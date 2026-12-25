@@ -248,9 +248,15 @@ fn kopf_start(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let zahnrad = Knopf::neu("einst", "Einstellungen")
         .symbol(Symbol::Zahnrad)
         .art(Art::Schwebend);
-    if rechts.add(zahnrad).clicked() {
+    let zahnrad = rechts.add(zahnrad);
+    if zahnrad.clicked() {
         blatt.befehl(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
     }
+    let frei = Rect::from_min_max(
+        pos2(marke.rect.right() + 24.0, lage.top()),
+        pos2(zahnrad.rect.left() - 12.0, lage.bottom()),
+    );
+    ansicht::programm::hinweis(ui, frei, blatt);
 }
 
 fn platz(ui: &Ui) -> Rect {

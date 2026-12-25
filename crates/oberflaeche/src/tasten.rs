@@ -769,7 +769,7 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         });
         tasten.collect()
     });
-    let einfuehrung = einfuehrung::offen(ctx, z);
+    let (einfuehrung, bericht) = (einfuehrung::offen(ctx, z), z.rundum.bericht.is_some());
     for (kuerzel, gehalten) in gedrueckt {
         // Enter und Leertaste drücken den gewählten Knopf, Esc schließt zuerst das Aufgeklappte
         let vergeben = match kuerzel.taste {
@@ -783,7 +783,9 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         let befehl =
             zuschnitt_flaeche::schritt(ctx, z, kuerzel).or_else(|| befehl(z, kuerzel, gehalten));
         // Hinter etwas Aufgeklapptem geschieht nichts, sonst entschiede ein Pfeil das Foto dahinter
-        let befehl = befehl.filter(|b| !(vorher.aufgeklappt || einfuehrung) || ueberall(b));
+        let befehl =
+            befehl.filter(|b| !(vorher.aufgeklappt || einfuehrung || bericht) || ueberall(b));
+        let befehl = befehl.filter(|b| !(bericht && matches!(b, Befehl::EinstellungenOeffnen(_))));
         if let Some(Befehl::ZoomMal(_) | Befehl::MitteSetzen(_)) = befehl {
             karte::folgen(ctx);
         }
