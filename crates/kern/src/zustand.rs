@@ -12,6 +12,7 @@ use crate::auswahl::{
     ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
+use crate::version::Version;
 
 /// Zeitpunkt eines Befehls. `kern` hat keine eigene Uhr.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +198,32 @@ pub struct Export {
     pub bricht_ab: bool,
 }
 
+/// Wie weit es mit einer neuen Version ist (G9)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Update {
+    #[default]
+    Nichts,
+    /// Jemand wollte es wissen. Die tägliche Suche ist nicht zu sehen.
+    Sucht,
+    Gefunden(Version),
+    /// so viel Prozent sind da
+    Laedt(Version, u8),
+    /// Sie ist eingesetzt und gilt ab dem nächsten Start.
+    Bereit(Version),
+}
+
+/// Alles rund um das Programm selbst: Updates, Absturz, Problem melden (E44)
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rundum {
+    pub update: Update,
+    /// Der Hinweis auf der Startseite ist für diesen Lauf weg.
+    pub update_spaeter: bool,
+    /// Beim letzten Mal ist das Programm abgestürzt, und der Hinweis steht noch da.
+    pub absturz: bool,
+    /// Die vorbereitete Meldung liegt zum Lesen offen. Genau dieser Text geht an GitHub.
+    pub bericht: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Zahlen {
     pub gesamt: usize,
@@ -298,6 +325,7 @@ pub struct Zustand {
     pub ansehen: Ansehen,
     pub export: Option<Export>,
     pub einstellungen_offen: Option<Bereich>,
+    pub rundum: Rundum,
     pub jetzt: Zeit,
     /// Kennung dieses Programmlaufs, siehe [`Auswahl::herkunft`]
     pub lauf: String,
@@ -328,6 +356,7 @@ impl Zustand {
             ansehen: Ansehen::default(),
             export: None,
             einstellungen_offen: None,
+            rundum: Rundum::default(),
             jetzt,
             lauf: format!("{:016x}", zufall()),
         }

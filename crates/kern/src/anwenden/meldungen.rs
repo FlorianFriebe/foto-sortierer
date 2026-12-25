@@ -137,6 +137,13 @@ impl Lauf<'_> {
                 abgebrochen,
                 fehler,
             } => self.export_fertig(bilder, fehlend, abgebrochen, fehler),
+            Meldung::UpdateGesucht(_)
+            | Meldung::UpdateLaedt(_)
+            | Meldung::UpdateBereit(_)
+            | Meldung::UpdateGescheitert(_)
+            | Meldung::VerknuepfungAngelegt
+            | Meldung::Abgestuerzt
+            | Meldung::BerichtFertig(_) => self.rundum_gemeldet(meldung),
             Meldung::StilAusgegeben(name) => self.hinweis(Hinweis::StilAusgegeben(name)),
             Meldung::Fehler(text) => self.hinweis(Hinweis::Fehler(text)),
         }

@@ -386,7 +386,7 @@ impl Lauf<'_> {
         let zuschneiden =
             self.im_zweiten_durchgang() && self.z.werkzeug == Some(Werkzeug::Zuschnitt);
         let zuschneiden = zuschneiden && self.z.aus_gross.is_none();
-        if self.z.einstellungen_offen.take().is_some() {
+        if self.z.rundum.bericht.take().is_some() || self.z.einstellungen_offen.take().is_some() {
         } else if self.z.ansehen.gross.is_some() {
             self.z.ansehen.gross = None;
             self.diashow_beenden();
@@ -536,8 +536,13 @@ impl Lauf<'_> {
             | Befehl::EinfuehrungZeigen(..)
             | Befehl::VerknuepfungAnlegen
             | Befehl::UpdateSuchen
+            | Befehl::UpdateTaeglichSuchen
             | Befehl::UpdateLaden
+            | Befehl::UpdateSpaeter
+            | Befehl::NeuStarten
             | Befehl::ProblemMelden
+            | Befehl::MeldungOeffnen(..)
+            | Befehl::AbsturzGelesen
             | Befehl::ProtokollOeffnen => self.befehl_programm(befehl),
             Befehl::AnCollageGeben => self.befehl_uebergabe(befehl),
         }

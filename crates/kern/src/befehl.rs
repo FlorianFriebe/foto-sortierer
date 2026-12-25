@@ -7,6 +7,7 @@ use crate::auswahl::{
     Lage, Licht, Rahmen, Rand, Sammeln, TextStil, TextTeil, Zeitraum,
 };
 use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
+use crate::version::Version;
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
@@ -256,9 +257,19 @@ pub enum Befehl {
     VerknuepfungAnlegen,
     /// (G9)
     UpdateSuchen,
+    /// beim Start, höchstens einmal am Tag und ohne ein Wort, wenn es nicht geht
+    UpdateTaeglichSuchen,
     UpdateLaden,
-    /// (G10)
+    /// Der Hinweis auf der Startseite verschwindet bis zum nächsten Start.
+    UpdateSpaeter,
+    /// Beendet das Programm und startet die neue Version.
+    NeuStarten,
+    /// Zeigt zuerst, was in der Meldung steht (G10)
     ProblemMelden,
+    /// Öffnet genau den gezeigten Text auf GitHub. Absenden muss ihn der Mensch selbst.
+    MeldungOeffnen(String),
+    /// Der Hinweis auf den Absturz ist gelesen (G11)
+    AbsturzGelesen,
     /// (G12)
     ProtokollOeffnen,
     /// (N28)
@@ -345,6 +356,19 @@ pub enum Meldung {
         /// Hier ging es nicht weiter
         fehler: Option<String>,
     },
+    /// Die Suche hat geantwortet. `None`: Es gibt nichts Neueres.
+    UpdateGesucht(Option<Version>),
+    /// so viel Prozent sind geladen
+    UpdateLaedt(u8),
+    /// Geprüft und eingesetzt
+    UpdateBereit(Version),
+    /// Suchen oder Laden ging nicht. Der Grund ist ein ganzer Satz.
+    UpdateGescheitert(String),
+    VerknuepfungAngelegt,
+    /// Beim letzten Mal ist das Programm abgestürzt
+    Abgestuerzt,
+    /// So sähe die Meldung an uns aus
+    BerichtFertig(String),
     /// Ein Stil liegt jetzt als Datei da
     StilAusgegeben(String),
     Fehler(String),
@@ -494,6 +518,12 @@ pub enum Hinweis {
     /// Eigener Bilderrahmen aus der Liste genommen
     RahmenEntfernt(String),
     FormUngueltig,
+    /// Diese Version ist die neueste
+    KeinUpdate(Version),
+    UpdateGescheitert(String),
+    VerknuepfungAngelegt,
+    /// Es gab noch keinen Fehler zum Aufschreiben
+    KeinProtokoll,
     Fehler(String),
     /// Diese Funktion bringt erst ein späteres Paket.
     NochNichtGebaut(&'static str),
