@@ -11,6 +11,15 @@ use crate::einstellungen::{BenannterStil, Einstellungen, Fenstergroesse};
 use crate::kontrolle::Grund;
 use crate::zustand::{Ansicht, Bereich, Filter, FotoInfo, Werkzeug};
 
+/// Für welche Bilder ein Knopf in „Ansehen“ steht. Er sagt es selbst, damit sein Klick auch dann
+/// nichts anderes trifft, wenn sich die Markierung eben geändert hat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Welche {
+    Markierte,
+    /// Alle Gezeigten. Gilt nur, solange nichts markiert ist.
+    Alle,
+}
+
 /// Alles, was man im Programm tun kann. Knopf, Taste und Geste erzeugen denselben Befehl.
 /// In Klammern steht die Zeile der Funktionsliste.
 #[derive(Clone, Debug, PartialEq)]
@@ -221,10 +230,10 @@ pub enum Befehl {
     Nachbearbeiten(FotoId, Werkzeug),
     /// (S51)
     BildEntfernen(FotoId),
-    /// Markierte, sonst alle Gezeigten (S51)
-    BilderEntfernen,
-    /// Markierte, sonst alle Gezeigten (S52)
-    Exportieren,
+    /// (S51)
+    BilderEntfernen(Welche),
+    /// (S52)
+    Exportieren(Welche),
     /// Der Ordner dafür ist gewählt. Kopiert werden die fertigen Bilder dieser Fotos.
     ExportierenNach {
         auswahl: AuswahlId,

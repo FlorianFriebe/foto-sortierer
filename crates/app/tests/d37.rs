@@ -6,7 +6,7 @@ mod programm;
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{Event, Key, PointerButton, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, vec2};
 use image::imageops::blur;
 use kern::{
     auswahl::{Ablauf, Entscheidung, Phase},
@@ -258,4 +258,59 @@ fn nacheinander_mit_pause_bis_zum_fertigen_ordner() {
     assert!(t.sichtbar("Alles zugeschnitten"), "{:?}", t.texte());
     fertig(&mut t, 3);
     assert_eq!(t.originale(), originale);
+}
+
+/// In der Kontrolle markiert, groß mit F behoben, zurück: „Entfernen“ träfe jetzt die übrigen drei.
+#[test]
+fn beheben_in_der_kontrolle_nimmt_die_markierung_mit() {
+    let mut t = Test::mit_fotos("d37-markiert", GROSS, 4, |o| {
+        // 1800 × 1200 reicht nur ohne Vergrößern
+        for nr in 1..=4 {
+            let bild = motiv(1800, 1200, nr, 0.0);
+            speichern(o, &format!("IMG_{nr}.jpg"), &bild, nr);
+        }
+        vec![o.to_owned()]
+    });
+    t.mit_maus_starten();
+    for _ in 0..4 {
+        t.geladen();
+        t.taste(Key::Z);
+        for _ in 0..4 {
+            t.taste(Key::Plus);
+        }
+        t.taste(Key::Escape);
+        t.taste(Key::ArrowRight);
+    }
+    t.bis("Hinweise", |t| hinweise(t).len() == 4);
+    t.klick("kontrolle");
+    let ort = t.ort("gross:0").unwrap();
+    let mit_strg = Modifiers::COMMAND;
+    t.h.event(Event::PointerMoved(ort));
+    t.h.event(Event::ModifiersChanged(mit_strg));
+    t.h.step();
+    for pressed in [true, false] {
+        t.h.event(Event::PointerButton {
+            pos: ort,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: mit_strg,
+        });
+        t.h.step();
+    }
+    t.h.event(Event::ModifiersChanged(Modifiers::NONE));
+    t.ruhen();
+    assert!(t.sichtbar("1 markiert"), "{:?}", t.texte());
+    t.klick("gross:0");
+    t.taste(Key::F);
+    t.bis("Hinweis weg", |t| hinweise(t).len() == 3);
+    t.taste(Key::Escape);
+    t.ruhen();
+    assert!(!t.sichtbar("1 markiert"), "{:?}", t.texte());
+    assert!(t.ort("raus").is_none() && t.sichtbar("Weiter aussuchen"));
+    fertig(&mut t, 4);
+    assert_eq!(t.ja(), 4);
+
+    // Auch nach einem Neustart ist nichts markiert
+    t.neu_starten_mit(|| {});
+    assert!(t.z().ansehen.markiert.is_empty());
 }

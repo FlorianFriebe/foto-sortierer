@@ -44,6 +44,7 @@ pub fn anwenden(z: &mut Zustand, befehl: Befehl, jetzt: Zeit) -> Vec<Auftrag> {
     };
     let echt = !nur_buchfuehrung(lauf.z, &befehl);
     lauf.ausfuehren(befehl);
+    lauf.markierung_nachfuehren();
     // Erst beim Verlassen von „Aussuchen“, vorher würden die Dateien ständig umbenannt.
     if let Some(id) = ausgesucht
         && lauf.z.ansicht != Ansicht::Aussuchen
@@ -529,8 +530,8 @@ impl Lauf<'_> {
             | Befehl::GrossBlaettern(..)
             | Befehl::Nachbearbeiten(..)
             | Befehl::BildEntfernen(..)
-            | Befehl::BilderEntfernen
-            | Befehl::Exportieren
+            | Befehl::BilderEntfernen(..)
+            | Befehl::Exportieren(..)
             | Befehl::ExportierenNach { .. }
             | Befehl::ExportAbbrechen
             | Befehl::Diashow(..)

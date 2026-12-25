@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use kern::anwenden;
 use kern::auswahl::*;
-use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
+use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung, Welche};
+use kern::kontrolle::Grund;
 use kern::zustand::{Ansicht, Export, Filter, FotoInfo, Werkzeug, Zeit, Zustand};
 
 const MEER: &str = "D:\\Fotos\\Meer";
@@ -133,7 +134,7 @@ fn zwanzig_markierte_entfernen_ist_ein_schritt_fuer_rueckgaengig() {
     t.los(Befehl::MarkierenBis(alle[23].clone()));
     assert_eq!(t.0.ansehen.markiert.len(), 20);
     let schritte = t.a().verlauf.len();
-    let auftraege = t.los(Befehl::BilderEntfernen);
+    let auftraege = t.los(Befehl::BilderEntfernen(Welche::Markierte));
     assert_eq!(hinweise(&auftraege), [&Hinweis::Entfernt(20)]);
     assert!(auftraege.contains(&Auftrag::Abgleichen(t.a().id.clone())));
     assert_eq!((t.ja(), t.a().verlauf.len()), (12, schritte + 1));
@@ -150,13 +151,16 @@ fn ohne_markierung_gelten_alle_gezeigten() {
     let mut t = Test::neu(8);
     t.los(Befehl::FilterSetzen(Filter::Hochkant));
     let hoch = t.gezeigte();
-    let auftraege = t.los(Befehl::Exportieren);
+    let auftraege = t.los(Befehl::Exportieren(Welche::Alle));
     assert_eq!(auftraege, [Auftrag::Exportieren(hoch.clone())]);
     t.los(Befehl::Markieren(hoch[1].clone()));
-    let auftraege = t.los(Befehl::Exportieren);
+    let auftraege = t.los(Befehl::Exportieren(Welche::Markierte));
     assert_eq!(auftraege, [Auftrag::Exportieren(vec![hoch[1].clone()])]);
+    // „Alle“ gilt nur, wenn wirklich nichts markiert ist
+    t.los(Befehl::BilderEntfernen(Welche::Alle));
+    assert_eq!(t.ja(), 16);
     t.los(Befehl::MarkierungAufheben);
-    t.los(Befehl::BilderEntfernen);
+    t.los(Befehl::BilderEntfernen(Welche::Alle));
     assert_eq!(t.ja(), 12);
     t.los(Befehl::Rueckgaengig);
     assert_eq!(t.ja(), 16);
@@ -234,7 +238,11 @@ fn export_wartet_auf_den_zielordner_zaehlt_und_uebersteht_den_wechsel_der_ansich
         [schreiben(true)]
     );
     assert_eq!(t.los(nach.clone()), [], "einer zur Zeit");
-    assert_eq!(t.los(Befehl::Exportieren), [], "einer zur Zeit");
+    assert_eq!(
+        t.los(Befehl::Exportieren(Welche::Alle)),
+        [],
+        "einer zur Zeit"
+    );
 
     melden(&mut t, Meldung::ExportLaeuft(3));
     t.los(Befehl::Startseite);
@@ -295,4 +303,72 @@ fn export_abbrechen_und_scheitern() {
     };
     assert_eq!(hinweise(&auftraege), [&erwartet]);
     assert_eq!(t.0.export, None);
+}
+
+/// Verschwindet ein markiertes Bild aus der Anzeige, ist es nicht mehr markiert. Was dann noch
+/// kommt, gilt nie stattdessen allen anderen.
+#[test]
+fn was_nicht_mehr_zu_sehen_ist_ist_auch_nicht_mehr_markiert() {
+    type Weg = fn(&mut Test, &FotoId);
+    let beheben: Weg = |t, bild| {
+        let warum = vec![Grund::ZuKlein];
+        let alle = t.gezeigte().into_iter().map(|f| (f, warum.clone()));
+        let rest = alle.filter(|(f, _)| f != bild).collect();
+        t.los(Befehl::Gemeldet(Meldung::BilderMitHinweis(rest)));
+    };
+    let hochkant: Weg = |t, bild| {
+        t.los(Befehl::GrossZeigen(bild.clone()));
+        t.los(Befehl::LageWechseln);
+        t.los(Befehl::Schliessen);
+    };
+    let neu_gelesen: Weg = |t, bild| {
+        let fotos = (0..4).map(|i| foto(MEER, i, i % 4 == 3));
+        t.los(Befehl::Gemeldet(Meldung::OrdnerGelesen {
+            ordner: MEER.into(),
+            fotos: fotos.filter(|f| f.id != *bild).collect(),
+            neu_fuer: None,
+        }));
+    };
+    let entfernt_und_zurueck: Weg = |t, bild| {
+        t.los(Befehl::BildEntfernen(bild.clone()));
+        t.los(Befehl::Rueckgaengig);
+    };
+    for (nr, (filter, weg)) in [
+        (Filter::MitHinweis, beheben),
+        (Filter::Quer, hochkant),
+        (Filter::Alle, neu_gelesen),
+        (Filter::Alle, entfernt_und_zurueck),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for zwei in [false, true] {
+            let mut t = Test::neu(4);
+            let alle = t.gezeigte().into_iter();
+            let warum = alle.map(|f| (f, vec![Grund::ZuKlein])).collect();
+            t.los(Befehl::Gemeldet(Meldung::BilderMitHinweis(warum)));
+            t.los(Befehl::FilterSetzen(filter));
+            let gezeigt = t.gezeigte();
+            t.los(Befehl::Markieren(gezeigt[0].clone()));
+            if zwei {
+                t.los(Befehl::Markieren(gezeigt[1].clone()));
+            }
+            weg(&mut t, &gezeigt[0]);
+            // Ein Bild zu entfernen hebt alle Markierungen auf, wie bisher
+            let bleibt = zwei && nr < 3;
+            let erwartet: Vec<_> = gezeigt[1..2].iter().filter(|_| bleibt).cloned().collect();
+            let markiert: Vec<_> = t.0.ansehen.markiert.iter().cloned().collect();
+            assert_eq!(markiert, erwartet, "Weg {nr}");
+
+            let auftraege = t.los(Befehl::Exportieren(Welche::Markierte));
+            let exportiert = auftraege.iter().find_map(|a| match a {
+                Auftrag::Exportieren(fotos) => Some(fotos.clone()),
+                _ => None,
+            });
+            assert_eq!(exportiert.unwrap_or_default(), erwartet, "Weg {nr}");
+            let vorher = t.ja();
+            t.los(Befehl::BilderEntfernen(Welche::Markierte));
+            assert_eq!(t.ja(), vorher - erwartet.len(), "Weg {nr}");
+        }
+    }
 }
