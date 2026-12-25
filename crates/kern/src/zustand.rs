@@ -12,6 +12,7 @@ use crate::auswahl::{
     ZeitraumArt,
 };
 use crate::einstellungen::Einstellungen;
+use crate::kontrolle::Grund;
 
 /// Zeitpunkt eines Befehls. `kern` hat keine eigene Uhr.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,9 +172,15 @@ pub struct Ansehen {
     /// von hier aus markiert Umschalt+Klick
     pub anker: Option<FotoId>,
     pub gross: Option<FotoId>,
+    /// `gross` wechselt dann von allein.
     pub diashow: bool,
-    /// Bilder mit Hinweis, ermittelt außerhalb von `kern`
-    pub mit_hinweis: BTreeSet<FotoId>,
+    /// Bilder der Diashow in ihrer Reihenfolge
+    pub reihe: Vec<FotoId>,
+    pub angehalten: bool,
+    /// Die Diashow hat das Vollbild eingeschaltet und beendet es auch wieder.
+    pub vollbild_an: bool,
+    /// Bilder mit Hinweis und warum, ermittelt außerhalb von `kern`
+    pub mit_hinweis: BTreeMap<FotoId, Vec<Grund>>,
 }
 
 /// Fertige Bilder werden gerade an einen anderen Ort kopiert (S6, S52). Das geht weiter, auch wenn
@@ -285,6 +292,8 @@ pub struct Zustand {
     /// „Vorher“ wird gezeigt
     pub original: bool,
     pub vollansicht: bool,
+    /// Dieses Foto kam aus der großen Ansicht. Nach dem Bearbeiten geht es dorthin zurück.
+    pub aus_gross: Option<FotoId>,
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
@@ -314,6 +323,7 @@ impl Zustand {
             horizont: false,
             original: false,
             vollansicht: false,
+            aus_gross: None,
             vollbild: false,
             vergleich: None,
             ansehen: Ansehen::default(),
@@ -384,11 +394,7 @@ impl Zustand {
             .filter(|o| o.gewaehlt)
             .filter_map(|o| self.bestand.get(&o.pfad))
             .flatten()
-            .filter(|f| {
-                self.im_zeitraum(auswahl, f)
-                    && self.passt(auswahl, f) != Dabei::Nein
-                    && gesehen.insert(&f.id)
-            })
+            .filter(|f| self.koennte_passen(auswahl, f) && gesehen.insert(&f.id))
             .collect()
     }
 
@@ -398,6 +404,12 @@ impl Zustand {
             || foto
                 .tag_fuer_zeitraum()
                 .is_some_and(|tag| auswahl.zeitraum.enthaelt(tag, heute))
+    }
+
+    /// Passt das Foto zu Zeitraum und Lage, soweit das schon feststeht? In welchem Ordner es liegt,
+    /// zählt hier nicht.
+    pub(crate) fn koennte_passen(&self, auswahl: &Auswahl, foto: &FotoInfo) -> bool {
+        self.im_zeitraum(auswahl, foto) && self.passt(auswahl, foto) != Dabei::Nein
     }
 
     /// Passt das Foto zu Zeitraum und Lage? Was davon schon feststeht, schließt es auch dann aus,
@@ -559,6 +571,11 @@ impl Zustand {
 
     /// Was „Ansehen“ mit dem gewählten Filter zeigt.
     pub fn gezeigte(&self, auswahl: &Auswahl) -> Vec<FotoId> {
+        let fotos = self.fertige(auswahl, self.ansehen.filter);
+        fotos.into_iter().map(|f| f.id.clone()).collect()
+    }
+
+    pub(crate) fn fertige(&self, auswahl: &Auswahl, filter: Filter) -> Vec<&FotoInfo> {
         self.fotos(auswahl)
             .into_iter()
             .filter(|f| auswahl.entscheidung(&f.id) == Some(Entscheidung::Ja))
@@ -571,14 +588,13 @@ impl Zustand {
                     .and_then(|s| s.zugeschnitten_als())
                     .map_or_else(|| f.lage(), |b| Some(b.lage));
                 let hoch = lage.map(|lage| lage == Lage::Hochkant);
-                match self.ansehen.filter {
+                match filter {
                     Filter::Alle => true,
                     Filter::Quer => hoch == Some(false),
                     Filter::Hochkant => hoch == Some(true),
-                    Filter::MitHinweis => self.ansehen.mit_hinweis.contains(&f.id),
+                    Filter::MitHinweis => self.ansehen.mit_hinweis.contains_key(&f.id),
                 }
             })
-            .map(|f| f.id.clone())
             .collect()
     }
 }

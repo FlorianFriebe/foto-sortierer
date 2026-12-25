@@ -190,25 +190,35 @@ impl Fluege {
 
     /// Lässt Teile einer neuen Ansicht nacheinander erscheinen. `nr` ist ihre Stelle.
     pub fn erscheinen<R>(&self, ui: &mut Ui, nr: usize, inhalt: impl FnOnce(&mut Ui) -> R) -> R {
-        let takt = Aussehen::von(ui.ctx()).takt;
-        let jetzt = ui.input(|i| i.time);
-        let t = erschienen(&takt, jetzt - self.seit, nr);
-        if t >= 1.0 {
-            return inhalt(ui);
-        }
-        ui.ctx().request_repaint();
-        let wert = Kurve::feder(takt.feder).wert(t);
-        ui.scope(|ui| {
-            ui.set_opacity(wert.clamp(0.0, 1.0));
-            let mitte = ui.max_rect().center();
-            let versatz = vec2(0.0, 18.0 * (1.0 - wert));
-            ui.with_visual_transform(egui::emath::TSTransform::from_translation(versatz), |ui| {
-                vergroessert(ui, mitte, 0.96 + 0.04 * wert, inhalt)
-            })
-            .inner
+        erscheinen_seit(ui, self.seit, nr, inhalt)
+    }
+}
+
+/// Wie [`Fluege::erscheinen`], für eine Seite, die ohne Wechsel der Ansicht erscheint.
+pub(crate) fn erscheinen_seit<R>(
+    ui: &mut Ui,
+    seit: f64,
+    nr: usize,
+    inhalt: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let takt = Aussehen::von(ui.ctx()).takt;
+    let jetzt = ui.input(|i| i.time);
+    let t = erschienen(&takt, jetzt - seit, nr);
+    if t >= 1.0 {
+        return inhalt(ui);
+    }
+    ui.ctx().request_repaint();
+    let wert = Kurve::feder(takt.feder).wert(t);
+    ui.scope(|ui| {
+        ui.set_opacity(wert.clamp(0.0, 1.0));
+        let mitte = ui.max_rect().center();
+        let versatz = vec2(0.0, 18.0 * (1.0 - wert));
+        ui.with_visual_transform(egui::emath::TSTransform::from_translation(versatz), |ui| {
+            vergroessert(ui, mitte, 0.96 + 0.04 * wert, inhalt)
         })
         .inner
-    }
+    })
+    .inner
 }
 
 fn erschienen(takt: &Takt, seit: f64, nr: usize) -> f32 {

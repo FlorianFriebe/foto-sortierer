@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ablage::zwischen::Vorschau;
+use bild::auswerten::Urteil;
 use bild::laden::Foto;
 use bild::licht::schreiben;
 use bild::vorschau::{belichtet, dahinter, neutral, rand};
@@ -56,6 +57,14 @@ struct Belichten {
 }
 
 type Belichtet = (FotoId, Licht, ColorImage);
+
+/// „Am schärfsten“ unter den Fotos, die gerade verglichen werden.
+fn schaerfstes(z: &Zustand, arbeiter: &Arbeiter) -> Option<FotoId> {
+    let fotos = &z.vergleich.as_ref()?.fotos;
+    let urteile = arbeiter.urteile(fotos);
+    let nr = urteile.iter().position(|u| *u == Urteil::AmSchaerfsten)?;
+    fotos.get(nr).cloned()
+}
 
 pub struct Anzeige {
     zusaetze: HashMap<(FotoId, Fassung), Grundlage>,
@@ -120,6 +129,7 @@ impl Anzeige {
                 hochgeladen = true;
             }
         }
+        bilder.schaerfstes_setzen(schaerfstes(z, arbeiter));
         self.licht_bestellen(z, arbeiter);
         bilder.aufraeumen(Fassung::Original, |f| arbeiter.foto(f).is_some());
         bilder.aufraeumen(Fassung::Bearbeitet, |f| {

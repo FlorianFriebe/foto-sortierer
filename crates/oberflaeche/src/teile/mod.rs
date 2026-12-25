@@ -21,6 +21,7 @@ pub use feld::{Textfeld, Zahlenfeld};
 pub use fertig::{FertigesBild, Sicht};
 pub use karte::Auswahlkarte;
 pub use knopf::{Art, Knopf, Werkzeugknopf, taste};
+pub(crate) use knopf::{Tastengroesse, taste_in, tastenbreite};
 pub use leiste::Leiste;
 pub use liste::{Auswahlliste, Eintrag};
 pub use menue::Menuepunkt;

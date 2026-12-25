@@ -6,6 +6,8 @@
 #![allow(clippy::disallowed_methods)] // schreibt nur in einen Ordner, der danach verschwindet
 #![allow(dead_code, reason = "nicht jede Prüfung braucht alles")]
 
+mod werkbank;
+
 use std::{
     collections::BTreeMap,
     fs, io,
@@ -21,11 +23,13 @@ use eframe::egui::{
 };
 use egui_kittest::{Harness, kittest::NodeT};
 use foto_sortierer_app::{
-    arbeiter::{Arbeiter, werkstatt::Echt},
-    auftraege::{farben, foto::Anzeige, gleiches::Gleiches},
-    vorerst,
+    arbeiter::Arbeiter,
+    auftraege::{farben, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle},
 };
-use image::{Rgb, RgbImage};
+use image::{
+    Rgb, RgbImage,
+    imageops::{FilterType, replace, resize},
+};
 use kern::{
     auswahl::{Auswahl, Bearbeitung},
     befehl::{Auftrag, Befehl, Hinweis},
@@ -33,6 +37,7 @@ use kern::{
     zustand::{Ansicht, Werkzeug, Zeit, Zustand},
 };
 use oberflaeche::{ansicht::aussuchen::karte, bilder::Bilder, kennung, rahmen::Fenster};
+use werkbank::Werkbank;
 
 pub const GROSS: Vec2 = vec2(1280.0, 788.0);
 pub const KLEIN: Vec2 = vec2(980.0, 588.0);
@@ -81,6 +86,16 @@ pub fn foto(ordner: &Path, name: &str, (b, h): (u32, u32), nr: u32, weiter: f32,
             .unwrap(),
     };
     fs::write(ordner.join(name), packen(&bild, &wie).unwrap().daten).unwrap();
+}
+
+/// Das Porträt oben in einer Landschaft. Der schlaue Ausschnitt lässt das Gesicht ganz.
+pub fn mit_gesicht(nr: u32) -> RgbImage {
+    let portraet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fotos/gesicht.jpg");
+    let portraet = image::open(portraet).unwrap().into_rgb8();
+    let portraet = resize(&portraet, 1024, 1024, FilterType::Triangle);
+    let mut bild = motiv(2400, 1600, nr, 0.0);
+    replace(&mut bild, &portraet, 700, 0);
+    bild
 }
 
 /// Ein Foto, dessen Farbe überall sagt, welche Stelle es ist: Rot von links nach rechts, Grün von
@@ -210,6 +225,7 @@ pub struct Programm {
     bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
+    kontrolle: Kontrolle,
     pub z: Zustand,
     pub arbeiter: Arbeiter,
     beginn: Instant,
@@ -235,13 +251,14 @@ impl Programm {
         let wecken = ctx.clone();
         let z = Zustand::neu(geladen.einstellungen, geladen.auswahlen, zeit(beginn));
         let arbeiter =
-            Arbeiter::starten(&orte, ablage, Echt, move || wecken.request_repaint()).unwrap();
+            Arbeiter::starten(&orte, ablage, Werkbank, move || wecken.request_repaint()).unwrap();
         arbeiter.start_ordner_lesen(&z);
         Self {
             fenster: Fenster::neu(true),
             bilder: Bilder::default(),
             anzeige: Anzeige::starten(ctx.clone()).unwrap(),
             gleiches: Gleiches::default(),
+            kontrolle: Kontrolle::default(),
             z,
             arbeiter,
             beginn,
@@ -289,10 +306,11 @@ impl Programm {
         let suchen = |foto: &_| self.arbeiter.schon_behalten(&self.z, foto);
         self.gleiches
             .vorbereiten(&ctx, &self.z, &mut self.bilder, suchen);
+        let hinweise = (self.kontrolle).vorbereiten(&ctx, &self.z, &mut self.arbeiter);
+        if let Some(befehl) = hinweise {
+            self.befehl(befehl);
+        }
         let befehle = self.fenster.zeichnen(ui, &self.z, &self.bilder);
-        let (befehle, hinweise) = vorerst::gebaut(befehle);
-        self.hinweise.extend(hinweise.iter().cloned());
-        self.fenster.melden(hinweise);
         for befehl in befehle {
             self.befehl(befehl);
         }
@@ -364,6 +382,8 @@ impl Test {
         let beginn = alt.beginn;
         alt.arbeiter
             .beenden(&mut alt.z, || zeit(beginn), Duration::from_secs(20));
+        // Ein neues Programm weiß auch von der Oberfläche nichts mehr
+        self.h.ctx.data_mut(|d| d.clear());
         dabei();
         self.ruhen();
     }
@@ -650,8 +670,28 @@ impl Test {
         }
         self.klick("los");
         assert_eq!(self.z().ansicht, Ansicht::Aussuchen);
+        self.ruhen();
+        self.einfuehrung_ueberspringen();
         self.geladen();
         self.schuss("aussuchen");
+    }
+
+    /// Beim ersten Foto eines neuen PCs liegt die Einführung darüber. Dahinter geschieht nichts, und
+    /// nach „Überspringen“ ist sie für immer weg.
+    #[track_caller]
+    pub fn einfuehrung_ueberspringen(&mut self) {
+        assert!(self.sichtbar("1 von 4"), "{:?}", self.texte());
+        assert!(!self.z().einstellungen.einfuehrung_gesehen);
+        let vorher = self.stand();
+        self.taste(Key::ArrowRight);
+        self.ziehen(FOTO - vec2(0.0, 200.0), vec2(300.0, 0.0));
+        self.knopf(FOTO + vec2(300.0, -200.0), PointerButton::Primary, false);
+        self.ruhen();
+        assert!(self.stand() == vorher, "hinter der Einführung entschieden");
+        self.klick("einf:weg");
+        assert!(!self.sichtbar("1 von 4"));
+        assert!(self.z().einstellungen.einfuehrung_gesehen);
+        assert!(self.stand() == vorher, "„Überspringen“ ändert ein Foto");
     }
 
     /// Entscheidungen, Bearbeitung und Text. Wo ein fertiges Bild liegt, ändert sich nebenbei.
@@ -664,10 +704,6 @@ impl Test {
 
     pub fn originale(&self) -> BTreeMap<String, Vec<u8>> {
         dateien(&self.ordner.path().join("Fotos"))
-    }
-
-    pub fn vorerst(&self, was: &'static str) -> bool {
-        self.p().hinweise.last() == Some(&Hinweis::NochNichtGebaut(was))
     }
 
     /// Zähler, Ordnerliste, Leiste und Abschluss rechnen alle mit denselben Fotos.

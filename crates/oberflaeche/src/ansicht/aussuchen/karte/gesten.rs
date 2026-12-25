@@ -38,7 +38,7 @@ impl Merk {
         flaeche: Rect,
     ) -> f32 {
         let (z, ctx) = (blatt.z, ui.ctx());
-        if z.einstellungen_offen.is_some() || einfuehrung::offen(z) {
+        if z.einstellungen_offen.is_some() || einfuehrung::offen(ctx, z) {
             self.gesten.verwerfen();
             return 0.0;
         }

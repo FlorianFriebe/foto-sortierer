@@ -11,7 +11,10 @@ use kern::{
     zustand::{Ansicht, Bereich, Werkzeug, Zustand},
 };
 
-use crate::ansicht::aussuchen::{karte, zuschnitt_flaeche};
+use crate::ansicht::{
+    aussuchen::{karte, zuschnitt_flaeche},
+    einfuehrung,
+};
 
 /// Was sich mit einer Taste auslösen lässt. Die Belegung lässt sich ändern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -213,32 +216,143 @@ impl Aktion {
         }
     }
 
-    /// Tasten, die gerade gelten. Unlesbares in den Einstellungen zählt nicht.
+    /// Tasten, die gerade gelten. Unlesbares in den Einstellungen zählt nicht, und was fest vergeben
+    /// ist, bleibt es auch dort.
     pub fn tasten(self, einstellungen: &Einstellungen) -> Vec<Kuerzel> {
-        match einstellungen.tasten.get(self.schluessel()) {
-            Some(eigene) => eigene.iter().filter_map(|t| Kuerzel::lesen(t)).collect(),
-            None => self.vorgabe().to_vec(),
+        if let Some(eigene) = self.eigene(einstellungen) {
+            return eigene;
         }
+        let mut tasten = self.vorgabe().to_vec();
+        if !einstellungen.tasten.is_empty() {
+            // Selbst Vergebenes löst eine Vorgabe ab
+            for andere in Self::ALLE.iter().filter_map(|a| a.eigene(einstellungen)) {
+                tasten.retain(|t| !andere.contains(t));
+            }
+        }
+        tasten
+    }
+
+    /// Selbst vergebene Tasten. `None`, solange die Vorgabe gilt.
+    fn eigene(self, einstellungen: &Einstellungen) -> Option<Vec<Kuerzel>> {
+        let mut tasten: Vec<Kuerzel> = Vec::new();
+        for name in einstellungen.tasten.get(self.schluessel())? {
+            let taste = Kuerzel::lesen(name).filter(|t| !t.fest() && !tasten.contains(t));
+            tasten.extend(taste);
+        }
+        tasten.truncate(self.plaetze());
+        if self == Self::Rueckgaengig {
+            tasten.push(Kuerzel::ZURUECK);
+        }
+        Some(tasten)
+    }
+
+    /// So viele Tasten lassen sich ändern. Strg+Z nimmt immer zurück.
+    pub const fn plaetze(self) -> usize {
+        match self {
+            Self::Rueckgaengig => 1,
+            _ => 2,
+        }
+    }
+
+    /// Die Tasten, die sich ändern lassen.
+    pub fn aenderbare(self, einstellungen: &Einstellungen) -> Vec<Kuerzel> {
+        let mut tasten = self.tasten(einstellungen);
+        tasten.retain(|t| !t.fest());
+        tasten
+    }
+
+    /// Legt eine Taste auf einen Platz. War sie woanders, kommt dorthin die, die hier weicht.
+    /// Was fest vergeben ist, bleibt es.
+    pub fn vergeben(
+        self,
+        platz: usize,
+        neu: Kuerzel,
+        einstellungen: &mut Einstellungen,
+    ) -> Option<Getauscht> {
+        let mut hier = self.aenderbare(einstellungen);
+        let weicht = hier.get(platz).copied();
+        if neu.fest() || weicht == Some(neu) || platz >= self.plaetze() {
+            return None;
+        }
+        if let Some(anderer) = hier.iter().position(|t| *t == neu) {
+            // Beide Plätze gehören zu dieser Handlung
+            if weicht.is_some() {
+                hier.swap(anderer, platz);
+                self.setzen(&hier, einstellungen);
+            }
+            return None;
+        }
+        match weicht {
+            Some(_) => hier[platz] = neu,
+            None => hier.push(neu),
+        }
+        let vorher: Vec<(Self, Vec<Kuerzel>)> = Self::ALLE
+            .into_iter()
+            .filter(|a| *a != self)
+            .map(|a| (a, a.aenderbare(einstellungen)))
+            .filter(|(_, tasten)| tasten.contains(&neu))
+            .collect();
+        self.setzen(&hier, einstellungen);
+        let mut getauscht = None;
+        for (aktion, mut tasten) in vorher {
+            // Aus einer geänderten Datei kann sie auch doppelt kommen, getauscht wird nur einmal
+            let dafuer = weicht.filter(|_| getauscht.is_none());
+            match (tasten.iter().position(|t| *t == neu), dafuer) {
+                (Some(i), Some(dafuer)) => tasten[i] = dafuer,
+                _ => tasten.retain(|t| *t != neu),
+            }
+            aktion.setzen(&tasten, einstellungen);
+            getauscht = getauscht.or(Some(Getauscht {
+                bei: aktion,
+                dafuer,
+            }));
+        }
+        getauscht
+    }
+
+    /// Leert einen Platz.
+    pub fn entfernen(self, platz: usize, einstellungen: &mut Einstellungen) {
+        let mut tasten = self.aenderbare(einstellungen);
+        if platz < tasten.len() {
+            tasten.remove(platz);
+            self.setzen(&tasten, einstellungen);
+        }
+    }
+
+    fn setzen(self, tasten: &[Kuerzel], einstellungen: &mut Einstellungen) {
+        let mut tasten = tasten.to_vec();
+        if self == Self::Rueckgaengig {
+            tasten.push(Kuerzel::ZURUECK);
+        }
+        let schluessel = self.schluessel().to_owned();
+        if tasten == self.vorgabe() {
+            einstellungen.tasten.remove(&schluessel);
+        } else {
+            let namen = tasten.into_iter().map(Kuerzel::text).collect();
+            einstellungen.tasten.insert(schluessel, namen);
+        }
+    }
+
+    /// Die erste Taste ausgeschrieben, für einen Satz.
+    pub fn im_satz(self, einstellungen: &Einstellungen) -> Option<String> {
+        let taste = self.tasten(einstellungen).into_iter().next()?;
+        Some(taste.text())
     }
 
     /// Die erste Taste, kurz genug für einen Knopf.
     pub fn hinweis(self, einstellungen: &Einstellungen) -> Option<String> {
         let taste = self.tasten(einstellungen).into_iter().next()?;
         Some(if taste == Kuerzel::nur(Key::Backspace) {
-            "⌫".to_owned()
+            RUECKTASTE.to_owned()
         } else {
             taste.text()
         })
     }
 
-    /// Selbst vergebene Tasten gehen vor, damit sie eine Vorgabe ablösen können.
+    /// Welche Handlung eine Taste auslöst.
     pub fn zu(kuerzel: Kuerzel, einstellungen: &Einstellungen) -> Option<Self> {
         let hat = |a: &Self| a.tasten(einstellungen).contains(&kuerzel);
-        let eigene = |a: &Self| einstellungen.tasten.contains_key(a.schluessel());
-        Self::ALLE
-            .into_iter()
-            .find(|a| eigene(a) && hat(a))
-            .or_else(|| Self::ALLE.into_iter().find(hat))
+        Self::ALLE.into_iter().find(hat)
     }
 
     /// Ob die gehaltene Taste weiter wirkt. Was hin und her schaltet, soll nicht flackern.
@@ -256,6 +370,17 @@ impl Aktion {
     }
 }
 
+/// Bei wem eine neu vergebene Taste vorher war.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Getauscht {
+    pub bei: Aktion,
+    /// Diese Taste kam dort an ihre Stelle.
+    pub dafuer: Option<Kuerzel>,
+}
+
+/// Die Rücktaste auf Knöpfen
+const RUECKTASTE: &str = "⌫";
+
 /// Eine Taste mit Umschalt oder Strg.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Kuerzel {
@@ -265,7 +390,7 @@ pub struct Kuerzel {
 }
 
 /// Deutsche Namen. Buchstaben, Ziffern und F-Tasten heißen wie in egui.
-const NAMEN: [(Key, &str); 24] = [
+const NAMEN: [(Key, &str); 33] = [
     (Key::ArrowRight, "→"),
     (Key::ArrowLeft, "←"),
     (Key::ArrowUp, "↑"),
@@ -290,9 +415,21 @@ const NAMEN: [(Key, &str); 24] = [
     (Key::Colon, ":"),
     (Key::Semicolon, ";"),
     (Key::Slash, "/"),
+    (Key::Equals, "="),
+    (Key::Backslash, "\\"),
+    (Key::Pipe, "|"),
+    (Key::OpenBracket, "["),
+    (Key::CloseBracket, "]"),
+    (Key::OpenCurlyBracket, "{"),
+    (Key::CloseCurlyBracket, "}"),
+    (Key::Backtick, "`"),
+    (Key::Quote, "'"),
 ];
 
 impl Kuerzel {
+    /// Nimmt immer zurück, auch wenn dafür eine andere Taste vergeben ist.
+    const ZURUECK: Self = Self::strg(Key::Z);
+
     pub const fn nur(taste: Key) -> Self {
         Self {
             taste,
@@ -329,6 +466,15 @@ impl Kuerzel {
                 | Key::Colon
                 | Key::Semicolon
                 | Key::Slash
+                | Key::Equals
+                | Key::Backslash
+                | Key::Pipe
+                | Key::OpenBracket
+                | Key::CloseBracket
+                | Key::OpenCurlyBracket
+                | Key::CloseCurlyBracket
+                | Key::Backtick
+                | Key::Quote
         );
         (!m.alt).then_some(Self {
             taste,
@@ -344,6 +490,34 @@ impl Kuerzel {
         let strg = if self.strg { "Strg+" } else { "" };
         let umschalt = if self.umschalt { "Umschalt+" } else { "" };
         format!("{strg}{umschalt}{name}")
+    }
+
+    /// Einzeln, wie die Tasten in der Übersicht stehen: „⇧“ und „R“.
+    pub fn einzeln(self) -> Vec<String> {
+        let taste = match self.taste {
+            Key::Backspace => RUECKTASTE.to_owned(),
+            taste => Self::nur(taste).text(),
+        };
+        let strg = self.strg.then(|| "Strg".to_owned());
+        let umschalt = self.umschalt.then(|| "⇧".to_owned());
+        strg.into_iter().chain(umschalt).chain([taste]).collect()
+    }
+
+    /// Fest vergeben: Esc, Enter, Tab und Strg+Z, dazu was in jedem Programm kopiert, einfügt oder
+    /// das Menü öffnet.
+    pub fn fest(self) -> bool {
+        matches!(self.taste, Key::Escape | Key::Enter | Key::Tab)
+            || self == Self::ZURUECK
+            || self == Self::umschalt(Key::F10)
+            || self.strg && matches!(self.taste, Key::C | Key::X | Key::V)
+    }
+
+    /// Ob es für die Taste einen deutschen Namen gibt. Die Lautstärke gehört zum Beispiel Windows.
+    pub fn benannt(self) -> bool {
+        let name = self.taste.name();
+        let f_taste = name.strip_prefix('F').is_some_and(|nr| !nr.is_empty())
+            && name[1..].chars().all(|z| z.is_ascii_digit());
+        f_taste || name.len() == 1 || NAMEN.iter().any(|(taste, _)| *taste == self.taste)
     }
 
     pub fn lesen(text: &str) -> Option<Self> {
@@ -420,8 +594,12 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
             if let Some(schritt) = schritt {
                 return Some(Befehl::GrossBlaettern(schritt));
             }
+            let leertaste = kuerzel == Kuerzel::nur(Key::Space) && !gehalten;
             if z.ansehen.diashow {
-                return None;
+                return leertaste.then_some(Befehl::DiashowAnhalten(!z.ansehen.angehalten));
+            }
+            if leertaste {
+                return Some(Befehl::Diashow(true));
             }
             match aktion? {
                 Aktion::Zuschnitt => Some(Befehl::Nachbearbeiten(foto, Werkzeug::Zuschnitt)),
@@ -591,6 +769,7 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         });
         tasten.collect()
     });
+    let einfuehrung = einfuehrung::offen(ctx, z);
     for (kuerzel, gehalten) in gedrueckt {
         // Enter und Leertaste drücken den gewählten Knopf, Esc schließt zuerst das Aufgeklappte
         let vergeben = match kuerzel.taste {
@@ -604,7 +783,7 @@ pub(crate) fn auswerten(ctx: &Context, z: &Zustand, befehle: &mut Vec<Befehl>) {
         let befehl =
             zuschnitt_flaeche::schritt(ctx, z, kuerzel).or_else(|| befehl(z, kuerzel, gehalten));
         // Hinter etwas Aufgeklapptem geschieht nichts, sonst entschiede ein Pfeil das Foto dahinter
-        let befehl = befehl.filter(|b| !vorher.aufgeklappt || ueberall(b));
+        let befehl = befehl.filter(|b| !(vorher.aufgeklappt || einfuehrung) || ueberall(b));
         if let Some(Befehl::ZoomMal(_) | Befehl::MitteSetzen(_)) = befehl {
             karte::folgen(ctx);
         }

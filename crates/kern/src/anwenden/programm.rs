@@ -26,6 +26,7 @@ impl Lauf<'_> {
             }
             Befehl::VollbildUmschalten => {
                 self.z.vollbild = !self.z.vollbild;
+                self.z.ansehen.vollbild_an = false;
                 self.auftrag(Auftrag::Vollbild(self.z.vollbild));
             }
             Befehl::FensterMerken(groesse) => {

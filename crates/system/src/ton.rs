@@ -10,6 +10,8 @@ pub enum Ton {
     /// Werkzeug auf und zu
     Auf,
     Zu,
+    /// beim Vergleichen gewählt oder abgewählt
+    Wahl,
 }
 
 /// Abtastwerte je Sekunde
@@ -21,13 +23,14 @@ const DAUER: f32 = 0.1;
 
 #[cfg(any(windows, test))]
 impl Ton {
-    const ALLE: [Self; 6] = [
+    const ALLE: [Self; 7] = [
         Self::Ja,
         Self::Nein,
         Self::Rueckgaengig,
         Self::Ziel,
         Self::Auf,
         Self::Zu,
+        Self::Wahl,
     ];
 
     /// Tonhöhe in Hertz und Lautstärke von 0 bis 1.
@@ -39,6 +42,7 @@ impl Ton {
             Self::Ziel => (880.0, 0.05),
             Self::Auf => (500.0, 0.03),
             Self::Zu => (420.0, 0.03),
+            Self::Wahl => (520.0, 0.03),
         }
     }
 

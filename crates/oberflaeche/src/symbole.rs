@@ -56,10 +56,11 @@ pub enum Symbol {
     Zuruecksetzen,
     Linie,
     Hilfe,
+    Pause,
 }
 
 impl Symbol {
-    pub const ALLE: [Self; 50] = [
+    pub const ALLE: [Self; 51] = [
         Self::Herz,
         Self::Kreuz,
         Self::Haken,
@@ -110,6 +111,7 @@ impl Symbol {
         Self::Zuruecksetzen,
         Self::Linie,
         Self::Hilfe,
+        Self::Pause,
     ];
 
     /// Zeichen in der Symbolschrift. Der Name dahinter ist der von Phosphor.
@@ -165,6 +167,7 @@ impl Symbol {
             Self::Zuruecksetzen => '\u{e038}',  // arrow-counter-clockwise
             Self::Linie => '\u{e6d2}',          // line-segment
             Self::Hilfe => '\u{e3e8}',          // question
+            Self::Pause => '\u{e39e}',          // pause
         }
     }
 }
