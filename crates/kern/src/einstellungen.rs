@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::auswahl::{
-    FASSUNG, Farbe, Hintergrund, Mehr, Rahmen, Rand, Schriftart, TextStil, Vorgaben, begrenzt,
+    FASSUNG, Farbe, Hintergrund, Mehr, Rahmen, Rand, Schriftart, TextEinst, TextStil, Vorgaben,
+    begrenzt,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,10 +218,24 @@ pub struct BenannterStil {
     pub stil: TextStil,
 }
 
+/// Alles, was sich an einer Auswahl einstellen lässt, ohne ihre Ordner und Fotos (N9). Was damit
+/// geht, steht in `anwenden/vorlagen.rs`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Vorlage {
     pub name: String,
     pub vorgaben: Vorgaben,
+    /// `None` bei Vorlagen von früher. Der Text der Auswahl bleibt dann, wie er ist.
+    #[serde(default)]
+    pub text: Option<TextEinst>,
+    /// Zielmenge, `None` ohne
+    #[serde(default)]
+    pub ziel: Option<u32>,
+    /// Zuletzt eingestellte Zielmenge. `None` bei Vorlagen von früher, die Zielmenge der Auswahl
+    /// bleibt dann.
+    #[serde(default)]
+    pub ziel_zuletzt: Option<u32>,
+    #[serde(flatten)]
+    pub mehr: Mehr,
 }
 
 /// Größe des Fensters beim letzten Mal, in Punkten bei 100 % Schriftgröße.
@@ -306,9 +321,7 @@ impl Einstellungen {
         self.rahmen.iter_mut().for_each(Rahmen::begrenzen);
         self.formate.retain(|form| form_gueltig(*form));
         self.stile.iter_mut().for_each(|s| s.stil.begrenzen());
-        self.vorlagen
-            .iter_mut()
-            .for_each(|v| v.vorgaben.ablage.begrenzen());
+        self.vorlagen.iter_mut().for_each(Vorlage::begrenzen);
         self.tasten.values_mut().for_each(|t| t.truncate(2));
         let [breite, hoehe] = Fenstergroesse::KLEINSTE;
         let f = &mut self.fenster;

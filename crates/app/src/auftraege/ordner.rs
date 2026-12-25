@@ -41,12 +41,22 @@ pub fn suchen(w: &Werkzeug<'_>) {
     });
 }
 
-/// Zielordner aussuchen (N6). Der Dialog beginnt dort, wo die Bilder bisher hinkommen.
+/// Zielordner der Auswahl aussuchen (N6). Der Dialog beginnt dort, wo die Bilder bisher hinkommen.
 pub fn ziel_suchen(w: &Werkzeug<'_>) {
+    let bisher = w.z.aktiv().map(|a| a.ablage.ort.clone());
+    ziel_waehlen(w, bisher, Befehl::ZielordnerSetzen);
+}
+
+/// Zielordner für neue Auswahlen (N27).
+pub fn vorgabe_suchen(w: &Werkzeug<'_>) {
+    let bisher = w.z.einstellungen.zielordner.clone();
+    ziel_waehlen(w, Some(bisher), Befehl::VorgabeZielordnerSetzen);
+}
+
+fn ziel_waehlen(w: &Werkzeug<'_>, bisher: Option<String>, gewaehlt: fn(String) -> Befehl) {
     let Some(offen) = Offen::neu(&DIALOG) else {
         return;
     };
-    let bisher = w.z.aktiv().map(|a| a.ablage.ort.clone());
     w.rueckweg.im_hintergrund(move |weg| {
         let _offen = offen;
         let mut dialog = FileDialog::new().set_title("Ordner für die fertigen Bilder wählen");
@@ -55,7 +65,7 @@ pub fn ziel_suchen(w: &Werkzeug<'_>) {
         }
         if let Some(ordner) = dialog.pick_folder() {
             let ordner = ordner.to_string_lossy().into_owned();
-            weg.befehl(Befehl::ZielordnerSetzen(ordner));
+            weg.befehl(gewaehlt(ordner));
         }
     });
 }

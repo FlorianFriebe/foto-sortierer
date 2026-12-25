@@ -786,7 +786,8 @@ fn eingabe_zeigen(ui: &mut Ui, eingabe: &mut Eingabe, auswahl: &AuswahlId) -> Op
     titel_schrift.setzen(ui, ui.painter(), titel_lage.min, satz, titel);
 
     if *art == EingabeArt::Vorlage {
-        let hinweis = "Merkt Rahmen, Ablage und Qualität dieser Auswahl.";
+        let hinweis =
+            "Merkt alles, was du für diese Auswahl eingestellt hast, nur nicht ihre Ordner.";
         let klein = Schrift::neu(NEBEN, Schnitt::Normal, farben.leise);
         let satz = klein.zeilen(ui, hinweis, ui.available_width(), 3);
         let (_, h_lage) = ui.allocate_space(vec2(ui.available_width(), satz.size().y));

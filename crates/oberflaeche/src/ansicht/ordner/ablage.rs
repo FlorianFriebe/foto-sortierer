@@ -125,18 +125,19 @@ fn an(ui: &mut Ui, lage: Rect, teil: impl Widget) -> egui::Response {
 
 // ---- Zielordner ----
 
-fn zielordner(ui: &mut Ui, a: &Auswahl, blatt: &mut Blatt<'_>) {
+/// Zeile mit einem Zielordner und dem Knopf, um ihn zu ändern, 42 hoch. Sagt, ob der Knopf gedrückt
+/// ist. `teil` nennt ihn, `pfad` den Ordner daneben.
+pub(in crate::ansicht) fn pfadzeile(ui: &mut Ui, teil: &str, pfad: &str, ort: &str) -> bool {
     let farben = Aussehen::von(ui.ctx()).farben;
     let (_, lage) = ui.allocate_space(vec2(ui.available_width(), 42.0));
     flaeche(ui.painter(), lage, 12.0, farben.hoch, Tiefe::Flach, &farben);
     melden(ui.ctx(), || {
         Merkmal::neu("pfadz", lage).grund(farben.hoch).ecken(12.0)
     });
-    let ort = &a.ablage.ort;
     let (text, farbe, titel) = if ort.is_empty() {
         ("Noch kein Ordner gewählt", farben.leise, "Wählen")
     } else {
-        (ort.as_str(), farben.text, "Ändern")
+        (ort, farben.text, "Ändern")
     };
     let breite = Schrift::neu(GRUND, Schnitt::Mittel, farbe).breite(ui, titel) + 28.0;
     let knopf = Rect::from_min_max(
@@ -144,15 +145,13 @@ fn zielordner(ui: &mut Ui, a: &Auswahl, blatt: &mut Blatt<'_>) {
         lage.right_bottom() - vec2(4.0, 4.0),
     );
     let name = format!("Zielordner {}", titel.to_lowercase());
-    let aendern = Knopf::neu("zort", titel)
+    let aendern = Knopf::neu(teil, titel)
         .art(Art::Normal)
         .grund(farben.wahl)
         .vorlesen(&name)
         .breite(breite)
         .hoehe(knopf.height());
-    if an(ui, knopf, aendern).clicked() {
-        blatt.befehl(Befehl::ZielordnerSuchen);
-    }
+    let gedrueckt = an(ui, knopf, aendern).clicked();
 
     let kasten = Rect::from_min_max(
         pos2(lage.left() + 12.0, lage.top()),
@@ -163,10 +162,17 @@ fn zielordner(ui: &mut Ui, a: &Auswahl, blatt: &mut Blatt<'_>) {
     let maler = ui.painter();
     schrift.schreiben(ui, maler, kasten, Align::Min, &gezeigt);
     let info = WidgetInfo::labeled(Role::Label, true, text);
-    let pfad = ui.interact(kasten, teile::id("zpfad"), Sense::hover());
+    let pfad = ui.interact(kasten, teile::id(pfad), Sense::hover());
     pfad.widget_info(|| info.clone());
     mit_hinweis(pfad, gezeigt != text, text, None);
+    gedrueckt
+}
 
+fn zielordner(ui: &mut Ui, a: &Auswahl, blatt: &mut Blatt<'_>) {
+    let farben = Aussehen::von(ui.ctx()).farben;
+    if pfadzeile(ui, "zort", "zpfad", &a.ablage.ort) {
+        blatt.befehl(Befehl::ZielordnerSuchen);
+    }
     if a.ziel_ist_quelle() {
         ui.add_space(LUECKE);
         satz(
