@@ -14,6 +14,9 @@ use foto_sortierer_app::programm::{PRUEFEN, Programm};
 use foto_sortierer_app::protokoll;
 use kern::einstellungen::Fenstergroesse;
 
+/// Nur fürs Messen: Beim Start wird nicht nach einer neuen Version gesucht.
+const OHNE_UPDATES: &str = "FOTO_SORTIERER_OHNE_UPDATES";
+
 /// Läuft das Programm schon, kommt dessen Fenster nach vorn und dieser Start endet.
 fn einmal_starten(orte: &Orte) -> Option<Option<Sperre>> {
     // Das erste Programm hat vielleicht noch kein Fenster.
@@ -62,8 +65,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(sperre) = einmal_starten(&orte) else {
         return Ok(());
     };
-    let nur_pruefen = std::env::var_os(PRUEFEN).is_some();
-    let umgebung = Umgebung::echt(&orte, !nur_pruefen)?;
+    let geprueft = [PRUEFEN, OHNE_UPDATES].map(std::env::var_os);
+    let umgebung = Umgebung::echt(&orte, geprueft == [None, None])?;
     protokoll::einrichten(&umgebung.protokoll);
     // Ohne passende Grafik für wgpu geht es mit OpenGL (G15)
     oeffnen(&orte, &umgebung, Renderer::Wgpu)
