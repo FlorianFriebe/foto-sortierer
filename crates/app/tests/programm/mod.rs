@@ -222,7 +222,7 @@ pub fn zeit(beginn: Instant) -> Zeit {
 /// Das Programm wie in `app::programm`, nur ohne Fenster von Windows und ohne Dialoge.
 pub struct Programm {
     fenster: Fenster,
-    bilder: Bilder,
+    pub bilder: Bilder,
     anzeige: Anzeige,
     gleiches: Gleiches,
     kontrolle: Kontrolle,

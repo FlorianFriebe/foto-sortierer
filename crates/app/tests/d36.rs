@@ -5,11 +5,14 @@
 
 mod programm;
 
-use std::path::Path;
+use std::{fs, path::Path};
 
 use eframe::egui::{Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use image::{RgbImage, imageops};
-use kern::auswahl::{Bearbeitung, Entscheidung};
+use kern::{
+    auswahl::{Bearbeitung, Entscheidung},
+    befehl::Hinweis,
+};
 use oberflaeche::kennung;
 use programm::{FOTO, GROSS, KLEIN, Test, motiv, speichern};
 
@@ -249,7 +252,7 @@ fn doppelklick_im_vergleich_entscheidet_nichts_ungesehen() {
             }
             // Groß liegt derselbe Knopf noch einmal darüber
             let teile = kennung::aufgezeichnet(&t.h.ctx).into_iter();
-            let ort = teile.filter(|m| m.teil == teil).last().unwrap();
+            let ort = teile.rev().find(|m| m.teil == teil).unwrap();
             klicks(&mut t, ort.lage.center(), 2);
             t.ruhen();
             assert_eq!(t.z().vergleich, None, "{wo}");
@@ -271,4 +274,48 @@ fn doppelklick_im_vergleich_entscheidet_nichts_ungesehen() {
         t.ruhen();
         assert_eq!(offen(&t).1, schritte + 3);
     }
+}
+
+/// Ein Foto der Serie ist beschädigt, seit sie gefunden wurde. Es hält die anderen nicht auf, auch
+/// nicht, wenn es selbst gewählt ist, und eine Meldung nennt es.
+#[test]
+fn beschaedigtes_foto_haelt_den_vergleich_nicht_auf() {
+    let mut t = mit_serie("vergleich-kaputt");
+    let pfad = t.ordner.path().join("Fotos").join("IMG_3.jpg");
+    t.neu_starten_mit(|| {
+        // Gleich groß und gleich alt, damit die Serie noch aus dem Zwischenspeicher kommt
+        let vorher = fs::metadata(&pfad).unwrap();
+        fs::write(&pfad, vec![7; vorher.len() as usize]).unwrap();
+        let datei = fs::File::options().write(true).open(&pfad).unwrap();
+        datei.set_modified(vorher.modified().unwrap()).unwrap();
+    });
+    let originale = t.originale();
+    t.bis("Startseite", |t| t.sichtbar("1 von 5 entschieden"));
+    t.weitermachen("1 von 5 entschieden");
+    t.geladen();
+    t.klick("Vergleichen");
+    let vorher = offen(&t);
+    let fotos = t.z().vergleich.clone().unwrap().fotos;
+    assert_eq!(fotos.len(), 3);
+    t.bis("Fehler", |t| t.p().bilder.fehler(&fotos[1]).is_some());
+    // Auch groß geht es daran vorbei
+    t.klick("sbild");
+    for stelle in ["2 von 3", "3 von 3"] {
+        t.taste(Key::ArrowRight);
+        assert!(t.sichtbar(stelle), "{:?}", t.texte());
+    }
+    t.taste(Key::Escape);
+
+    t.taste(Key::Num1);
+    t.taste(Key::Num2);
+    t.taste(Key::Enter);
+    assert_eq!((t.ja(), t.aktuell()), (2, "IMG_5"));
+    let genannt = |h: &Hinweis| matches!(h, Hinweis::Fehler(text) if text.starts_with("IMG_3 "));
+    t.bis("Meldung", |t| t.p().hinweise.iter().any(genannt));
+    t.bis("das andere Bild", |t| t.ziel().len() == 1);
+
+    t.taste(Key::Backspace);
+    assert_eq!(offen(&t), vorher);
+    t.bis("kein Bild mehr", |t| t.ziel().is_empty());
+    assert_eq!(t.originale(), originale);
 }

@@ -314,3 +314,41 @@ fn beheben_in_der_kontrolle_nimmt_die_markierung_mit() {
     t.neu_starten_mit(|| {});
     assert!(t.z().ansehen.markiert.is_empty());
 }
+
+/// Ein angeschnittenes Gesicht, in der Kontrolle groß mit F ganz gezeigt: Der Hinweis geht weg.
+#[test]
+fn hinweis_auf_das_gesicht_verschwindet_nach_dem_beheben() {
+    let mut t = Test::mit_fotos("d37-gesicht", GROSS, 2, |ordner| {
+        speichern(ordner, "1 Gesicht.jpg", &mit_gesicht(2), 1);
+        speichern(ordner, "2 Ohne.jpg", &motiv(2400, 1600, 3, 0.0), 2);
+        vec![ordner.to_owned()]
+    });
+    t.mit_maus_starten();
+    // So geschoben, dass das Gesicht oben nur noch halb im Bild ist
+    t.taste(Key::Z);
+    let um = vec2(0.0, 200.0);
+    t.ziehen(FOTO, um);
+    t.knopf(FOTO + um, PointerButton::Primary, false);
+    t.ruhen();
+    entscheiden(&mut t, "1 Gesicht", Key::ArrowRight);
+    entscheiden(&mut t, "2 Ohne", Key::ArrowRight);
+    fertig(&mut t, 2);
+    durchsucht(&mut t);
+    let angeschnitten = [Grund::GesichtAngeschnitten];
+    assert_eq!(
+        hinweise(&t),
+        BTreeMap::from([("1 Gesicht", &angeschnitten[..])])
+    );
+
+    t.klick("kontrolle");
+    assert!(t.sichtbar("Gesicht angeschnitten"), "{:?}", t.texte());
+    t.klick("gross:0");
+    t.taste(Key::F);
+    t.bis("Hinweis weg", |t| hinweise(t).is_empty());
+    t.taste(Key::Escape);
+    t.ruhen();
+    assert!(t.sichtbar("Alles in Ordnung"), "{:?}", t.texte());
+    assert!(!t.sichtbar("Gesicht angeschnitten"));
+    fertig(&mut t, 2);
+    assert_eq!(t.ja(), 2);
+}
