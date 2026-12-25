@@ -7,8 +7,8 @@ use egui::{
 use kern::{auswahl::FotoId, befehl::Befehl, gesten::PUNKTE_JE_ZEILE, zustand::Vergleich};
 
 use super::{
-    FUSS, Merk, Wahlknopf, bild_fuer, ende, fertig_text, flugname, form, kachel_id, knopf_an,
-    marke, nummer, ohne_bild, platz, urteil,
+    FUSS, Merk, Wahlknopf, bild_fuer, ende, fertig_text, flugname, form, geschlossen, kachel_id,
+    knopf_an, marke, nummer, ohne_bild, platz, urteil,
 };
 use crate::{
     Aussehen,
@@ -583,6 +583,7 @@ impl Gross {
         }
         let ok = ort(ende, breiten[1], 48.0);
         if knopf_an(ui, ok, !v.gewaehlt.is_empty(), fertig).clicked() {
+            geschlossen(ui.ctx());
             blatt.befehl(Befehl::VergleichFertig);
         }
     }

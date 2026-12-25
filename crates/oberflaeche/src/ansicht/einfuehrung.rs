@@ -1,8 +1,8 @@
 //! Einführung beim ersten Aussuchen (E42): vier Handgriffe aus „So geht’s“ als Karte über dem Foto.
 
 use egui::{
-    Align, Area, Color32, Context, Id, Key, Layout, Modifiers, Order, Rect, Sense, Ui, UiBuilder,
-    Vec2, accesskit::Live, vec2,
+    Align, Area, Color32, Context, Event, Id, Key, Layout, Modifiers, Order, Rect, Sense, Ui,
+    UiBuilder, Vec2, accesskit::Live, vec2,
 };
 use kern::{
     befehl::Befehl,
@@ -106,7 +106,11 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         beginn: jetzt,
     });
     let auf: f32 = bewegt(&ctx, auf, 1.0, Uebergang::AnsichtWechseln);
-    let mut weg = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    let mut weg = ctx.input_mut(|i| {
+        // Enter ist vielleicht noch vom Starten unten. Weiter geht es erst mit einem neuen Druck.
+        i.events.retain(|e| !gehalten(e));
+        i.consume_key(Modifiers::NONE, Key::Escape)
+    });
 
     let ganz = ctx.content_rect();
     let antwort = Area::new(platz())
@@ -139,6 +143,18 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     } else {
         ctx.data_mut(|d| d.insert_temp(platz(), stand));
     }
+}
+
+/// Enter oder Leertaste, die nur wiederholt, weil sie noch unten ist
+fn gehalten(ereignis: &Event) -> bool {
+    matches!(
+        ereignis,
+        Event::Key {
+            key: Key::Enter | Key::Space,
+            repeat: true,
+            ..
+        }
+    )
 }
 
 /// Dunkelt alles dahinter ab. Ein Klick daneben schließt nicht, sonst wäre sie versehentlich weg.

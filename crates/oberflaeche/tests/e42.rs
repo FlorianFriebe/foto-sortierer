@@ -288,6 +288,8 @@ fn reiter_zeigen_je_fuenf_handgriffe() {
 fn texte_folgen_den_einstellungen() {
     let mut p = Programm::neu("einstellungen-hilfe");
     p.klick("hg:Werkzeuge");
+    let horizont = "eine Linie entlang des Horizonts. Das Foto dreht sich gerade.";
+    assert!(p.sieht(&format!("Drück X und zieh {horizont}")));
     assert!(p.sieht("Mit O schaltest du zwischen dem Original und deiner Fassung um."));
     assert!(p.sieht("Die Rücktaste holt das letzte Foto zurück, so oft du willst."));
     p.einstellen(|e| {
@@ -298,10 +300,13 @@ fn texte_folgen_den_einstellungen() {
     assert!(p.sieht("Mit U holst du das letzte Foto zurück, so oft du willst."));
     p.einstellen(|e| {
         e.tasten.insert("vorher".into(), vec![]);
+        e.tasten.insert("horizont".into(), vec![]);
         e.tasten.insert("rueckgaengig".into(), vec![]);
     });
     let ohne = "Unter „Anpassen“ schaltest du zwischen dem Original und deiner Fassung um.";
     assert!(p.sieht(ohne));
+    let ohne = format!("Schalte im Zuschnitt „Horizont zeichnen“ ein und zieh {horizont}");
+    assert!(p.sieht(&ohne), "{:?}", p.texte());
     assert!(p.sieht("Mit Strg+Z holst du das letzte Foto zurück, so oft du willst."));
 
     p.einstellen(|e| e.bedienung.doppeltippen = Doppeltippen::Vollansicht);
@@ -435,4 +440,30 @@ fn karte_passt_in_jedes_fenster() {
         }
     }
     assert!(GROESSE.contains(MITTE));
+}
+
+/// Enter ist vom Starten noch unten und wiederholt sich. Weiter geht es erst mit einem neuen Druck.
+#[test]
+fn gehaltene_tasten_blaettern_die_einfuehrung_nicht_weiter() {
+    for key in [Key::Enter, Key::Space] {
+        let mut p = neuer_pc();
+        let druck = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: OHNE,
+        };
+        for nr in 1..=4 {
+            assert!(p.sieht(&format!("{nr} von 4")), "{key:?}: {:?}", p.texte());
+            // Ohne Loslassen dazwischen meldet egui jeden weiteren Druck als Wiederholung
+            for _ in 0..12 {
+                p.bild(30.0, vec![druck(true)]);
+            }
+            p.bild(16.0, vec![druck(false)]);
+            p.ruhen();
+        }
+        assert!(p.z.einstellungen.einfuehrung_gesehen);
+        assert!(p.auswahl().verlauf.is_empty() && p.z.werkzeug.is_none());
+    }
 }

@@ -10,6 +10,7 @@ use egui::{
 use kern::{
     auswahl::FotoId,
     befehl::{Auftrag, Befehl, Hinweis, Meldung},
+    kontrolle::Grund,
     zustand::{Ansicht, Filter, Werkzeug},
 };
 use oberflaeche::{kennung::Merkmal, schrift::schrift};
@@ -330,6 +331,58 @@ fn menue_mit_rechter_maustaste_und_menuetaste() {
     t.ruhen();
     t.klick("menue-raus");
     assert_eq!(t.ja(), 6);
+}
+
+/// Verschwindet das markierte Bild, während Leiste oder Menü offen sind, trifft der Klick danach
+/// nicht alle übrigen.
+#[test]
+fn klick_nach_dem_beheben_trifft_nicht_alle_uebrigen() {
+    for mit_menue in [false, true] {
+        for teil in ["export", "raus"] {
+            let mut t = Test::viele(6, 6);
+            let fotos = t.gezeigte();
+            let melden = |t: &mut Test, fotos: &[FotoId]| {
+                let warum = fotos.iter().map(|f| (f.clone(), vec![Grund::ZuKlein]));
+                let meldung = Meldung::BilderMitHinweis(warum.collect());
+                t.tun(Befehl::Gemeldet(meldung));
+            };
+            melden(&mut t, &fotos);
+            t.tun(Befehl::FilterSetzen(Filter::MitHinweis));
+            t.ruhen();
+            t.klick_mit("gross:0", STRG);
+            t.ruhen();
+            assert!(t.steht_da("1 markiert"));
+            let ort = if mit_menue {
+                t.druecken(t.lage("gross:3").center(), PointerButton::Secondary, OHNE);
+                t.ruhen();
+                assert!(t.steht_da("Markiertes Bild entfernen"));
+                t.lage(&format!("menue-{teil}")).center()
+            } else {
+                t.lage(teil).center()
+            };
+            melden(&mut t, &fotos[1..]);
+            t.druecken(ort, PointerButton::Primary, OHNE);
+            t.ruhen();
+            assert_eq!((t.ja(), t.markiert()), (6, 0), "{teil}, Menü: {mit_menue}");
+            assert_eq!(t.exportiert(), None, "{teil}, Menü: {mit_menue}");
+            assert!(!t.steht_da("1 markiert") && !t.steht_da("Alle 5 entfernen"));
+
+            // Der Klick kann „Weiter aussuchen“ treffen, das ist harmlos
+            t.tun(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+            t.tun(Befehl::FilterSetzen(Filter::MitHinweis));
+            t.ruhen();
+            // Ein neues Menü sagt, dass es allen gilt, und dann stimmt das auch
+            t.druecken(t.lage("gross:3").center(), PointerButton::Secondary, OHNE);
+            t.ruhen();
+            assert!(t.steht_da("Alle 5 entfernen"));
+            t.klick(&format!("menue-{teil}"));
+            if teil == "raus" {
+                assert_eq!(t.ja(), 1);
+            } else {
+                assert_eq!(t.exportiert().unwrap(), fotos[1..]);
+            }
+        }
+    }
 }
 
 #[test]

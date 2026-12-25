@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use super::{Lauf, blaettern};
 use crate::auswahl::{AuswahlId, Entscheidung, FotoId};
-use crate::befehl::{Auftrag, Befehl, Hinweis};
+use crate::befehl::{Auftrag, Befehl, Hinweis, Welche};
 use crate::einstellungen::{DiaBilder, DiaReihenfolge};
 use crate::verlauf::{Schritt, setzen};
-use crate::zustand::{Ansicht, Export, Filter, zufall};
+use crate::zustand::{Ansicht, Export, Filter, Nachbearbeitung, zufall};
 
 impl Lauf<'_> {
     pub(super) fn befehl_ansehen(&mut self, befehl: Befehl) {
@@ -55,23 +55,27 @@ impl Lauf<'_> {
                 }
             }
             Befehl::Nachbearbeiten(foto, werkzeug) => {
-                if self.zum_blaettern().contains(&foto) {
+                if self.zum_blaettern().contains(&foto) && self.z.foto(&foto).is_some() {
                     let gross = self.z.ansehen.gross.take();
                     self.diashow_beenden();
                     self.z.vollansicht = gross.is_some();
-                    self.z.aus_gross = gross.filter(|g| *g == foto);
+                    self.z.nachbearbeitung = Some(Nachbearbeitung {
+                        foto: foto.clone(),
+                        vorher: self.z.aktuell().cloned(),
+                        aus_gross: gross.as_ref() == Some(&foto),
+                    });
                     self.z.ansicht = Ansicht::Aussuchen;
                     self.zeigen(Some(foto));
                     self.z.werkzeug = Some(werkzeug);
                 }
             }
             Befehl::BildEntfernen(foto) => self.bilder_entfernen(vec![foto]),
-            Befehl::BilderEntfernen => {
-                let fotos = self.markierte_oder_alle();
+            Befehl::BilderEntfernen(welche) => {
+                let fotos = self.gemeinte(welche);
                 self.bilder_entfernen(fotos);
             }
-            Befehl::Exportieren => {
-                let fotos = self.markierte_oder_alle();
+            Befehl::Exportieren(welche) => {
+                let fotos = self.gemeinte(welche);
                 self.exportieren(fotos);
             }
             Befehl::ExportierenNach {
@@ -122,8 +126,9 @@ impl Lauf<'_> {
             return Vec::new();
         };
         if ansehen.diashow {
-            // Ein Laufwerk kann mittendrin fehlen
-            let da: HashSet<_> = self.z.fotos(a).into_iter().map(|f| &f.id).collect();
+            // Ein Laufwerk kann mittendrin fehlen. Auch dann geht es von diesem Bild aus weiter.
+            let da = self.z.fotos(a).into_iter().map(|f| &f.id);
+            let da: HashSet<_> = da.chain(&ansehen.gross).collect();
             let fotos = ansehen.reihe.iter().filter(|f| da.contains(f));
             return fotos.cloned().collect();
         }
@@ -145,8 +150,12 @@ impl Lauf<'_> {
         let Some(a) = self.z.aktiv() else {
             return;
         };
-        let markierte = self.markierte_oder_alle();
         let ansehen = &self.z.ansehen;
+        let markierte = self.gemeinte(if ansehen.markiert.is_empty() {
+            Welche::Alle
+        } else {
+            Welche::Markierte
+        });
         let filter = match dia.bilder {
             _ if markierte.iter().any(|f| ansehen.markiert.contains(f)) => Filter::Alle,
             DiaBilder::Alle => Filter::Alle,
@@ -198,13 +207,30 @@ impl Lauf<'_> {
         self.z.aktiv().map_or(Vec::new(), |a| self.z.gezeigte(a))
     }
 
-    pub(super) fn markierte_oder_alle(&self) -> Vec<FotoId> {
+    /// Leer, wenn der Knopf etwas anderes sagte, als inzwischen gilt. Eine Markierung, die es nicht
+    /// mehr gibt, wird nie zu „alle“.
+    fn gemeinte(&self, welche: Welche) -> Vec<FotoId> {
         let mut fotos = self.gezeigte();
         let markiert = &self.z.ansehen.markiert;
-        if fotos.iter().any(|f| markiert.contains(f)) {
-            fotos.retain(|f| markiert.contains(f));
+        match welche {
+            Welche::Markierte => fotos.retain(|f| markiert.contains(f)),
+            Welche::Alle if markiert.is_empty() => {}
+            Welche::Alle => fotos.clear(),
         }
         fotos
+    }
+
+    /// Läuft nach jedem Befehl: Markiert ist nur, was auch zu sehen ist. Ein Bild kann durch
+    /// Drehen, Beheben oder Neueinlesen aus der Anzeige fallen.
+    pub(super) fn markierung_nachfuehren(&mut self) {
+        let ansehen = &self.z.ansehen;
+        if ansehen.markiert.is_empty() && ansehen.anker.is_none() {
+            return;
+        }
+        let gezeigte: HashSet<_> = self.gezeigte().into_iter().collect();
+        let ansehen = &mut self.z.ansehen;
+        ansehen.markiert.retain(|f| gezeigte.contains(f));
+        ansehen.anker.take_if(|f| !gezeigte.contains(f));
     }
 
     pub(super) fn markierung_aufheben(&mut self) {
@@ -229,6 +255,7 @@ impl Lauf<'_> {
         });
         self.markierung_aufheben();
         self.z.ansehen.gross.take_if(|g| fotos.contains(g));
+        self.z.angewaehlt.take_if(|f| fotos.contains(f));
         self.hinweis(Hinweis::Entfernt(fotos.len()));
     }
 

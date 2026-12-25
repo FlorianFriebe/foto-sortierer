@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use kern::anwenden;
 use kern::auswahl::*;
-use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung};
+use kern::befehl::{Auftrag, Befehl, Hinweis, Meldung, Welche};
 use kern::einstellungen::{Einstellungen, TextplatzFuer};
 use kern::zustand::{Ansicht, Filter, FotoInfo, Vorschlag, Werkzeug, Zeit, Zustand, ist_offen};
 
@@ -197,7 +197,8 @@ fn tausend_zufaellige_befehle_lassen_sich_alle_zuruecknehmen() {
                 _ => zufall.aus(&[
                     Befehl::LichtAufOrdner,
                     Befehl::Schliessen,
-                    Befehl::BilderEntfernen,
+                    Befehl::BilderEntfernen(Welche::Markierte),
+                    Befehl::BilderEntfernen(Welche::Alle),
                     Befehl::ZuOrdnerSpringen("D:\\Fotos\\Berge".into()),
                 ]),
             };
@@ -562,7 +563,7 @@ fn ansehen_filtert_markiert_und_entfernt_in_einem_schritt() {
     t.los(Befehl::Markieren(alle[2].clone()));
     t.los(Befehl::MarkierenBis(alle[5].clone()));
     assert_eq!(t.z.ansehen.markiert.len(), 4);
-    let auftraege = t.los(Befehl::BilderEntfernen);
+    let auftraege = t.los(Befehl::BilderEntfernen(Welche::Markierte));
     assert_eq!(hinweise(&auftraege), [&Hinweis::Entfernt(4)]);
     assert_eq!(t.z.zahlen(t.a()).ja, 6);
     let auftraege = t.los(Befehl::Rueckgaengig);

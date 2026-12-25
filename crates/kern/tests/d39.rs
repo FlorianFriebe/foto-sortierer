@@ -286,3 +286,75 @@ fn kurz_ansehen_laedt_nur_und_oeffnet_nichts() {
     assert_eq!(auftraege, [Auftrag::Laden(foto)]);
     assert_eq!(t.0.ansehen.gross, None);
 }
+
+/// Zurück in der großen Ansicht liegt beim Aussuchen wieder das Foto von vorher. Sonst nähme ein
+/// Nein das eben bearbeitete aus den fertigen Bildern.
+#[test]
+fn nach_dem_bearbeiten_liegt_beim_aussuchen_wieder_das_vorige_foto() {
+    let bearbeiten = |t: &mut Test| {
+        let foto = t.gezeigte()[1].clone();
+        t.los(Befehl::GrossZeigen(foto.clone()));
+        t.los(Befehl::Nachbearbeiten(foto.clone(), Werkzeug::Zuschnitt));
+        assert_eq!(t.0.aktuell(), Some(&foto));
+        foto
+    };
+    let mit_offenen = || {
+        let mut t = Test::neu(4, Diashow::default());
+        t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+        for _ in 0..3 {
+            t.los(Befehl::Rueckgaengig);
+        }
+        let offen = t.0.aktuell().unwrap().clone();
+        t.los(Befehl::AnsichtOeffnen(Ansicht::Ansehen));
+        (t, offen)
+    };
+    let entscheidung = |t: &Test, f: &FotoId| t.0.aktiv().unwrap().entscheidung(f);
+
+    let (mut t, offen) = mit_offenen();
+    let bild = bearbeiten(&mut t);
+    t.los(Befehl::Schliessen);
+    assert_eq!(t.0.aktuell(), Some(&offen));
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    assert_eq!(t.0.aktuell(), Some(&offen));
+    t.los(Befehl::Entscheiden(Entscheidung::Nein));
+    assert_eq!(entscheidung(&t, &bild), Some(Entscheidung::Ja));
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.0.aktuell(), Some(&offen));
+
+    // Zurückgesetzt wird das bearbeitete Foto, dorthin führt auch Rückgängig
+    let (mut t, offen) = mit_offenen();
+    let bild = bearbeiten(&mut t);
+    t.los(Befehl::ZoomMal(2.0));
+    let gezoomt = t.0.bearbeitung(t.0.aktiv().unwrap(), &bild);
+    t.los(Befehl::Zuruecksetzen);
+    t.los(Befehl::Schliessen);
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    assert_eq!(t.0.aktuell(), Some(&offen));
+    t.los(Befehl::Rueckgaengig);
+    assert_eq!(t.0.aktuell(), Some(&bild));
+    assert_eq!(t.0.bearbeitung(t.0.aktiv().unwrap(), &bild), gezoomt);
+
+    // Das vorige Foto gibt es nicht mehr: weiter beim ersten offenen
+    let (mut t, weg) = mit_offenen();
+    bearbeiten(&mut t);
+    t.los(Befehl::Schliessen);
+    for ordner in ["D:\\Fotos\\Meer", "D:\\Fotos\\Berge"] {
+        let fotos = (0..4).map(|i| foto(ordner, i));
+        t.los(Befehl::Gemeldet(Meldung::OrdnerGelesen {
+            ordner: ordner.into(),
+            fotos: fotos.filter(|f| f.id != weg).collect(),
+            neu_fuer: None,
+        }));
+    }
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    let hier = t.0.aktuell().unwrap().clone();
+    assert_ne!(hier, weg);
+    assert_eq!(entscheidung(&t, &hier), None);
+
+    // War schon alles entschieden, bleibt es dabei
+    let mut t = Test::neu(4, Diashow::default());
+    bearbeiten(&mut t);
+    t.los(Befehl::Schliessen);
+    t.los(Befehl::AnsichtOeffnen(Ansicht::Aussuchen));
+    assert_eq!(t.0.aktuell(), None);
+}

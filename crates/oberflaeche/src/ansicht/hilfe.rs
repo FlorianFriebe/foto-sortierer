@@ -135,12 +135,15 @@ fn werkzeuge(einstellungen: &Einstellungen) -> [Handgriff; 5] {
         ),
         _ => "Die Rücktaste holt das letzte Foto zurück, so oft du willst.".to_owned(),
     };
+    let horizont = match Aktion::HorizontZeichnen.im_satz(einstellungen) {
+        Some(taste) => format!("Drück {taste}"),
+        None => "Schalte im Zuschnitt „Horizont zeichnen“ ein".to_owned(),
+    };
+    let horizont = format!(
+        "{horizont} und zieh eine Linie entlang des Horizonts. Das Foto dreht sich gerade."
+    );
     [
-        H::neu(
-            Szene::Linie,
-            "Horizont zeichnen",
-            "Zieh im Zuschnitt eine Linie entlang des Horizonts. Das Foto dreht sich gerade.",
-        ),
+        H::neu(Szene::Linie, "Horizont zeichnen", horizont),
         H::neu(
             Szene::Text,
             "Text verschieben",

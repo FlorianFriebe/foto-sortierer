@@ -546,14 +546,15 @@ const ZOOM: f32 = 1.15;
 
 /// Was eine Taste gerade bewirkt. `gehalten` heißt: Sie ist noch vom letzten Mal gedrückt.
 pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
-    let schritt = match kuerzel.taste {
-        Key::ArrowRight => Some(1),
-        Key::ArrowLeft => Some(-1),
-        _ => None,
-    };
-    let schritt = schritt.filter(|_| kuerzel == Kuerzel::nur(kuerzel.taste));
     if kuerzel == Kuerzel::nur(Key::Escape) {
         return (!gehalten).then_some(Befehl::Schliessen);
+    }
+    if let Some(befehl) = der_ansicht(z, kuerzel) {
+        let weiter = matches!(
+            befehl,
+            Befehl::GrossBlaettern(_) | Befehl::VergleichBlaettern(_)
+        );
+        return (!gehalten || weiter).then_some(befehl);
     }
     let aktion = Aktion::zu(kuerzel, &z.einstellungen);
     let aktion = aktion.filter(|a| !gehalten || a.wiederholt());
@@ -591,15 +592,8 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
                     _ => alle.then_some(Befehl::AlleMarkieren),
                 };
             };
-            if let Some(schritt) = schritt {
-                return Some(Befehl::GrossBlaettern(schritt));
-            }
-            let leertaste = kuerzel == Kuerzel::nur(Key::Space) && !gehalten;
             if z.ansehen.diashow {
-                return leertaste.then_some(Befehl::DiashowAnhalten(!z.ansehen.angehalten));
-            }
-            if leertaste {
-                return Some(Befehl::Diashow(true));
+                return None;
             }
             match aktion? {
                 Aktion::Zuschnitt => Some(Befehl::Nachbearbeiten(foto, Werkzeug::Zuschnitt)),
@@ -609,24 +603,7 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
             }
         }
         Ansicht::Aussuchen => {
-            if let Some(v) = &z.vergleich {
-                if gehalten && schritt.is_none() {
-                    return None;
-                }
-                let nummer = kuerzel.taste.name().parse::<usize>().ok();
-                if kuerzel == Kuerzel::nur(kuerzel.taste)
-                    && let Some(foto) = nummer.and_then(|n| v.fotos.get(n.checked_sub(1)?))
-                {
-                    return Some(Befehl::VergleichWaehlen(foto.clone()));
-                }
-                if let Some(gross) = &v.gross {
-                    if let Some(schritt) = schritt {
-                        return Some(Befehl::VergleichBlaettern(schritt));
-                    }
-                    if kuerzel == Kuerzel::nur(Key::Space) {
-                        return Some(Befehl::VergleichWaehlen(gross.clone()));
-                    }
-                }
+            if z.vergleich.is_some() {
                 return enter.then_some(Befehl::VergleichFertig);
             }
             if z.aktuell().is_none() {
@@ -642,6 +619,38 @@ pub fn befehl(z: &Zustand, kuerzel: Kuerzel, gehalten: bool) -> Option<Befehl> {
             beim_aussuchen(z, aktion?)
         }
     }
+}
+
+/// Pfeile und Leertaste groß, in der Diashow und beim Vergleichen, dort auch die Ziffern. Sie sind
+/// fest, eigene Tasten gehen dort nicht vor.
+fn der_ansicht(z: &Zustand, kuerzel: Kuerzel) -> Option<Befehl> {
+    let taste = kuerzel.taste;
+    if z.einstellungen_offen.is_some() || kuerzel != Kuerzel::nur(taste) {
+        return None;
+    }
+    let schritt = match taste {
+        Key::ArrowRight => Some(1),
+        Key::ArrowLeft => Some(-1),
+        _ => None,
+    };
+    let leertaste = taste == Key::Space;
+    if z.ansicht == Ansicht::Ansehen && z.ansehen.gross.is_some() {
+        let anhalten_oder_starten = if z.ansehen.diashow {
+            Befehl::DiashowAnhalten(!z.ansehen.angehalten)
+        } else {
+            Befehl::Diashow(true)
+        };
+        let blaettern = schritt.map(Befehl::GrossBlaettern);
+        return blaettern.or(leertaste.then_some(anhalten_oder_starten));
+    }
+    let v = z.vergleich.as_ref()?;
+    let nummer = taste.name().parse::<usize>().ok();
+    if let Some(foto) = nummer.and_then(|n| v.fotos.get(n.checked_sub(1)?)) {
+        return Some(Befehl::VergleichWaehlen(foto.clone()));
+    }
+    let gross = v.gross.as_ref()?;
+    let blaettern = schritt.map(Befehl::VergleichBlaettern);
+    blaettern.or_else(|| leertaste.then(|| Befehl::VergleichWaehlen(gross.clone())))
 }
 
 fn drehen(aktion: Aktion) -> Option<Befehl> {

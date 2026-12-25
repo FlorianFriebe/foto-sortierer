@@ -103,6 +103,8 @@ pub struct Test {
     pub geoeffnet: Vec<String>,
     /// So viele Sekunden geht die Uhr des Fensters vor.
     pub voraus: f64,
+    /// Steht hier eine Zeit, läuft die Uhr des Fensters nur noch mit `voraus`.
+    pub angehalten: Option<f64>,
 }
 
 impl Test {
@@ -132,6 +134,7 @@ impl Test {
             geoeffnet: vec![],
             ordner,
             voraus: 0.0,
+            angehalten: None,
             ctx,
         }
     }
@@ -244,6 +247,17 @@ impl Test {
         }
     }
 
+    fn uhr(&self) -> f64 {
+        let laeuft = || self.beginn.elapsed().as_secs_f64();
+        self.angehalten.unwrap_or_else(laeuft)
+    }
+
+    /// Ab jetzt vergeht für das Fenster nur noch Zeit, wenn der Test `voraus` stellt. In ganzen
+    /// Sekunden, damit beim Zusammenzählen nichts gerundet wird.
+    pub fn uhr_anhalten(&mut self) {
+        self.angehalten = Some(self.uhr().ceil());
+    }
+
     pub fn bild(&mut self, modifiers: Modifiers, mut events: Vec<Event>) {
         let jetzt = zeit(self.beginn);
         let auftraege = self.arbeiter.verarbeiten(&mut self.z, jetzt);
@@ -256,7 +270,7 @@ impl Test {
         events.insert(0, Event::ModifiersChanged(modifiers));
         let eingabe = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 768.0))),
-            time: Some(self.beginn.elapsed().as_secs_f64() + self.voraus),
+            time: Some(self.uhr() + self.voraus),
             events,
             ..Default::default()
         };

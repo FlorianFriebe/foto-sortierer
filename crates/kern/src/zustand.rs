@@ -183,6 +183,16 @@ pub struct Ansehen {
     pub mit_hinweis: BTreeMap<FotoId, Vec<Grund>>,
 }
 
+/// Zum Bearbeiten liegt das Bild dort, wo sonst das nächste Foto zum Aussuchen liegt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Nachbearbeitung {
+    pub foto: FotoId,
+    /// Das lag vorher da und kommt danach zurück. `None` ist die Schlussseite.
+    pub vorher: Option<FotoId>,
+    /// Es kam aus der großen Ansicht. Nach dem Bearbeiten geht es dorthin zurück.
+    pub aus_gross: bool,
+}
+
 /// Fertige Bilder werden gerade an einen anderen Ort kopiert (S6, S52). Das geht weiter, auch wenn
 /// die Ansicht wechselt.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,8 +302,11 @@ pub struct Zustand {
     /// „Vorher“ wird gezeigt
     pub original: bool,
     pub vollansicht: bool,
-    /// Dieses Foto kam aus der großen Ansicht. Nach dem Bearbeiten geht es dorthin zurück.
-    pub aus_gross: Option<FotoId>,
+    /// Ein fertiges Bild, das gerade aus „Ansehen“ heraus bearbeitet wird
+    pub nachbearbeitung: Option<Nachbearbeitung>,
+    /// Zuletzt mit Rückgängig zurückgeholt oder selbst angewählt. Dieses Foto bleibt beim Aussuchen
+    /// liegen, auch wenn es schon entschieden ist.
+    pub angewaehlt: Option<FotoId>,
     pub vollbild: bool,
     pub vergleich: Option<Vergleich>,
     pub ansehen: Ansehen,
@@ -323,7 +336,8 @@ impl Zustand {
             horizont: false,
             original: false,
             vollansicht: false,
-            aus_gross: None,
+            nachbearbeitung: None,
+            angewaehlt: None,
             vollbild: false,
             vergleich: None,
             ansehen: Ansehen::default(),
