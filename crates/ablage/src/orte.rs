@@ -62,6 +62,11 @@ impl Orte {
         self.wurzel.join("laeuft")
     }
 
+    /// Was ein zweiter Start dem laufenden Programm mitgibt
+    pub(crate) fn post(&self) -> PathBuf {
+        self.wurzel.join("post")
+    }
+
     /// Kopie des Stands im Zielordner
     pub fn kopie(ziel: &Path) -> PathBuf {
         ziel.join(".foto-sortierer.json")

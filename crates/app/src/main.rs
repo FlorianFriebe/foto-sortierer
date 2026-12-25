@@ -8,16 +8,22 @@ use ablage::sperre::{Sperre, Start, sperren};
 use ablage::stand::Ablage;
 use eframe::egui::ViewportBuilder;
 use eframe::{NativeOptions, Renderer};
+use foto_sortierer_app::auftraege::uebergabe::{Weiterreichen, mitgegeben};
 use foto_sortierer_app::programm::Programm;
 use kern::einstellungen::Fenstergroesse;
 
-/// Läuft das Programm schon, kommt dessen Fenster nach vorn und dieser Start endet.
-fn einmal_starten(orte: &Orte) -> Option<Option<Sperre>> {
+/// Läuft das Programm schon, bekommt es die Übergabe, sein Fenster kommt nach vorn und dieser Start
+/// endet.
+fn einmal_starten(orte: &Orte, mit: &mut Weiterreichen) -> Option<Option<Sperre>> {
     // Das erste Programm hat vielleicht noch kein Fenster.
-    for _ in 0..30 {
+    while mit.weiter() {
         match sperren(orte) {
             Ok(Start::Frei(sperre)) => return Some(Some(sperre)),
-            Ok(Start::Laeuft(Some(nummer))) if system::fenster::nach_vorn(nummer) => return None,
+            Ok(Start::Laeuft(Some(nummer)))
+                if mit.angekommen(orte) && system::fenster::nach_vorn(nummer) =>
+            {
+                return None;
+            }
             Ok(Start::Laeuft(_)) => std::thread::sleep(Duration::from_millis(100)),
             // Lässt sich nichts sperren, ist ein Start ohne Sperre besser als keiner.
             Err(_) => return Some(None),
@@ -48,8 +54,13 @@ fn oeffnen(orte: &Orte, renderer: Renderer) -> eframe::Result {
 fn main() -> eframe::Result {
     system::ohne_laufwerksdialoge();
     let orte = Orte::vorgabe();
-    let Some(_sperre) = einmal_starten(&orte) else {
-        return Ok(());
+    let mut mit = Weiterreichen::neu(mitgegeben());
+    let Some(_sperre) = einmal_starten(&orte, &mut mit) else {
+        return if mit.gescheitert() {
+            Err(eframe::Error::AppCreation("Übergabe nicht möglich".into()))
+        } else {
+            Ok(())
+        };
     };
     // Ohne passende Grafik für wgpu geht es mit OpenGL (G15)
     oeffnen(&orte, Renderer::Wgpu).or_else(|_| oeffnen(&orte, Renderer::Glow))

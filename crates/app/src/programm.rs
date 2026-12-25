@@ -20,8 +20,12 @@ use system::wach::Wach;
 
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
-    self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
+    self, Rueckweg, Werkzeug,
+    foto::Anzeige,
+    gleiches::Gleiches,
+    kontrolle::Kontrolle,
     toene::Horcher,
+    uebergabe::{self, Briefkasten},
 };
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
@@ -43,6 +47,9 @@ pub struct Programm {
     rueckweg: Rueckweg,
     /// Befehle aus anderen Fäden
     post: Receiver<Befehl>,
+    _briefkasten: Briefkasten,
+    /// Übergaben von Foto-Collage. Sie warten, bis das Fenster einmal gezeichnet ist.
+    uebergaben: Vec<Befehl>,
     beginn: Instant,
     /// Der Bildschirm bleibt an, solange die Diashow läuft (S53).
     wach: Wach,
@@ -85,6 +92,7 @@ impl Programm {
         })?;
         arbeiter.nachsichern(geladen.ungesichert);
         arbeiter.start_ordner_lesen(&zustand);
+        let rueckweg = Rueckweg::neu(sender, ctx.clone());
         Ok(Self {
             zustand,
             fenster,
@@ -93,8 +101,10 @@ impl Programm {
             gleiches: Gleiches::default(),
             kontrolle: Kontrolle::default(),
             arbeiter: Some(arbeiter),
-            rueckweg: Rueckweg::neu(sender, ctx.clone()),
+            _briefkasten: Briefkasten::starten(orte, uebergabe::mitgegeben(), rueckweg.clone())?,
+            rueckweg,
             post,
+            uebergaben: Vec::new(),
             beginn,
             wach: Wach::default(),
             pruefen: std::env::var_os(PRUEFEN).is_some(),
@@ -197,7 +207,14 @@ impl Programm {
         let auftraege = arbeiter.verarbeiten(&mut self.zustand, zeit(self.beginn));
         self.erledigen(ctx, auftraege);
         let post: Vec<_> = self.post.try_iter().collect();
+        let (uebergaben, post): (Vec<_>, _) = post
+            .into_iter()
+            .partition(|b| matches!(b, Befehl::UebergabeOeffnen(_)));
         self.ausfuehren(ctx, post);
+        if !uebergaben.is_empty() {
+            uebergabe::eingabe_abschliessen(ctx);
+            self.uebergaben.extend(uebergaben);
+        }
         if jetzt_starten(&self.zustand, &mut self.gleich_starten) {
             self.ausfuehren(ctx, [Befehl::Starten]);
         }
@@ -235,7 +252,8 @@ fn mit_ordner(z: &Zustand, ordner: &Path) -> Vec<Befehl> {
 /// Ist der hineingezogene Ordner gelesen? Wer inzwischen zur Startseite ging, will nicht mehr gleich
 /// aussuchen, auch nicht mit der nächsten Auswahl.
 fn jetzt_starten(z: &Zustand, wartet: &mut bool) -> bool {
-    let gelesen = z.entwurf.as_ref().map(|a| !a.ordner.is_empty());
+    let entwurf = z.entwurf.as_ref().filter(|a| a.uebergabe.is_none());
+    let gelesen = entwurf.map(|a| !a.ordner.is_empty());
     let starten = *wartet && gelesen == Some(true);
     *wartet &= gelesen == Some(false);
     starten
@@ -286,6 +304,11 @@ impl eframe::App for Programm {
         self.abholen(&ctx);
         let befehle = self.fenster.zeichnen(ui, &self.zustand, &self.bilder);
         self.ausfuehren(&ctx, befehle);
+        if !self.uebergaben.is_empty() {
+            let uebergaben = std::mem::take(&mut self.uebergaben);
+            self.ausfuehren(&ctx, uebergaben);
+            ctx.request_repaint();
+        }
         self.wach.halten(self.zustand.ansehen.diashow);
         if let Some(antwort) = self.fenster.schliessen_antwort() {
             self.beantwortet(&ctx, antwort);
