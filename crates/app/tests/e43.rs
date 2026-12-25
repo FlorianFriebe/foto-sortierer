@@ -6,7 +6,7 @@ mod programm;
 
 use std::fs;
 
-use eframe::egui::{Key, vec2};
+use eframe::egui::Key;
 use kern::{
     auswahl::{Ablauf, Auswahl, Baustein, Rahmen, TextTeil},
     befehl::Befehl,
@@ -15,7 +15,7 @@ use kern::{
 use programm::Test;
 
 trait E43 {
-    fn ort(&self, name: &str) -> String;
+    fn pfad(&self, name: &str) -> String;
     fn befehl(&mut self, befehl: Befehl);
     fn benannt(&mut self, name: &str);
     fn von(&self, name: &str) -> &Auswahl;
@@ -23,7 +23,7 @@ trait E43 {
 }
 
 impl E43 for Test {
-    fn ort(&self, name: &str) -> String {
+    fn pfad(&self, name: &str) -> String {
         let ort = self.ordner.path().join(name);
         ort.to_string_lossy().into_owned()
     }
@@ -55,7 +55,7 @@ impl E43 for Test {
 fn vorlage_merken_neu_starten_anwenden_und_fertige_bilder() {
     let mut t = Test::mit_messfotos("e43-vorlage");
     let originale = t.originale();
-    let oma = t.ort("Oma");
+    let oma = t.pfad("Oma");
     t.befehl(Befehl::NameSetzen("Oma".into()));
     t.befehl(Befehl::TextTeilTippen(TextTeil::Datum));
     t.befehl(Befehl::AnsichtOeffnen(Ansicht::Ordner));
@@ -68,6 +68,7 @@ fn vorlage_merken_neu_starten_anwenden_und_fertige_bilder() {
     t.befehl(Befehl::AblageSetzen(ablage));
     t.befehl(Befehl::ZielmengeSetzen(2));
     t.befehl(Befehl::ZielmengeAn(true));
+    t.klick("gtab:auswahl");
     t.klick("pvorl");
     t.schuss_jetzt("merken");
     t.benannt("Für Oma");
@@ -84,12 +85,12 @@ fn vorlage_merken_neu_starten_anwenden_und_fertige_bilder() {
     t.schuss_jetzt("einstellungen");
     t.taste(Key::Escape);
     t.klick("neu");
-    let vorgabe = t.ort("Bilderrahmen");
+    let vorgabe = t.pfad("Bilderrahmen");
     assert_eq!(t.a().ablage.ort, vorgabe);
     assert_eq!(t.a().rahmen, Rahmen::default());
     t.klick("pop:dazu");
     t.gelesen();
-    t.klick("pvorl");
+    t.klick("Keine");
     t.schuss_jetzt("liste");
     t.klick("vorl:0");
     let neu = t.a();
@@ -115,6 +116,7 @@ fn bestehende_auswahlen_bleiben_auch_nach_dem_neustart() {
     t.befehl(Befehl::NameSetzen("Eins".into()));
     t.befehl(Befehl::AnsichtOeffnen(Ansicht::Ordner));
     t.befehl(Befehl::RahmenSetzen(Rahmen::neu("", 1000, 700)));
+    t.klick("gtab:auswahl");
     t.klick("pvorl");
     t.benannt("Oma");
     t.neu_starten_mit(|| {});
@@ -128,7 +130,7 @@ fn bestehende_auswahlen_bleiben_auch_nach_dem_neustart() {
     t.klick("neu");
     t.befehl(Befehl::RahmenSetzen(Rahmen::neu("4K", 3840, 2160)));
     t.befehl(Befehl::AblaufSetzen(Ablauf::Nacheinander));
-    t.klick("pvorl");
+    t.klick("Keine");
     t.klick("vorl-merken");
     t.benannt("Oma");
     assert_eq!(t.einst().vorlagen[0].vorgaben.rahmen.breite, 3840);
@@ -148,7 +150,7 @@ fn bestehende_auswahlen_bleiben_auch_nach_dem_neustart() {
 /// kennt davon nichts und lädt trotzdem.
 #[test]
 fn vorgaben_ueberstehen_den_neustart_und_alte_dateien_laden() {
-    let mut t = Test::neu("e43-vorgaben", vec2(1280.0, 768.0));
+    let mut t = Test::mit_messfotos("e43-vorgaben");
     t.befehl(Befehl::NeueAuswahl);
     for (name, breite) in [("Oma", 1024), ("Flur", 1000)] {
         t.befehl(Befehl::RahmenMerken(Rahmen::neu(name, breite, 768)));
@@ -163,7 +165,7 @@ fn vorgaben_ueberstehen_den_neustart_und_alte_dateien_laden() {
     t.neu_starten_mit(|| {});
     let e = t.einst();
     assert!(!e.wie_zuletzt);
-    assert_eq!(e.zielordner, t.ort("Bilderrahmen"));
+    assert_eq!(e.zielordner, t.pfad("Bilderrahmen"));
     assert_eq!(e.rahmen, [Rahmen::neu("Flur", 1000, 768)]);
 
     let datei = t.ordner.path().join("Programm").join("einstellungen.json");

@@ -2,17 +2,30 @@
 #![allow(clippy::unwrap_used)] // auch in Hilfsfunktionen
 
 mod programm;
+#[path = "referenz/vergleich.rs"]
+#[allow(
+    dead_code,
+    reason = "Ausnahmen und Lesen aus Bildern braucht nur die Referenzprüfung"
+)]
+mod vergleich;
 #[path = "referenz/vorlage.rs"]
+#[allow(
+    dead_code,
+    reason = "Ausnahmen und Lesen aus Bildern braucht nur die Referenzprüfung"
+)]
 mod vorlage;
 
-use egui::{Event, Key, PointerButton, Rect, vec2};
+use egui::{
+    Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, pos2, vec2,
+};
 use kern::{
     auswahl::{Ablauf, Rahmen, TextEinst},
     befehl::{Auftrag, Befehl, Hinweis},
     einstellungen::Vorlage,
     zustand::Bereich,
 };
-use programm::uebersicht::{KLEIN, OHNE, Test, UMSCHALT};
+use programm::uebersicht::{FREI, KLEIN, OHNE, Test, UMSCHALT};
+use vergleich::{Art, vergleichen};
 
 trait E43 {
     fn vorlagen(&self) -> &[Vorlage];
@@ -23,6 +36,9 @@ trait E43 {
     fn gezeigt(&self) -> String;
     fn hinweis(&self) -> Option<&Hinweis>;
     fn neue(&mut self);
+    fn platz(&self, teil: &str) -> Rect;
+    fn vorlage(&mut self);
+    fn rollen(&mut self, ort: Pos2, um: f32);
 }
 
 impl E43 for Test {
@@ -40,7 +56,7 @@ impl E43 for Test {
     }
 
     fn merken(&mut self, name: &str) {
-        self.klick("pvorl");
+        self.vorlage();
         if !self.vorlagen().is_empty() {
             self.klick("vorl-merken");
         }
@@ -75,6 +91,40 @@ impl E43 for Test {
         self.tun(Befehl::EinstellungenOeffnen(Bereich::NeueAuswahlen));
         self.ruhen();
     }
+
+    /// Aus dem, was vorgelesen wird: In der Maßliste heißen Listen und Namensfelder alle gleich.
+    fn platz(&self, teil: &str) -> Rect {
+        let baum = self.vorgelesen.as_ref().unwrap();
+        let mut knoten = baum.nodes.iter().map(|(_, k)| k);
+        let knoten = knoten.find(|k| k.author_id() == Some(teil));
+        let b = knoten.unwrap_or_else(|| panic!("{teil} fehlt")).bounds();
+        let [x0, y0, x1, y1] = b.map(|b| [b.x0, b.y0, b.x1, b.y1]).unwrap();
+        let punkt = self.p.ctx.pixels_per_point();
+        let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|z| z as f32 / punkt);
+        Rect::from_min_max(pos2(x0, y0), pos2(x1, y1))
+    }
+
+    fn rollen(&mut self, ort: Pos2, um: f32) {
+        let rad = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, -um),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: OHNE,
+        };
+        self.maus(ort);
+        self.bild(OHNE, vec![rad]);
+        self.ruhen();
+        self.maus(FREI);
+        self.ruhen();
+    }
+
+    /// Öffnet das Feld „Vorlage“
+    fn vorlage(&mut self) {
+        let ort = self.platz("pvorl").center();
+        self.druecken(ort, PointerButton::Primary, OHNE);
+        self.ruhen();
+    }
 }
 
 fn oma() -> Rahmen {
@@ -101,7 +151,7 @@ fn mit_zweien() -> Test {
 fn merken_anwenden_umbenennen_entfernen_mit_der_maus() {
     let mut t = Test::neu("ordner-auswahl");
     assert!(t.steht_da("Als Vorlage merken"));
-    t.klick("pvorl");
+    t.vorlage();
     assert!(t.steht_da(
         "Merkt alles, was du für diese Auswahl eingestellt hast, nur nicht ihre Ordner."
     ));
@@ -114,7 +164,7 @@ fn merken_anwenden_umbenennen_entfernen_mit_der_maus() {
     assert_eq!(t.hinweis(), Some(&Hinweis::Gemerkt("Flur".into())));
     assert_eq!(t.gezeigt(), "Flur");
     let ordner = t.p.auswahl().ordner.clone();
-    t.klick("pvorl");
+    t.vorlage();
     assert!(t.steht_da("8 Zoll, nach „Oma“"));
     assert!(t.steht_da("1000 × 900, nach „Oma“"));
     t.klick("vorl:0");
@@ -129,7 +179,7 @@ fn merken_anwenden_umbenennen_entfernen_mit_der_maus() {
     assert_eq!(t.gezeigt(), "Oma");
     // Die gewählte noch einmal ändert nichts
     let vorher = t.auftraege.len();
-    t.klick("pvorl");
+    t.vorlage();
     t.klick("vorl:0");
     assert_eq!(t.auftraege.len(), vorher);
     // Weicht etwas ab, gilt keine mehr
@@ -137,7 +187,7 @@ fn merken_anwenden_umbenennen_entfernen_mit_der_maus() {
     assert_eq!(t.gezeigt(), "Keine");
 
     let a = t.p.auswahl().clone();
-    t.klick("pvorl");
+    t.vorlage();
     t.rechtsklick("vorl:0");
     t.klick("vorl-umbenennen");
     assert_eq!(t.gewaehlt().0, "vorl-feld");
@@ -162,7 +212,7 @@ fn merken_anwenden_umbenennen_entfernen_mit_der_maus() {
 #[test]
 fn gleicher_name_sagt_dass_er_ersetzt() {
     let mut t = mit_zweien();
-    t.klick("pvorl");
+    t.vorlage();
     t.klick("vorl-merken");
     let knopf = t.lage("vorl-neu");
     t.tippen("Om");
@@ -229,39 +279,87 @@ fn alles_geht_mit_der_tastatur() {
     );
 }
 
-/// Die Zeile für die Vorlage schiebt nur nach unten, was unter dem Namen steht. Deshalb darf die
-/// Lage in `ausnahmen/e43.toml` abweichen, und hier steht, um wie viel genau.
+/// Die Zeile für die Vorlage steht nicht im Prototyp und schiebt alles unter dem Namen nach unten.
+/// Deshalb darf in `ausnahmen/e43.toml` dort die Lage abweichen. Damit sich dahinter nichts
+/// versteckt, wird hier mit der Maßliste verglichen, in der alles um genau diese Zeile tiefer liegt.
 #[test]
 fn unter_dem_namen_rueckt_alles_um_genau_eine_zeile() {
     const UM: f32 = 34.0 + 20.0;
-    let mut t = Test::neu("ordner-auswahl");
-    let soll = vorlage::lesen("ordner-auswahl", "hell").unwrap();
-    let soll = |teil: &str| soll.teile.iter().find(|m| m.teil == teil).unwrap().lage;
-    let nah = |ist: Rect, soll: Rect, teil: &str| {
-        let weg = (ist.min - soll.min).abs().max((ist.max - soll.max).abs());
-        assert!(weg.max_elem() <= 2.0, "{teil}: {ist:?} statt {soll:?}");
-    };
-    for teil in ["tabs2", "pname"] {
-        nah(t.lage(teil), soll(teil), teil);
+    for (zustand, art) in [
+        ("ordner-auswahl", "hell"),
+        ("ordner-auswahl", "klein"),
+        ("ordner-leer", "hell"),
+    ] {
+        let mut soll = vorlage::lesen(zustand, art).unwrap();
+        let mut t = Test::neu(zustand);
+        t.fenster = Rect::from_min_size(Pos2::ZERO, soll.fenster);
+        t.ruhen();
+        if art == "klein" {
+            // In der Vorlage ist die Seite links ein Stück gerollt
+            t.rollen(pos2(200.0, 300.0), 50.0);
+        }
+        if zustand == "ordner-leer" {
+            // Dort steht der Zeiger auf der Fläche für den ersten Ordner
+            t.maus(pos2(200.0, 300.0));
+            t.ruhen();
+        }
+        let lage = |teil: &str| soll.teile.iter().find(|m| m.teil == teil).unwrap().lage;
+        let karte = lage("karteR");
+        // Das erste Feld in der Karte ist der Name
+        let name = soll.teile.iter().map(|m| (&m.teil, m.lage));
+        let mut name = name.filter(|(teil, lage)| *teil == "feld" && karte.contains_rect(*lage));
+        let name = name.next().unwrap().1;
+        // Im kleinen Fenster ist die Karte schon so hoch, wie sie sein darf
+        let waechst = if art == "klein" { 0.0 } else { UM };
+        // Erst kommt alles in der Karte, dann beginnt an ihrem linken Rand, was darunter steht
+        let (mut in_karte, mut darunter) = (false, false);
+        for m in &mut soll.teile {
+            if m.teil == "karteR" {
+                in_karte = true;
+                m.lage.max.y += waechst;
+                continue;
+            }
+            darunter |= in_karte && m.lage.left() == karte.left();
+            if darunter && m.lage.left() >= karte.left() && m.lage.top() > name.bottom() {
+                m.lage = m.lage.translate(vec2(0.0, waechst));
+            } else if in_karte && !darunter && m.lage.top() > name.bottom() {
+                m.lage = m.lage.translate(vec2(0.0, UM));
+            }
+        }
+        let ist: Vec<_> = t.teile();
+        let ist: Vec<_> = ist
+            .into_iter()
+            .filter(|m| m.lage.intersects(t.fenster))
+            .collect();
+        let anders = vergleichen(&soll.teile, &ist);
+        let anders: Vec<_> = anders
+            .iter()
+            .filter(|a| a.art != Art::Ueberzaehlig)
+            .map(ToString::to_string)
+            .collect();
+        assert!(anders.is_empty(), "{zustand}-{art}: {anders:#?}");
+        let feld = t.platz("pvorl");
+        // Der Browser misst auf Bruchteile eines Punkts
+        assert!(
+            (feld.top() - name.bottom() - 20.0).abs() < 0.1,
+            "{feld} {name}"
+        );
+        assert!((feld.right() - name.right()).abs() < 0.1, "{feld} {name}");
+        assert_eq!(feld.height(), 34.0);
     }
-    for teil in ["plauf:zusammen", "plauf:nacheinander", "pziel", "los"] {
-        nah(t.lage(teil), soll(teil).translate(vec2(0.0, UM)), teil);
-    }
-    let mut karte = soll("karteR");
-    karte.max.y += UM;
-    nah(t.lage("karteR"), karte, "karteR");
-    let (name, feld) = (t.lage("pname"), t.lage("pvorl"));
-    assert_eq!((feld.top() - name.bottom(), feld.height()), (20.0, 34.0));
-    assert_eq!(feld.right(), name.right());
+}
 
-    // Auch im kleinen Fenster und mit einem langen Namen bleibt alles in der Karte
+/// Auch im kleinen Fenster und mit einem langen Namen bleibt alles in der Karte.
+#[test]
+fn passt_auch_ins_kleine_fenster() {
+    let mut t = Test::neu("ordner-auswahl");
     t.fenster = KLEIN;
     t.ruhen();
     t.merken(&"Der große Bilderrahmen im Wohnzimmer ".repeat(2));
-    let (karte, feld) = (t.lage("karteR"), t.lage("pvorl"));
+    let (karte, feld) = (t.lage("karteR"), t.platz("pvorl"));
     assert!(karte.contains_rect(feld));
     assert!(KLEIN.contains_rect(karte));
-    t.klick("pvorl");
+    t.vorlage();
     assert!(KLEIN.contains_rect(t.lage("vorl:0")));
     assert!(KLEIN.contains_rect(t.lage("vorl-merken")));
 }
@@ -302,7 +400,7 @@ fn vorlage_von_frueher_ist_zu_erkennen() {
     t.ruhen();
     assert_eq!(t.gezeigt(), "Flur");
     t.tun(Befehl::RahmenSetzen(oma()));
-    t.klick("pvorl");
+    t.vorlage();
     t.klick("vorl:1");
     assert_eq!(t.p.auswahl().text, text);
     assert_eq!(t.p.auswahl().rahmen.breite, 1000);

@@ -1,6 +1,6 @@
 //! Bereich „Neue Auswahlen“ (E43): wie zuletzt beginnen, Zielordner, eigene Bilderrahmen.
 
-use egui::{Align, Ui, vec2};
+use egui::{Align, Ui, Vec2, vec2};
 use kern::{auswahl::Rahmen, befehl::Befehl, rahmen::verhaeltnis_text};
 
 use super::{
@@ -16,6 +16,7 @@ use crate::{
 
 /// Platz: rechts neben der Navigation, rollt.
 pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
     let gilt = &blatt.z.einstellungen;
     let mut wie_zuletzt = gilt.wie_zuletzt;
     schalter(

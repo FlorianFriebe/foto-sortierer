@@ -1,0 +1,251 @@
+# Vorlagen stehen laut design.md 9 unter dem Namen der Auswahl, nicht im Prototyp. Alles darunter rückt
+# um diese Zeile nach unten. Dass es genau sie ist und sonst nichts abweicht, prüft
+# `unter_dem_namen_rueckt_alles_um_genau_eine_zeile` in tests/e43.rs mit der ganzen Maßliste.
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "ueberzaehlig"
+text = "Vorlage"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "ueberzaehlig"
+text = "Als Vorlage merken"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "pvorl"
+art = "ueberzaehlig"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "karteR"
+art = "lage"
+grund = "54 Punkte höher, weil laut design.md 9 die Zeile für die Vorlage dazukommt."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "plauf:zusammen"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "plauf:nacheinander"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "pziel"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "form"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "los"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "taste"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "symbol"
+art = "lage"
+grund = "Ein anderes Zeichen vor dem Ablauf ist jetzt das nächste, denn sie liegen 54 Punkte tiefer. Genau prüft das tests/e43.rs."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Aussuchen und Zuschneiden"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "In einem Durchgang"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Du entscheidest Foto für Foto und schneidest gleich zu."
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Nacheinander"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Erst suchst du alle aus. Danach schneidest du nur die behaltenen zu."
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Zielmenge"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "3 Ordner, 11 Fotos"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-auswahl"
+teil = "text"
+art = "lage"
+text = "Aussuchen starten"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "ueberzaehlig"
+text = "Vorlage"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "ueberzaehlig"
+text = "Als Vorlage merken"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "pvorl"
+art = "ueberzaehlig"
+grund = "Steht nicht im Prototyp, kommt aber laut design.md 9 unter den Namen der Auswahl."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "karteR"
+art = "lage"
+grund = "54 Punkte höher, weil laut design.md 9 die Zeile für die Vorlage dazukommt."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "plauf:zusammen"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "plauf:nacheinander"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "pziel"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "form"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "los"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "taste"
+art = "lage"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "symbol"
+art = "lage"
+grund = "Ein anderes Zeichen vor dem Ablauf ist jetzt das nächste, denn sie liegen 54 Punkte tiefer. Genau prüft das tests/e43.rs."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Aussuchen und Zuschneiden"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "In einem Durchgang"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Du entscheidest Foto für Foto und schneidest gleich zu."
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Nacheinander"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Erst suchst du alle aus. Danach schneidest du nur die behaltenen zu."
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Zielmenge"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Noch kein Ordner"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
+
+[[ausnahme]]
+zustand = "ordner-leer"
+teil = "text"
+art = "lage"
+text = "Aussuchen starten"
+grund = "Liegt 54 Punkte tiefer, weil laut design.md 9 darüber die Zeile für die Vorlage steht."
