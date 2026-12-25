@@ -8,6 +8,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $pfad = (Resolve-Path $Programm).Path
 $zeiten = @()
+# Beim Messen fragt das Programm nicht nach neuen Versionen
+$env:FOTO_SORTIERER_OHNE_UPDATES = '1'
 for ($i = 0; $i -lt $Anzahl; $i++) {
     $uhr = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process $pfad -PassThru

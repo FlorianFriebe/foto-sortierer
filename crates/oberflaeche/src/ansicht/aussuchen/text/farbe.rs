@@ -212,7 +212,7 @@ fn punktreihe(
 }
 
 /// Runder Knopf in einer Farbe, ohne Farbe bunt.
-pub(super) struct Farbpunkt<'a> {
+pub(in crate::ansicht) struct Farbpunkt<'a> {
     pub teil: &'a str,
     pub name: &'a str,
     pub farbe: Option<Farbe>,

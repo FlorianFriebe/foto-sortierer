@@ -2,6 +2,7 @@
 
 use std::path::{Path, absolute};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -21,11 +22,11 @@ use system::wach::Wach;
 use crate::arbeiter::{Arbeiter, werkstatt::Echt};
 use crate::auftraege::{
     self, Rueckweg, Werkzeug, foto::Anzeige, gleiches::Gleiches, kontrolle::Kontrolle,
-    toene::Horcher,
+    programm::Umgebung, toene::Horcher,
 };
 
 /// Nur für die Prüfung: schreibt nach dem ersten Bild, womit gezeichnet wird, und endet.
-const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
+pub const PRUEFEN: &str = "FOTO_SORTIERER_PRUEFEN";
 /// So lange darf beim Schließen noch gesichert werden.
 const FRIST: Duration = Duration::from_secs(5);
 /// So lange wird vorher versucht, den Stand zu sichern. Sonst bleibt das Fenster offen.
@@ -41,6 +42,7 @@ pub struct Programm {
     /// fehlt nur, während das Programm endet
     arbeiter: Option<Arbeiter>,
     rueckweg: Rueckweg,
+    umgebung: Umgebung,
     /// Befehle aus anderen Fäden
     post: Receiver<Befehl>,
     beginn: Instant,
@@ -60,6 +62,7 @@ impl Programm {
         orte: &Orte,
         (ablage, geladen): (Ablage, Geladen),
         ctx: &Context,
+        umgebung: Umgebung,
     ) -> std::io::Result<Self> {
         let mut fenster = Fenster::neu(system::fenster::animiert());
         fenster.melden(geladen.meldungen.into_iter().map(Hinweis::Fehler).collect());
@@ -85,6 +88,8 @@ impl Programm {
         })?;
         arbeiter.nachsichern(geladen.ungesichert);
         arbeiter.start_ordner_lesen(&zustand);
+        let rueckweg = Rueckweg::neu(sender, ctx.clone());
+        umgebung.beim_start(&rueckweg);
         Ok(Self {
             zustand,
             fenster,
@@ -93,7 +98,8 @@ impl Programm {
             gleiches: Gleiches::default(),
             kontrolle: Kontrolle::default(),
             arbeiter: Some(arbeiter),
-            rueckweg: Rueckweg::neu(sender, ctx.clone()),
+            rueckweg,
+            umgebung,
             post,
             beginn,
             wach: Wach::default(),
@@ -130,6 +136,7 @@ impl Programm {
             arbeiter,
             bilder: &mut self.bilder,
             rueckweg: &self.rueckweg,
+            umgebung: &self.umgebung,
             hinweise: &mut hinweise,
         };
         for auftrag in auftraege {
@@ -169,6 +176,8 @@ impl Programm {
     }
 
     fn offen_halten(&mut self, ctx: &Context, anlass: Anlass) {
+        // Wer jetzt bleibt, will beim nächsten Schließen keinen Neustart mehr
+        self.umgebung.neustart.store(false, Ordering::Release);
         self.fenster.schliessen_nachfragen(anlass);
         ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         // Auch wer es über die Taskleiste schließt, soll die Nachfrage sehen.
@@ -316,6 +325,7 @@ impl eframe::App for Programm {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.umgebung.laufend.abbrechen();
         if let Some(arbeiter) = self.arbeiter.take() {
             let beginn = self.beginn;
             for auftrag in arbeiter.beenden(&mut self.zustand, || zeit(beginn), FRIST) {
@@ -332,6 +342,12 @@ mod tests {
     use super::*;
     use kern::auswahl::OrdnerWahl;
     use kern::befehl::Meldung;
+
+    #[allow(clippy::unwrap_used)]
+    fn programm(orte: &Orte, ctx: &Context) -> Programm {
+        let geladen = Ablage::laden(orte.clone());
+        Programm::starten(orte, geladen, ctx, Umgebung::in_ordner(orte)).unwrap()
+    }
 
     fn auf(z: &mut Zustand, befehle: Vec<Befehl>) -> Vec<Auftrag> {
         let jetzt = zeit(Instant::now());
@@ -366,7 +382,7 @@ mod tests {
         );
         Ablage::laden(orte.clone()).0.auswahl_sichern(&a).unwrap();
         let ctx = Context::default();
-        let mut p = Programm::starten(&orte, Ablage::laden(orte.clone()), &ctx).unwrap();
+        let mut p = programm(&orte, &ctx);
         // Unter diesem Namen entsteht die neue Fassung.
         let sperren = || {
             let mut ordner = tempfile::Builder::new();
@@ -423,7 +439,7 @@ mod tests {
         }
         let orte = Orte::in_ordner(ordner.join("Programm"));
         Ablage::laden(orte.clone()).0.auswahl_sichern(&a).unwrap();
-        let mut p = Programm::starten(&orte, Ablage::laden(orte.clone()), ctx).unwrap();
+        let mut p = programm(&orte, ctx);
 
         let (auf, zu) = channel();
         let (zu, rufe) = (Mutex::new(zu), AtomicUsize::new(0));

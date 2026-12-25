@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::auswahl::{
@@ -248,6 +249,16 @@ impl Default for Fenstergroesse {
     }
 }
 
+/// Was von der letzten Suche nach einer neuen Version bleibt.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Updates {
+    /// An diesem Tag kam zuletzt eine Antwort. Von allein wird einmal am Tag gesucht.
+    pub gesucht: Option<NaiveDate>,
+    /// Dabei gefunden, etwa `1.2.0`
+    pub gefunden: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Einstellungen {
@@ -268,6 +279,8 @@ pub struct Einstellungen {
     /// Rand für neue Fotos (S33)
     pub rand: Rand,
     pub einfuehrung_gesehen: bool,
+    /// (G9)
+    pub updates: Updates,
     pub fenster: Fenstergroesse,
     #[serde(flatten)]
     pub mehr: Mehr,
@@ -289,6 +302,7 @@ impl Default for Einstellungen {
             farben_zuletzt: Vec::new(),
             rand: Rand::default(),
             einfuehrung_gesehen: false,
+            updates: Updates::default(),
             fenster: Fenstergroesse::default(),
             mehr: Mehr::new(),
         }

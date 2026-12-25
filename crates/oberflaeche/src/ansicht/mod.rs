@@ -15,6 +15,7 @@ pub mod einfuehrung;
 pub mod einstellungen;
 pub mod hilfe;
 pub mod ordner;
+pub mod programm;
 pub mod start;
 
 use egui::{Layout, Rect, Ui, UiBuilder};
@@ -111,4 +112,5 @@ pub(crate) fn darueber(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         aehnliche::gross(ui, blatt);
     }
     einstellungen::zeichnen(ui, blatt);
+    programm::bericht(ui.ctx(), blatt);
 }

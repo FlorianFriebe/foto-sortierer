@@ -15,6 +15,7 @@ pub mod textstil;
 pub mod uebergabe;
 pub mod umzug;
 pub mod verlauf;
+pub mod version;
 pub mod vorschau;
 pub mod zeitraum;
 pub mod zuschnitt;

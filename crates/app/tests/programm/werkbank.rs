@@ -42,7 +42,7 @@ impl Werkstatt for Werkbank {
         Echt.kopf(pfad)
     }
 
-    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32) -> [f32; 2] {
+    fn vorschlag(&self, bild: &RgbImage, verhaeltnis: f32, gesichter: bool) -> [f32; 2] {
         match gesicht(bild) {
             Some([x, y, breite, hoehe]) => {
                 let gesicht = auswerten::Gesicht {
@@ -53,7 +53,7 @@ impl Werkstatt for Werkbank {
                 };
                 auswerten::ausschnitt(bild, verhaeltnis, &[gesicht])
             }
-            None => Echt.vorschlag(bild, verhaeltnis),
+            None => Echt.vorschlag(bild, verhaeltnis, gesichter),
         }
     }
 

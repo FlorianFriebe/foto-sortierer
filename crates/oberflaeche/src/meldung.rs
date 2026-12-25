@@ -294,6 +294,21 @@ impl Inhalt {
                 "Dieses Format geht nicht. Höchstens 10 zu 1.".into(),
                 false,
             ),
+            Hinweis::KeinUpdate(version) => {
+                let text = format!("Du hast die neueste Version ({version}).");
+                (haken, text, false)
+            }
+            Hinweis::UpdateGescheitert(grund) => (Bild::Symbol(Symbol::Info), grund, false),
+            Hinweis::VerknuepfungAngelegt => (
+                haken,
+                "Der Foto-Sortierer liegt jetzt auf dem Desktop und im Startmenü.".into(),
+                false,
+            ),
+            Hinweis::KeinProtokoll => (
+                Bild::Symbol(Symbol::Info),
+                "Es gibt noch kein Protokoll. Bisher ist nichts schiefgegangen.".into(),
+                false,
+            ),
             Hinweis::Fehler(text) => (warnung, text, false),
             Hinweis::NochNichtGebaut(was) => (
                 Bild::Symbol(Symbol::Info),
@@ -585,11 +600,41 @@ fn ort(ctx: &Context, z: &Zustand) -> (Align2, Pos2) {
     }
 }
 
-/// Gibt zurück, ob die Maus darauf steht und ob der Knopf gedrückt wurde. `knopf` ist Kennung und Text.
+/// Höhe eines Knopfs in einer Meldung
+pub(crate) const KNOPF: f32 = 30.0;
+
+fn knopf_schrift(ui: &Ui) -> Schrift {
+    let farben = Aussehen::von(ui.ctx()).farben;
+    Schrift::neu(GRUND, Schnitt::Halbfett, farben.grund)
+}
+
+pub(crate) fn knopf_breite(ui: &Ui, wort: &str) -> f32 {
+    knopf_schrift(ui).breite(ui, wort) + 24.0
+}
+
+/// Knopf auf der dunklen Fläche einer Meldung. Sagt, ob er gedrückt wurde.
+pub(crate) fn knopf(ui: &Ui, teil: &str, platz: Rect, wort: &str) -> bool {
+    let ctx = ui.ctx();
+    let info = WidgetInfo::labeled(Role::Button, ui.is_enabled(), wort);
+    let id = Id::unique(("meldung::knopf", teil));
+    let antwort = taster_mit(ui, id, teil, platz, Sense::click(), info);
+    let stand = Stand::von(ctx, &antwort);
+    let deckt = if stand.ueberfahren { 0.3 } else { 0.18 };
+    let grund = durchsichtig(Aussehen::von(ctx).farben.grund, deckt);
+    let maler = ui.painter();
+    maler.rect_filled(platz, rund(10.0), gefaerbt(ctx, id, grund));
+    knopf_schrift(ui).schreiben(ui, maler, platz, Align::Center, wort);
+    if stand.tastatur {
+        fokusring(ui, platz, 10.0, 2.0);
+    }
+    antwort.clicked()
+}
+
+/// Gibt zurück, ob die Maus darauf steht und ob der Knopf gedrückt wurde. `knopf_text` ist Kennung und Text.
 fn zeichnen(
     ctx: &Context,
     g: &Gezeigt,
-    knopf: Option<(&str, &str)>,
+    knopf_text: Option<(&str, &str)>,
     ort: (Align2, Pos2),
     jetzt: f64,
     takt: &Takt,
@@ -623,10 +668,9 @@ fn zeichnen(
             let f = Aussehen::von(ctx).farben;
             ui.set_opacity(deckkraft);
             let schrift = Schrift::neu(GRUND, Schnitt::Mittel, f.grund);
-            let stark = Schrift::neu(GRUND, Schnitt::Halbfett, f.grund);
-            let weit = knopf.map_or(0.0, |(_, text)| stark.breite(ui, text) + 24.0);
-            let rand = if knopf.is_some() { 8.0 } else { 18.0 };
-            let neben = 14.0 + SYMBOL + LUFT + rand + knopf.map_or(0.0, |_| weit + LUFT);
+            let weit = knopf_text.map_or(0.0, |(_, wort)| knopf_breite(ui, wort));
+            let rand = if knopf_text.is_some() { 8.0 } else { 18.0 };
+            let neben = 14.0 + SYMBOL + LUFT + rand + knopf_text.map_or(0.0, |_| weit + LUFT);
             let satz = schrift.zeilen(ui, &g.inhalt.text, breite - neben, 4);
             let groesse = satz.size();
             let ganz = vec2(neben + groesse.x, groesse.y + 22.0);
@@ -647,25 +691,14 @@ fn zeichnen(
                 g.inhalt.bild.zeichnen(ui, maler, bild, SYMBOL, f.grund);
                 let text = pos2(bild.x + SYMBOL / 2.0 + LUFT, form.top() + 11.0);
                 schrift.setzen(ui, maler, text, satz, &g.inhalt.text);
-                let Some((teil, wort)) = knopf else {
+                let Some((teil, wort)) = knopf_text else {
                     return false;
                 };
                 let platz = Rect::from_center_size(
                     pos2(form.right() - rand - weit / 2.0, form.center().y),
-                    vec2(weit, 30.0),
+                    vec2(weit, KNOPF),
                 );
-                let info = WidgetInfo::labeled(Role::Button, true, wort);
-                let id = Id::unique(("meldung::knopf", teil));
-                let antwort = taster_mit(ui, id, teil, platz, Sense::click(), info);
-                let stand = Stand::von(ctx, &antwort);
-                let grund = if stand.ueberfahren { 0.3 } else { 0.18 };
-                let grund = gefaerbt(ctx, id, durchsichtig(f.grund, grund));
-                maler.rect_filled(platz, rund(10.0), grund);
-                stark.schreiben(ui, maler, platz, Align::Center, wort);
-                if stand.tastatur {
-                    fokusring(ui, platz, 10.0, 2.0);
-                }
-                antwort.clicked()
+                self::knopf(ui, teil, platz, wort)
             });
             let maus = ctx
                 .pointer_hover_pos()
