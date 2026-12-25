@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     Aussehen,
-    ansicht::Blatt,
+    ansicht::{Blatt, einfuehrung},
     bewegung::{Uebergang, bewegt},
     bilder::Fassung,
     kennung::{Merkmal, melden},
@@ -43,6 +43,8 @@ struct Merk {
     angehalten: bool,
     /// Maus oder Tastatur zuletzt
     bewegt: f64,
+    /// Zeit im vorigen Bild
+    zuletzt: f64,
     durchlauf: u64,
 }
 
@@ -66,11 +68,19 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
         ohne_wahl(&ctx);
         Merk {
             bewegt: jetzt,
+            zuletzt: jetzt,
             ..Merk::default()
         }
     });
     merk.durchlauf = durchlauf;
-    merk.weiter(&ctx, blatt, &ziel);
+    // Hinter Einstellungen und Einführung bleibt für sie die Zeit stehen
+    let ruht = z.einstellungen_offen.is_some() || einfuehrung::offen(&ctx, z);
+    if ruht {
+        merk.seit += jetzt - merk.zuletzt;
+        merk.bewegt += jetzt - merk.zuletzt;
+    }
+    merk.zuletzt = jetzt;
+    merk.weiter(&ctx, blatt, &ziel, ruht);
     darunter_sperren(ui, ganz);
 
     let foto = merk.foto.clone().unwrap_or(ziel);
@@ -100,13 +110,13 @@ pub fn zeichnen(ui: &mut Ui, blatt: &mut Blatt<'_>) {
     let reihe = &z.ansehen.reihe;
     let nr = reihe.iter().position(|f| *f == foto).unwrap_or(0);
     vorlesen(ui, z, &foto, lage, Some((nr, reihe.len())));
-    merk.leiste(ui, blatt, nr);
+    merk.leiste(ui, blatt, nr, ruht);
     ctx.data_mut(|d| d.insert_temp(gemerkt(), merk));
 }
 
 impl Merk {
     /// Nimmt das nächste Bild, sobald es da ist, und verlangt nach der eingestellten Zeit eines.
-    fn weiter(&mut self, ctx: &Context, blatt: &mut Blatt<'_>, ziel: &FotoId) {
+    fn weiter(&mut self, ctx: &Context, blatt: &mut Blatt<'_>, ziel: &FotoId, ruht: bool) {
         let z = blatt.z;
         let jetzt = ctx.input(|i| i.time);
         let bilder = blatt.bilder;
@@ -128,7 +138,7 @@ impl Merk {
             self.angehalten = z.ansehen.angehalten;
             self.seit = jetzt;
         }
-        let laeuft = !self.angehalten && z.ansehen.reihe.len() > 1;
+        let laeuft = !ruht && !self.angehalten && z.ansehen.reihe.len() > 1;
         if !laeuft || !bereit || self.foto.as_ref() != Some(ziel) {
             // Ist es geladen, zeichnet das Programm von allein neu
             return;
@@ -143,7 +153,7 @@ impl Merk {
         }
     }
 
-    fn leiste(&mut self, ui: &mut Ui, blatt: &mut Blatt<'_>, nr: usize) {
+    fn leiste(&mut self, ui: &mut Ui, blatt: &mut Blatt<'_>, nr: usize, ruht: bool) {
         let ctx = ui.ctx().clone();
         let (jetzt, geregt) = ctx.input(|i| {
             let maus = i.pointer.delta() != Vec2::ZERO || i.pointer.any_down();
@@ -159,12 +169,14 @@ impl Merk {
             });
             (i.time, maus || taste)
         });
-        if geregt {
+        if geregt && !ruht {
             self.bewegt = jetzt;
         }
         let rest = self.bewegt + LEISTE_BLEIBT - jetzt;
         let sichtbar = rest > 0.0;
-        if sichtbar {
+        if ruht {
+            // Zeiger und Tastatur gehören dem, was darüber liegt
+        } else if sichtbar {
             ctx.request_repaint_after(Duration::from_secs_f64(rest));
         } else {
             ctx.set_cursor_icon(CursorIcon::None);

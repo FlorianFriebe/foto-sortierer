@@ -13,7 +13,7 @@ use kern::{
     auswahl::{FotoId, Lage},
     befehl::{Auftrag, Befehl},
     einstellungen::{DiaUebergang, Diashow},
-    zustand::{Ansicht, Werkzeug},
+    zustand::{Ansicht, Bereich, Werkzeug},
 };
 use oberflaeche::{bilder::Fassung, kennung};
 use programm::{
@@ -476,4 +476,99 @@ fn datum_nur_wenn_gewuenscht_und_bekannt() {
     }
     t.bild(OHNE, vec![]);
     assert!(t.p.lage("dia:datum").is_none());
+}
+
+/// Hinter Einstellungen und Einführung ruht die Diashow und nimmt ihnen weder Tastatur noch Zeiger.
+#[test]
+fn diashow_ruht_solange_etwas_darueber_liegt() {
+    for bereich in [Bereich::Tasten, Bereich::SoGehts] {
+        let mut t = Test::diashow(5, |_| {});
+        let fotos = t.gezeigte();
+        t.vergehen(4.0);
+        if bereich == Bereich::Tasten {
+            t.taste(Key::F1, OHNE);
+        } else {
+            t.tun(Befehl::EinstellungenOeffnen(bereich));
+        }
+        t.ruhen();
+        assert_eq!(t.p.z.einstellungen_offen, Some(bereich));
+        let knopf = if bereich == Bereich::Tasten {
+            "tastenaendern"
+        } else {
+            "einfuehrung"
+        };
+        t.maus(t.lage("sh").center());
+        t.tab_bis(knopf);
+        for _ in 0..5 {
+            t.vergehen(4.0);
+            assert_eq!(t.gewaehlt().0, knopf);
+            assert_ne!(t.cursor, CursorIcon::None);
+        }
+        if bereich == Bereich::SoGehts {
+            t.taste(Key::Enter, OHNE);
+            t.ruhen();
+            t.taste(Key::Space, OHNE);
+            assert!(t.steht_da("2 von 4") && !t.p.z.ansehen.angehalten);
+            for _ in 0..5 {
+                t.vergehen(4.0);
+                assert_ne!(t.cursor, CursorIcon::None);
+            }
+            t.taste(Key::Enter, OHNE);
+            assert!(t.steht_da("3 von 4"));
+        }
+        t.taste(Key::Escape, OHNE);
+        assert_eq!(t.p.z.einstellungen_offen, None);
+        assert!(t.p.z.ansehen.diashow, "Esc schließt nur, was vorn liegt");
+        // Vier von acht Sekunden sind noch übrig
+        t.vergehen(3.5);
+        assert_eq!(t.gross(), Some(&fotos[0]), "{bereich:?}");
+        t.vergehen(0.6);
+        assert_eq!(t.gross(), Some(&fotos[1]), "{bereich:?}");
+        t.vergehen(3.0);
+        assert_eq!(t.cursor, CursorIcon::None, "danach wie immer");
+    }
+}
+
+/// Ein Laufwerk fehlt plötzlich: Es geht an derselben Stelle weiter, vor wie zurück.
+#[test]
+fn fehlt_das_bild_geht_die_diashow_an_seiner_stelle_weiter() {
+    for (taste, danach) in [
+        (None, 5),
+        (Some(Key::ArrowRight), 5),
+        (Some(Key::ArrowLeft), 3),
+    ] {
+        let mut t = Test::diashow(8, |_| {});
+        let reihe = t.p.z.ansehen.reihe.clone();
+        for _ in 0..4 {
+            t.taste(Key::ArrowRight, OHNE);
+        }
+        assert_eq!(t.gross(), Some(&reihe[4]));
+        for fotos in t.p.z.bestand.values_mut() {
+            fotos.retain(|f| f.id != reihe[4]);
+        }
+        match taste {
+            Some(taste) => t.taste(taste, OHNE),
+            None => t.vergehen(9.0),
+        }
+        assert_eq!(t.gross(), Some(&reihe[danach]));
+    }
+}
+
+/// „Weiter aussuchen“ zeigt nach dem Nachbearbeiten kein fertiges Bild, das ein Nein wegnähme.
+#[test]
+fn weiter_aussuchen_nach_dem_bearbeiten_geht_beim_offenen_foto_weiter() {
+    let mut t = Test::neu("ansehen");
+    let ja = t.ja();
+    t.klick("gross:1");
+    t.taste(Key::Z, OHNE);
+    assert_eq!(t.p.z.werkzeug, Some(Werkzeug::Zuschnitt));
+    t.taste(Key::Escape, OHNE);
+    t.taste(Key::Escape, OHNE);
+    t.ruhen();
+    assert_eq!(t.p.z.ansicht, Ansicht::Ansehen);
+    t.klick("go:aussuchen");
+    assert_eq!(t.p.z.ansicht, Ansicht::Aussuchen);
+    assert_eq!(t.p.auswahl().entscheidung(&t.p.aktuell()), None);
+    t.taste(Key::ArrowLeft, OHNE);
+    assert_eq!(t.ja(), ja);
 }

@@ -4,7 +4,7 @@
 
 mod uebersicht;
 
-use std::{collections::BTreeSet, fs};
+use std::{collections::BTreeSet, fs, time::Duration};
 
 use eframe::egui::Key;
 use kern::{
@@ -52,6 +52,7 @@ fn diashow_ueber_200_bilder_haelt_nur_die_naechsten() {
     }
     t.z.einstellungen.bedienung.diashow.dauer = 2.0;
     t.taste(Key::G, OHNE);
+    t.uhr_anhalten();
     t.links("dia");
     assert!(t.z.ansehen.diashow && t.z.vollbild);
 
@@ -60,6 +61,11 @@ fn diashow_ueber_200_bilder_haelt_nur_die_naechsten() {
     let mut gesehen = BTreeSet::new();
     let mut werte = Vec::new();
     for nr in 0..=200 {
+        if nr == 3 {
+            // Ein langsamer Rechner braucht für die Bilder länger, als eins zu sehen ist
+            std::thread::sleep(Duration::from_millis(2100));
+            t.warten();
+        }
         let hier = reihe[nr % 200].clone();
         // Erst messen, wenn alles bereitliegt, sonst zählt nur, wie schnell der Rechner gerade ist
         let anzahl = if nr == 0 { BEREIT - 1 } else { BEREIT };

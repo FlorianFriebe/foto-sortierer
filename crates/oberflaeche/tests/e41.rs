@@ -432,3 +432,84 @@ fn einstellungen_aus_einer_datei() {
     let v = befehl(&z, Kuerzel::nur(Key::V), false);
     assert!(matches!(v, Some(Befehl::Entscheiden(_))));
 }
+
+/// Eigene Tasten auf allem, was in den Ansichten fest ist
+fn feste_belegen(t: &mut Test) {
+    for (handlung, taste) in [
+        ("vollbild", "Leertaste"),
+        ("einstellungen", "→"),
+        ("schrift-groesser", "←"),
+        ("tasten", "1"),
+    ] {
+        let tasten = &mut t.p.z.einstellungen.tasten;
+        tasten.insert(handlung.into(), vec![taste.into()]);
+    }
+}
+
+/// Pfeile und Leertaste sind groß und in der Diashow fest. Eigene Tasten gehen erst wieder vor, wenn
+/// die Einstellungen darüber liegen.
+#[test]
+fn feste_tasten_gehen_gross_und_in_der_diashow_vor() {
+    let mut t = Test::viele(6, 6);
+    feste_belegen(&mut t);
+    let fotos = t.gezeigte();
+    let gross = |t: &Test| t.p.z.ansehen.gross.clone().unwrap();
+    t.klick("gross:1");
+    t.taste(Key::ArrowRight, OHNE);
+    assert_eq!(gross(&t), fotos[2]);
+    t.taste(Key::ArrowLeft, OHNE);
+    assert_eq!(gross(&t), fotos[1]);
+    t.taste(Key::Space, OHNE);
+    assert!(t.p.z.ansehen.diashow);
+    t.taste(Key::Space, OHNE);
+    assert!(t.p.z.ansehen.angehalten);
+    t.taste(Key::ArrowRight, OHNE);
+    assert_eq!(gross(&t), fotos[2]);
+    assert_eq!(t.p.z.einstellungen_offen, None);
+    // Gehalten blättern nur die Pfeile weiter, auch die eigene Belegung springt nicht ein
+    let gehalten = |t: &Test, taste| befehl(&t.p.z, Kuerzel::nur(taste), true);
+    assert_eq!(gehalten(&t, Key::Space), None);
+    let zurueck = Some(Befehl::GrossBlaettern(-1));
+    assert_eq!(gehalten(&t, Key::ArrowLeft), zurueck);
+    t.tun(Befehl::EinstellungenOeffnen(Bereich::Aussehen));
+    let druck = befehl(&t.p.z, Kuerzel::nur(Key::Space), false);
+    assert_eq!(druck, Some(Befehl::VollbildUmschalten));
+}
+
+/// Beim Vergleichen ebenso, dort auch die Ziffern.
+#[test]
+fn feste_tasten_gehen_beim_vergleichen_vor() {
+    let mut t = Test::neu("aehnliche-gross");
+    feste_belegen(&mut t);
+    let v = |t: &Test| t.p.z.vergleich.clone().unwrap();
+    let hier = v(&t).gross.unwrap();
+    let ist_ja = |t: &Test, foto| v(t).gewaehlt.contains(foto);
+    let vorher = t.p.z.einstellungen.clone();
+    let mut falsch = Vec::new();
+    t.taste(Key::ArrowRight, OHNE);
+    if v(&t).gross.as_ref() == Some(&hier) {
+        falsch.push("→");
+        t.tun(Befehl::Schliessen);
+    }
+    t.tun(Befehl::VergleichGross(Some(hier.clone())));
+    t.taste(Key::ArrowLeft, OHNE);
+    if v(&t).gross.as_ref() == Some(&hier) {
+        falsch.push("←");
+    }
+    t.tun(Befehl::VergleichGross(Some(hier.clone())));
+    let ja = ist_ja(&t, &hier);
+    t.taste(Key::Space, OHNE);
+    if ist_ja(&t, &hier) == ja {
+        falsch.push("Leertaste");
+    }
+    t.tun(Befehl::VergleichGross(None));
+    let erstes = v(&t).fotos[0].clone();
+    let ja = ist_ja(&t, &erstes);
+    t.taste(Key::Num1, OHNE);
+    if ist_ja(&t, &erstes) == ja {
+        falsch.push("1");
+    }
+    assert!(falsch.is_empty(), "wirken nicht: {falsch:?}");
+    assert_eq!(t.p.z.einstellungen_offen, None);
+    assert_eq!(t.p.z.einstellungen, vorher);
+}
